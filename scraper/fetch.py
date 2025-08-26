@@ -1,4 +1,15 @@
+"""
+Info:
+
+    Instagrams default MAX is 200 users per page
+    Instagrams UI      MAX is 12 user per page
+
+    User of the caller needs to have a relation to target
+
+"""
+
 import requests
+import time
 from .config import USER_AGENT, INSTAGRAM_COOKIES, BASE_URL
 
 HEADERS = {
@@ -11,14 +22,81 @@ HEADERS = {
 }
 
 
-def fetch_followers(user_id: str) -> dict:
-    url = f"{BASE_URL}/{user_id}/followers/"
-    res = requests.get(url, headers=HEADERS)
-    res.raise_for_status()
-    return res.json()
+def fetch_followers(user_id: str) -> list[dict]:
+    """
+    Scrape followers of a user
 
-def fetch_following(user_id: str) -> dict:
-    url = f"{BASE_URL}/{user_id}/following/"
-    res = requests.get(url, headers=HEADERS)
-    res.raise_for_status()
-    return res.json()
+    Args:
+        user_id   (str) :   Target users instagram ID
+    
+    Returns:
+        scrapped_users (list) : list of JSON-like data entries 
+    """
+
+    scraped_users = []
+    max_id = None
+    params = {"count": 200}
+    while True:
+        if max_id:
+            params["max_id"] = max_id
+
+        url = f"{BASE_URL}/{user_id}/followers/"
+        response = requests.get(url, headers=HEADERS, params=params)
+        response.raise_for_status()
+
+        data = response.json()
+        for user in data.get("users", []):
+            scraped_users.append({
+                "username" : user.get("username"),
+                "full_name": user.get("full_name"),
+                "profile_pic_url": user.get("profile_pic_url"),
+                "pk": user.get("pk") 
+            })
+        
+        max_id = data.get("next_max_id")
+        time.sleep(1)
+        if not max_id:
+            break
+
+    print(f"{scraped_users.legth()} followers scraped from {user_id}")
+    return scraped_users
+
+def fetch_following(user_id: str) -> list[dict]:
+    """
+    Scrape users following
+
+    Args:
+        user_id   (str) :   Target users instagram ID
+    
+    Returns:
+        dict : JSON dict containig mergerd users and metadata
+    """
+
+    scraped_users = []
+    max_id = None
+    params = {"count": 200}
+    while True:
+        if max_id:
+            params["max_id"] = max_id
+
+        url = f"{BASE_URL}/{user_id}/following/"
+        response = requests.get(url, headers=HEADERS, params=params)
+        response.raise_for_status()
+
+        data = response.json()
+        for user in data.get("users", []):
+            scraped_users.append({
+                "username" : user.get("username"),
+                "full_name": user.get("full_name"),
+                "profile_pic_url": user.get("profile_pic_url"),
+                "pk": user.get("pk") 
+            })
+        
+        max_id = data.get("next_max_id")
+        time.sleep(1)
+        if not max_id:
+            break
+
+    print(f"{scraped_users.legth()} followings scraped from {user_id}")
+    return scraped_users
+

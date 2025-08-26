@@ -20,3 +20,6 @@ scripts/
     refresh_cookies.py
 
 .env               # Cookies, tokens, and config
+
+
+
