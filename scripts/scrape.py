@@ -50,7 +50,7 @@ def scrape(user_id: str, relationship: str):
         for i, u in enumerate(users, start=1):
             storage.insert_user(u)
             storage.insert_relationship(Relationship(src=user_id, dst=u.id, type="follows"))
-            print(f"scraped {i} users")
+
 
 
 def main():

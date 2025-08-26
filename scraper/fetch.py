@@ -22,7 +22,7 @@ HEADERS = {
 }
 
 
-def fetch_followers(user_id: str) -> list[dict]:
+def fetch_followers(user_id: str) -> dict:
     """
     Scrape followers of a user
 
@@ -58,10 +58,13 @@ def fetch_followers(user_id: str) -> list[dict]:
         if not max_id:
             break
 
-    print(f"{scraped_users.legth()} followers scraped from {user_id}")
-    return scraped_users
+    print(f"{len(scraped_users)} followers scraped from {user_id}")
+    return {
+        "users": scraped_users,
+        "next_max_id": max_id
+    }
 
-def fetch_following(user_id: str) -> list[dict]:
+def fetch_following(user_id: str) -> dict:
     """
     Scrape users following
 
@@ -97,6 +100,9 @@ def fetch_following(user_id: str) -> list[dict]:
         if not max_id:
             break
 
-    print(f"{scraped_users.legth()} followings scraped from {user_id}")
-    return scraped_users
+    print(f"{len(scraped_users)} followings scraped from {user_id}")
+    return {
+        "users": scraped_users,
+        "next_max_id": max_id
+    }
 
