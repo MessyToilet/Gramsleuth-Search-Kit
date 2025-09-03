@@ -1,25 +1,57 @@
-# Gramsleuth-Search-Kit
+# __Gramsleuth-Search-Kit__
 
+Social Network Analyzer 
+
+# Architecture
+
+```
 scraper/          # Core logic
     __init__.py
-    fetch.py      # Grabs data from Instagram
-    parse.py      # Extracts useful fields
-    storage.py    # Interface for saving data (append-only)
-    models.py     # Shared dataclasses/models
     config.py     # Reads cookies, tokens, etc. from .env
+    fetch.py      # Grabs data from Instagram
+    scrape.py     # calls fetch and saves data as json in data/
 
-db/               # Current storage backend (SQLite/Postgres)
+db/                   # Current storage backend 
     __init__.py
-    sqlite_backend.py
-    postgres_backend.py
-    neo4j_backend.py  # Future swap-in
+    neo4j_backend.py  
 
 scripts/
-    scrape_followers.py
-    scrape_following.py
-    refresh_cookies.py
 
 .env               # Cookies, tokens, and config
+```
+## scraper/
+Handles:
+-  talking to API
+- simple parsing
+- and saves to `db/`
 
+### \_\_init\_\_.py
+- Loads cookies from `.env`
+- Creates `data/` 
 
+### config.py
 
+### fetch.py
+- Talks to _Instagram_ API
+- Returns relavent response data
+    - user's ___following___ or ___followers___
+    - each ___followee's___:
+        - `USER_ID` returned as `pk` by _Instagram_
+        - `USERNAME` returned as `username` by _Instagram_
+        - `FULL NAME` returned as `full_name` by _Instagram_
+        - `PROFILE PIC URL` returned as `full_name` by _Instagram_
+        - `USER ACCOUNT PRIVACY` returned as `is_private` by _Instagram_
+        - `REQUESTS TO FOLLOW SCRAPER` returned as `incoming_request` by _instagram
+        - `REQUESTED TO FOLLOW BY SCRAPER` returned as `outgoing_request` by _Instagram_
+- Functions:
+    - `fetch_username(user_id: str) -> str`
+    - `fetch_followers(user_id: str) -> str`
+    - `fetch_following(user_id: str) -> str`
+
+### scrape.py
+- Calls from `.fetch`
+- Saves return as `<USER_ID>_<USERNAME>_<FOLLOWING | FOLLOWERS>.json`
+- Functions:
+    - `fetch_relationship(user_id: str, relationship: str) -> dict`
+    - `scrape(user_id: str, relationship: str)` *wraps `fetch_relationship()`
+    - `save_json(user_id: str, username: str, relationship: str, data: dict)`
