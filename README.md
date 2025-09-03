@@ -41,7 +41,7 @@ Handles:
         - `FULL NAME` returned as `full_name` by _Instagram_
         - `PROFILE PIC URL` returned as `full_name` by _Instagram_
         - `USER ACCOUNT PRIVACY` returned as `is_private` by _Instagram_
-        - `REQUESTS TO FOLLOW SCRAPER` returned as `incoming_request` by _instagram
+        - `REQUESTS TO FOLLOW SCRAPER` returned as `incoming_request` by _Instagram_
         - `REQUESTED TO FOLLOW BY SCRAPER` returned as `outgoing_request` by _Instagram_
 - Functions:
     - `fetch_username(user_id: str) -> str`
