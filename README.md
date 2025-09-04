@@ -6,10 +6,20 @@ Social Network Analyzer
 
 ```
 scraper/          # Core logic
-    __init__.py
-    config.py     # Reads cookies, tokens, etc. from .env
+    __init__.py   # Set up data/
+                  # Reads cookies, tokens, etc. from .env
+    __main__.py   # cli entry point
     fetch.py      # Grabs data from Instagram
     scrape.py     # calls fetch and saves data as json in data/
+
+crawler/
+    __init__.py   # setup redis lookup table
+    __main__.py   # cli entry point
+    lookup.py     # lookup user from redis
+    logic.py      # determine if user should be scraped
+                  # user is public or has been followed by bot
+                  # user has not been scraped recently
+    crawl.py      # scrape users recursively with scraper package
 
 db/                   # Current storage backend 
     __init__.py
@@ -29,7 +39,9 @@ Handles:
 - Loads cookies from `.env`
 - Creates `data/` 
 
-### config.py
+### \_\_main\_\_.py
+- cli entry point for scraper package
+- expects `USERNAME` and `RELATIONSHIP TO SCRAPE` as input.
 
 ### fetch.py
 - Talks to _Instagram_ API
