@@ -17,15 +17,12 @@ crawler/
     __main__.py   # cli entry point
     redis.py      # redis API
                   # look up users
-                  # store users
-    logic.py      # determine if user should be scraped
-                  # user is public or has been followed by bot
-                  # user has not been scraped recently
+                  # save scrapable users
+                  
     crawl.py      # scrape users recursively with scraper package
+                  # tag users as scraped
 
-db/                   # Current storage backend 
-    __init__.py
-    neo4j_backend.py  
+
 
 scripts/
 
