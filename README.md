@@ -15,7 +15,9 @@ scraper/          # Core logic
 crawler/
     __init__.py   # setup redis lookup table
     __main__.py   # cli entry point
-    lookup.py     # lookup user from redis
+    redis.py      # redis API
+                  # look up users
+                  # store users
     logic.py      # determine if user should be scraped
                   # user is public or has been followed by bot
                   # user has not been scraped recently
