@@ -19,23 +19,18 @@ def save_json(user_id: str, username: str, relationship: str, data: dict):
     print(f"[+] Saved raw data to {path}")
 
 
-def fetch_relationships(user_id: str, relationship: str) -> dict:
-    """Fetch raw JSON for followers or following."""
-    if relationship == "followers":
-        return fetch_followers(user_id)
-    elif relationship == "following":
-        return fetch_following(user_id)
-    else:
-        raise ValueError("relationship must be 'followers' or 'following'")
-
-
 def scrape(user_id: str, relationship: str):
     """Fetch, save, parse, and insert Instagram relationships into SQLite."""
-
-    raw = fetch_relationships(user_id, relationship)
+    if relationship == "followers":
+        data = fetch_followers(user_id)
+    elif relationship == "following":
+        data = fetch_following(user_id)
+    else:
+        raise ValueError("[!] relationship must be 'followers' or 'following'")
+    
     username = fetch_username(user_id)
-    save_json(user_id, username, relationship, raw)
-    print(f"[+] Scraped {len(raw["users"])} {relationship} for from {username} {user_id}")
+    save_json(user_id, username, relationship, data)
+    print(f"[+] Scraped {len(data["users"])} {relationship} for from {username} {user_id}")
 
 
 
