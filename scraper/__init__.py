@@ -1,8 +1,11 @@
 import os
 from dotenv import load_dotenv
+from pathlib import Path
 
 # make data/
-os.makedirs("data", exist_ok=True) 
+PACKAGE_DIR = Path(__file__).parent 
+DATA_DIR = PACKAGE_DIR / "data"
+DATA_DIR.mkdir("data", exist_ok=True) 
 
 # handle  .env
 load_dotenv()
