@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS snapshot_imports (
         ),
     subject_id TEXT NOT NULL,
     direction TEXT NOT NULL
-        CHECK (direction IN ('followers', 'following')),
+        CHECK (direction IN ('followers', 'following', 'both')),
     snapshot_at INTEGER NOT NULL
         CHECK (snapshot_at >= 0),
     imported_at INTEGER NOT NULL
@@ -207,21 +207,22 @@ The importer accepts a normalized envelope with these fields:
 interface InstagramSnapshot {
   importId: string;            // Stable across retries of the same snapshot.
   subject: SnapshotUser;       // Must contain the permanent Instagram ID.
-  direction: 'followers' | 'following';
   snapshotAt: number;          // Unix milliseconds from the producer.
-  complete: true;              // Literal true, not an optional default.
-  records: SnapshotUser[];
+  following: { complete: true; users: SnapshotUser[] };
+  followers: { complete: true; users: SnapshotUser[] };
 }
 ```
 
-The producer may set `complete: true` only after it has followed pagination to
-the terminal page and retained every page successfully. Missing, false, or
-unverifiable completeness must be rejected or handled by a separate
-non-authoritative observation path that never ends relationships.
+The producer may set either `complete: true` only after it has followed that
+direction's pagination to the terminal page and retained every page
+successfully. This initial importer requires both directions to be complete and
+records the audit row with `direction = 'both'`. Missing, false, or unverifiable
+completeness must be rejected or handled by a separate non-authoritative
+observation path that never ends relationships.
 
 Validate the entire envelope before opening the transaction. Require a nonempty
-`importId`, a safe nonnegative integer timestamp, digit-only string IDs, the
-declared direction, and an array of valid records. Reject two different IDs
+`importId`, a safe nonnegative integer timestamp, digit-only string IDs, both
+complete direction objects, and arrays of valid records. Reject two different IDs
 claiming the same case-insensitive username in one snapshot. Normalize exact
 duplicate records by ID only when their data agrees; otherwise reject them.
 Compute `payloadHash` as a lowercase SHA-256 digest of a documented canonical

@@ -10,3 +10,6 @@ backend/dist/
 backend/data/*.sqlite
 backend/data/*.sqlite-shm
 backend/data/*.sqlite-wal
+
+.pnpm-store/
+node_modules/

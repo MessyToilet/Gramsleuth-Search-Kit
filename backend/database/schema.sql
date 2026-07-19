@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS snapshot_imports (
         ),
     subject_id TEXT NOT NULL,
     direction TEXT NOT NULL
-        CHECK (direction IN ('followers', 'following')),
+        CHECK (direction IN ('followers', 'following', 'both')),
     snapshot_at INTEGER NOT NULL
         CHECK (snapshot_at >= 0),
     imported_at INTEGER NOT NULL
