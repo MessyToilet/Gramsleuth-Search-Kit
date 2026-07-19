@@ -1,68 +1,366 @@
-# __Gramsleuth-Search-Kit__
+# Gramsleuth Search Kit
 
-Social Network Analyzer 
+Gramsleuth imports complete Instagram follower and following snapshots into
+SQLite. It stores directed relationships, retains follow/unfollow history, and
+is intended to support search, historical queries, and graph set operations.
 
-# Architecture
+The implementation is being built from
+[`GRAMSLEUTH_PROJECT_BRIEF.md`](GRAMSLEUTH_PROJECT_BRIEF.md). This README is the
+living operational guide and should be updated whenever the data contract,
+commands, schema, architecture, or behavior changes.
 
+For a start-to-finish setup and import walkthrough, see
+[`usage.md`](usage.md).
+
+## Current status
+
+Implemented:
+
+- Strict SQLite schema for users, snapshot audits, import ordering, and follow
+  periods
+- Checksummed, numbered, transactional SQLite migrations
+- TypeScript database initialization and connection handling
+- Versioned JSON snapshot types and runtime validation
+- Transactional ingestion of complete following and follower lists
+- Idempotent replay detection and stale-snapshot rejection
+- Username rename and transfer handling
+- Follow, unfollow, and re-follow history
+- Automated validator and importer tests
+- User lookup and prefix-search repository
+- Current, historical, and as-of-time relationship repositories
+- Union, intersection, and difference graph queries
+- Stable bounded pagination across repository result sets
+
+Not implemented yet:
+
+- Backend API
+- Frontend
+- Integration between the existing Python collector and the new JSON contract
+
+## Repository structure
+
+```text
+backend/
+  database/
+    schema.sql                 SQLite source schema
+    migrations/               Immutable numbered migrations
+  examples/
+    snapshot.example.json      Valid import example
+  src/
+    database/                  Connection and initialization
+    domain/                    TypeScript data types
+    import/                    Validator, importer, and CLI
+    repositories/              User, relationship, and graph queries
+    tests/                     Automated tests
+
+bot/
+  scraper/                     Existing Python Instagram collection code
+  crawler/                     Existing Python crawling code
+
+frontend/                      Reserved for the future UI
+GRAMSLEUTH_PROJECT_BRIEF.md     Architecture and implementation brief
 ```
-scraper/          # Core logic
-    __init__.py   # Set up data/
-                  # Reads cookies, tokens, etc. from .env
-    __main__.py   # cli entry point
-    fetch.py      # Grabs data from Instagram
-    scrape.py     # calls fetch and saves data as json in data/
 
-crawler/
-    __init__.py   # setup redis lookup table
-    __main__.py   # cli entry point
-    redis.py      # redis API
-                  # look up users
-                  # save scrapable users
-                  
-    crawl.py      # scrape users recursively with scraper package
-                  # tag users as scraped
+The existing Python collector does not yet produce the JSON envelope required
+by the TypeScript importer. Do not assume older scraper output is directly
+importable.
 
+## Requirements
 
+- Node.js 22.13 or newer
+- npm
+- A SQLite build with `STRICT` table and JSON-function support
 
-scripts/
+The backend currently uses Node's built-in `node:sqlite` API. Node 22 reports an
+experimental-feature warning when it loads; the warning does not mean an import
+failed.
 
-.env               # Cookies, tokens, and config
+## Backend setup
+
+From the repository root:
+
+```powershell
+cd backend
+npm install
+npm run db:init
 ```
-## scraper/
-Handles:
--  talking to API
-- simple parsing
-- and saves to `db/`
 
-### \_\_init\_\_.py
-- Loads cookies from `.env`
-- Creates `data/` 
+The default database is:
 
-### \_\_main\_\_.py
-- cli entry point for scraper package
-- expects `USERNAME` and `RELATIONSHIP TO SCRAPE` as input.
+```text
+backend/data/gramsleuth.sqlite
+```
 
-### fetch.py
-- Talks to _Instagram_ API
-- Returns relavent response data
-    - user's ___following___ or ___followers___
-    - each ___followee's___:
-        - `USER_ID` returned as `pk` by _Instagram_
-        - `USERNAME` returned as `username` by _Instagram_
-        - `FULL NAME` returned as `full_name` by _Instagram_
-        - `PROFILE PIC URL` returned as `full_name` by _Instagram_
-        - `USER ACCOUNT PRIVACY` returned as `is_private` by _Instagram_
-        - `REQUESTS TO FOLLOW SCRAPER` returned as `incoming_request` by _Instagram_
-        - `REQUESTED TO FOLLOW BY SCRAPER` returned as `outgoing_request` by _Instagram_
-- Functions:
-    - `fetch_username(user_id: str) -> str`
-    - `fetch_followers(user_id: str) -> str`
-    - `fetch_following(user_id: str) -> str`
+To use another database, set `GRAMSLEUTH_DATABASE_PATH` before running a
+database command:
 
-### scrape.py
-- Calls from `.fetch`
-- Saves return as `<USER_ID>_<USERNAME>_<FOLLOWING | FOLLOWERS>.json`
-- Functions:
-    - `fetch_relationship(user_id: str, relationship: str) -> dict`
-    - `scrape(user_id: str, relationship: str)` *wraps `fetch_relationship()`
-    - `save_json(user_id: str, username: str, relationship: str, data: dict)`
+```powershell
+$env:GRAMSLEUTH_DATABASE_PATH = 'C:\path\to\gramsleuth.sqlite'
+npm run db:init
+```
+
+Generated SQLite files, build output, dependencies, `.env`, and collected data
+are excluded from Git.
+
+## Expected JSON format
+
+Each JSON file represents one subject user and complete relationship lists in
+both directions. Use
+[`backend/examples/snapshot.example.json`](backend/examples/snapshot.example.json)
+as the starting template.
+
+```json
+{
+  "schemaVersion": 1,
+  "importId": "instagram-12345678901234567890-2026-07-19T22:30:00.000Z",
+  "snapshotAt": 1784490600000,
+  "subject": {
+    "id": "12345678901234567890",
+    "username": "example_user",
+    "name": "Example User"
+  },
+  "following": {
+    "complete": true,
+    "users": [
+      {
+        "id": "22222222222222222222",
+        "username": "person_a",
+        "name": "Person A"
+      }
+    ]
+  },
+  "followers": {
+    "complete": true,
+    "users": [
+      {
+        "id": "33333333333333333333",
+        "username": "person_b",
+        "name": "Person B"
+      }
+    ]
+  }
+}
+```
+
+### Field reference
+
+| Field | Required | Meaning |
+|---|---:|---|
+| `schemaVersion` | Yes | Must currently equal `1`. |
+| `importId` | Yes | Stable, nonempty ID for this collected bundle. Reuse it only when retrying the exact same bundle. |
+| `snapshotAt` | Yes | Safe, nonnegative Unix timestamp in milliseconds, assigned after both lists are collected successfully. |
+| `subject` | Yes | Instagram account whose relationships were collected. |
+| `following` | Yes | Accounts followed by the subject. |
+| `followers` | Yes | Accounts that follow the subject. |
+| `complete` | Yes | Must be literal `true`; it certifies that collection reached the terminal page for that direction. |
+| `users` | Yes | Array of user records. An empty complete array is authoritative. |
+| `id` | Yes | Permanent Instagram ID as a quoted, digit-only string. |
+| `username` | Yes | Current username as a string, or `null` when unknown. |
+| `name` | Yes | Display name as a string, or `null` when unknown. |
+
+### Relationship direction
+
+| JSON location | Stored edge |
+|---|---|
+| `following.users` | `subject -> listed user` |
+| `followers.users` | `listed user -> subject` |
+
+`A -> B` means A follows B. Incoming and outgoing relationships are two views
+of the same stored directed edge.
+
+### Validation and safety rules
+
+- Instagram IDs must always be JSON strings. Numeric IDs are rejected because
+  JavaScript numbers can silently change large IDs.
+- IDs must be nonempty and contain digits only.
+- `username` and `name` are required fields but may be `null`.
+- Both `complete` fields must be `true`. A partial or interrupted scrape must
+  never claim completeness.
+- A complete empty list closes every currently active relationship for that
+  subject and direction.
+- The subject cannot appear in either of its own relationship lists.
+- Exact duplicate records are normalized when they agree. Conflicting records
+  for the same ID are rejected.
+- Two different IDs cannot claim the same case-insensitive username in one
+  snapshot.
+- Unknown fields are rejected for schema version 1 rather than silently
+  ignored.
+- Relationship-list ordering does not affect the canonical payload hash.
+
+Completeness is especially important: any ID missing from a complete list is
+treated as an ended relationship. The collector may set `complete: true` only
+after it has successfully retained every page through Instagram's terminal
+pagination cursor.
+
+## Importing JSON
+
+Initialize the database once, then import a file:
+
+```powershell
+cd backend
+npm run db:init
+npm run db:import -- examples/snapshot.example.json
+```
+
+A successful first import returns a summary similar to:
+
+```json
+{
+  "status": "imported",
+  "importId": "instagram-12345678901234567890-2026-07-19T22:30:00.000Z",
+  "payloadHash": "...",
+  "usersUpserted": 3,
+  "edgesRefreshed": 0,
+  "periodsStarted": 2,
+  "periodsEnded": 0
+}
+```
+
+An exact retry returns `"status": "replayed"` and makes no changes.
+
+### Import ordering
+
+New imports must have a `snapshotAt` strictly greater than the global database
+watermark. This prevents late files from reversing newer relationship evidence.
+
+- Same `importId` and identical normalized payload: idempotent replay
+- Same `importId` with different content: rejected
+- New `importId` with `snapshotAt` at or below the watermark: rejected
+- New `importId` with a newer timestamp: imported
+
+The producer should assign `snapshotAt` after both lists finish successfully.
+Two different bundles must not share the same millisecond timestamp.
+
+### Transaction behavior
+
+Each bundle is applied inside one `BEGIN IMMEDIATE` transaction:
+
+1. Validate and normalize the complete JSON document.
+2. Compute its canonical SHA-256 payload hash.
+3. Check for a replay, conflicting `importId`, or stale timestamp.
+4. Reconcile current username ownership by permanent Instagram ID.
+5. Upsert the subject and every listed user.
+6. Refresh, start, or end outgoing relationships.
+7. Refresh, start, or end incoming relationships.
+8. Record the import audit row and advance the global watermark.
+9. Commit everything together.
+
+Any failure rolls back all user, relationship, audit, and watermark changes.
+
+## Relationship history
+
+The `follow_periods` table stores one row for each uninterrupted period in which
+one user followed another:
+
+```text
+first observation -> active period with ended_at = NULL
+later observation -> update last_seen_at
+missing from a newer complete snapshot -> set ended_at
+later re-follow -> create a new active period
+```
+
+Repeated snapshots do not create duplicate period rows while an edge remains
+active.
+
+## Repository query layer
+
+The backend currently exposes repository classes for use by the future API:
+
+- `UserRepository`: ID lookup, exact case-insensitive username lookup, and
+  case-insensitive name-prefix search
+- `RelationshipRepository`: current incoming/outgoing relationships,
+  incoming/outgoing relationships at a timestamp, and directed-pair history
+- `GraphRepository`: current union, intersection, and difference across incoming
+  or outgoing relationship sets
+
+Repository pages default to 50 records and allow at most 200. Results use stable
+secondary ID ordering, including when usernames are null. Queries request one
+extra row to report `hasMore` without loading unbounded result sets.
+
+Historical intervals are treated as half-open: a period is present at time `t`
+when `first_seen_at <= t` and `ended_at` is null or greater than `t`.
+
+Graph operations accept at most 20 unique subject IDs. Union accepts one or more
+subjects; intersection and difference require at least two. Difference is
+evaluated from the first subject against every later subject.
+
+## Development commands
+
+Run these commands from `backend/`:
+
+```powershell
+npm run typecheck   # Check TypeScript without emitting build files
+npm run build       # Compile backend/src into backend/dist
+npm test            # Compile and run validator/importer tests
+npm run db:init     # Create or initialize the configured SQLite database
+npm run db:migrate  # Apply any pending numbered migrations
+npm run db:import -- path\to\snapshot.json
+```
+
+Current automated coverage includes:
+
+- Numeric-ID rejection
+- Incomplete-list rejection
+- Conflicting duplicate rejection
+- Order-independent canonical hashing
+- First follow and follower creation
+- Unfollow and direction-specific closure
+- Exact replay handling
+- Conflicting import-ID rollback
+- Stale snapshot rejection
+- Username transfer handling
+- Audit and watermark updates
+- Migration idempotency and applied-file checksum protection
+- User lookup, case-insensitive username lookup, and name-prefix search
+- Incoming/outgoing direction correctness
+- Deterministic bounded pagination with null usernames
+- Current and as-of-time relationship queries
+- Unfollow and re-follow history
+- Union, intersection, and difference operations
+- Repository input and page-limit validation
+
+## Database notes
+
+The source schema is
+[`backend/database/schema.sql`](backend/database/schema.sql). It requires SQLite
+3.37 or newer and JSON functions.
+
+`PRAGMA foreign_keys = ON` is applied whenever the TypeScript connection factory
+opens a connection. SQLite foreign-key enforcement is connection-local.
+
+`npm run db:init` applies pending migrations and is safe to rerun. Migration
+files live under `backend/database/migrations/`, use `NNN_name.sql` filenames,
+and run in individual `BEGIN IMMEDIATE` transactions. The database stores a
+SHA-256 checksum for every applied file and rejects later modifications to it.
+Never edit an applied migration; add the next numbered file instead.
+
+`backend/database/schema.sql` remains the readable current-schema reference.
+When a migration changes the final structure, update that reference in the same
+change.
+
+Do not commit a working SQLite database. Snapshot inputs may contain sensitive
+account and relationship data and should remain in ignored local data storage.
+
+## Next implementation work
+
+The next backend milestone is the HTTP API layer:
+
+1. HTTP server bootstrap and configuration
+2. User-search endpoints backed by `UserRepository`
+3. Incoming, outgoing, and history endpoints
+4. Graph set-operation endpoint
+5. API input validation, pagination, and consistent error responses
+6. Python collector output adapted to this versioned JSON envelope when sample
+   data is available
+7. Frontend built against the API later
+
+## Documentation maintenance
+
+Update this README in the same change whenever any of the following changes:
+
+- JSON fields, validation rules, or completeness semantics
+- Database schema or migration requirements
+- Import ordering, replay, or transaction behavior
+- Setup steps, environment variables, or commands
+- Repository structure or implemented feature status
+- Test coverage or known limitations

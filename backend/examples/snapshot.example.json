@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "importId": "instagram-12345678901234567890-2026-07-19T22:30:00.000Z",
+  "snapshotAt": 1784490600000,
+  "subject": {
+    "id": "12345678901234567890",
+    "username": "example_user",
+    "name": "Example User"
+  },
+  "following": {
+    "complete": true,
+    "users": [
+      {
+        "id": "22222222222222222222",
+        "username": "person_a",
+        "name": "Person A"
+      }
+    ]
+  },
+  "followers": {
+    "complete": true,
+    "users": [
+      {
+        "id": "33333333333333333333",
+        "username": "person_b",
+        "name": "Person B"
+      }
+    ]
+  }
+}

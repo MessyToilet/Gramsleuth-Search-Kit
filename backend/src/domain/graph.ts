@@ -1,0 +1,35 @@
+import type { UserId } from './snapshot.js';
+
+export interface User {
+  readonly id: UserId;
+  readonly username: string | null;
+  readonly name: string | null;
+  readonly metadata: Record<string, unknown> | null;
+  readonly firstSeenAt: number;
+  readonly lastSeenAt: number;
+  readonly updatedAt: number;
+}
+
+export interface FollowPeriod {
+  readonly periodId: number;
+  readonly followerId: UserId;
+  readonly followedId: UserId;
+  readonly firstSeenAt: number;
+  readonly lastSeenAt: number;
+  readonly endedAt: number | null;
+}
+
+export interface PageRequest {
+  readonly limit?: number;
+  readonly offset?: number;
+}
+
+export interface Page<T> {
+  readonly items: readonly T[];
+  readonly limit: number;
+  readonly offset: number;
+  readonly hasMore: boolean;
+}
+
+export type RelationshipDirection = 'incoming' | 'outgoing';
+export type SetOperation = 'union' | 'intersection' | 'difference';

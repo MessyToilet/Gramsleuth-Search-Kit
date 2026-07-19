@@ -10,8 +10,9 @@
     "build": "tsc --project tsconfig.json",
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "db:init": "tsc --project tsconfig.json && node dist/database/initialize.js",
+    "db:migrate": "tsc --project tsconfig.json && node dist/database/migrate.js",
     "db:import": "tsc --project tsconfig.json && node dist/import/import-snapshot.js",
-    "test": "tsc --project tsconfig.json && node --test dist/tests/snapshot-importer.test.js"
+    "test": "tsc --project tsconfig.json && node --test dist/tests/snapshot-importer.test.js dist/tests/repositories.test.js"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",

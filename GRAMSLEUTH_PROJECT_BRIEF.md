@@ -51,6 +51,18 @@ Place the following in `backend/database/schema.sql`:
 -- Run this for every SQLite connection, not only during schema creation.
 PRAGMA foreign_keys = ON;
 
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version TEXT PRIMARY KEY
+        CHECK (version <> ''),
+    checksum TEXT NOT NULL
+        CHECK (
+            length(checksum) = 64
+            AND checksum NOT GLOB '*[^0-9a-f]*'
+        ),
+    applied_at INTEGER NOT NULL
+        CHECK (applied_at >= 0)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS users (
     -- Digit-only TEXT prevents JavaScript precision loss for large IDs.
     id TEXT PRIMARY KEY
@@ -547,7 +559,8 @@ database and API should be built before choosing the renderer.
 3. Initialize the TypeScript backend.
 4. Choose a SQLite driver and ensure foreign keys are enabled on every
    connection.
-5. Add a migration/schema-initialization command.
+5. Add checksummed, numbered migrations plus migration and schema-initialization
+   commands. Never edit an applied migration; add the next numbered file.
 6. Implement the normalized snapshot envelope, canonical payload hashing,
    completeness verification, and producer-side terminal-page requirement.
 7. Implement the transactional snapshot importer.

@@ -1,18 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 import { getDatabasePath, openDatabase } from './connection.js';
-
-const SCHEMA_PATH = fileURLToPath(
-  new URL('../../database/schema.sql', import.meta.url),
-);
+import { migrateDatabase } from './migrations.js';
 
 export function initializeDatabase(databasePath = getDatabasePath()): void {
-  const schema = readFileSync(SCHEMA_PATH, 'utf8');
   const database = openDatabase(databasePath);
 
   try {
-    database.exec(schema);
+    migrateDatabase(database);
 
     const result = database
       .prepare('PRAGMA foreign_keys')

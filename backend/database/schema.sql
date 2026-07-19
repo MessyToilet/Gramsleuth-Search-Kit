@@ -1,6 +1,18 @@
 -- Run this for every SQLite connection, not only during schema creation.
 PRAGMA foreign_keys = ON;
 
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version TEXT PRIMARY KEY
+        CHECK (version <> ''),
+    checksum TEXT NOT NULL
+        CHECK (
+            length(checksum) = 64
+            AND checksum NOT GLOB '*[^0-9a-f]*'
+        ),
+    applied_at INTEGER NOT NULL
+        CHECK (applied_at >= 0)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS users (
     -- Digit-only TEXT prevents JavaScript precision loss for large IDs.
     id TEXT PRIMARY KEY
