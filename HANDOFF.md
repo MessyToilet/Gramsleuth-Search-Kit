@@ -70,6 +70,48 @@ contains no users, periods, or imported snapshots. It is ready for sample data.
   pagination completion, incomplete-list rejection, and final envelope output.
 - Leaves `bot/crawler/` unchanged and deferred.
 
+#### Web versus mobile API transport
+
+The original scraper showed an intentional preference for Instagram's private
+mobile API, but the implementation did not establish a complete mobile client
+session. It used the `i.instagram.com` user-info endpoint with a hard-coded
+Android user agent while supplying cookies copied from a desktop browser; its
+relationship requests still used `www.instagram.com`. This hybrid context can
+return HTTP 200 with an empty user object because changing the user agent alone
+does not turn a browser session into a trusted mobile session.
+
+The current implementation consistently uses the authenticated web transport:
+
+- Browser user agent and full request cookie from `.env`
+- `www.instagram.com` for both profile and relationship requests
+- `X-CSRFToken` derived from the configured `csrftoken`
+- Shared normalization and snapshot construction independent of transport
+
+A future mobile implementation should be added as a separate transport rather
+than mixed into the web client. The intended boundary is:
+
+```text
+Snapshot builder
+    |-- WebCookieClient       current implementation
+    `-- MobilePrivateClient   deferred implementation
+```
+
+`MobilePrivateClient` should create or restore a genuine, stable mobile session
+that keeps its authorization data, Android/app user agent, device UUIDs, phone
+and Android identifiers, cookies, and challenge state together. A maintained
+private-API client such as `instagrapi` is preferable to hand-maintaining those
+headers. Its saved session file must be treated as a credential and excluded
+from version control.
+
+For collection, the mobile client should expose the same normalized operations
+as the web client: subject lookup, complete following pagination, and complete
+followers pagination. `iter_user_following_v1(..., amount=0, page_size=200)` and
+`iter_user_followers_v1(..., amount=0, page_size=200)` are candidate
+`instagrapi` methods. Convert every returned `pk` with `str(pk)`, retain every
+page, and set `complete: true` only after the iterator exhausts normally. The
+existing version 1 snapshot builder should not depend on which transport
+produced those normalized records.
+
 ### TypeScript backend foundation
 
 - Initialized the backend as an ESM TypeScript project.
@@ -520,6 +562,9 @@ Additional checks completed:
 - Instagram's private endpoints and response fields are not stable public API
   contracts; authentication expiry, rate limits, challenges, and upstream
   response changes still require live operational validation.
+- A true private-mobile transport is not implemented. The current producer uses
+  the web transport deliberately; do not reintroduce a mobile endpoint with only
+  a browser cookie or a spoofed mobile user agent.
 - The Redis-backed Python crawler remains incomplete and is currently ignored.
 - Real sample data has not been supplied, so index performance and source-field
   normalization have not been profiled.
@@ -578,6 +623,25 @@ Additional checks completed:
 7. Inspect query plans and tune indexes using realistic graph sizes.
 8. Promote frequently searched metadata into typed columns through new
    migrations if needed.
+
+### Optional mobile API transport
+
+1. Introduce a small collector interface shared by the snapshot builder rather
+   than branching on transport inside JSON construction.
+2. Keep the current web-cookie implementation as `WebCookieClient` and as a
+   working fallback.
+3. Add `MobilePrivateClient` using a maintained private-API library.
+4. Bootstrap authentication once, then persist and reuse one stable mobile
+   device/session profile instead of logging in from scratch on every run.
+5. Store the mobile session below an ignored credential/data path and never log
+   authorization data, cookies, passwords, or challenge codes.
+6. Implement subject, followers, and following methods that return only
+   normalized `{id, username, name}` records.
+7. Treat normal iterator exhaustion as the only successful completeness signal;
+   any challenge, authentication failure, repeated cursor, or interrupted page
+   must prevent snapshot output.
+8. Run the same producer contract tests against both transports, then compare a
+   small account's web and mobile snapshots before selecting a default.
 
 ### Frontend
 
