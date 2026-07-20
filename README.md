@@ -13,6 +13,9 @@ commands, schema, architecture, or behavior changes.
 For a start-to-finish setup and import walkthrough, see
 [`usage.md`](usage.md).
 
+For completed work, design decisions, limitations, and next-owner context, see
+[`HANDOFF.md`](HANDOFF.md).
+
 ## Current status
 
 Implemented:

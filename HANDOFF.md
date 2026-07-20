@@ -1,0 +1,533 @@
+# Gramsleuth project handoff
+
+**Handoff date:** July 19, 2026
+
+**Backend version:** `0.1.0`
+**Status:** Version 1 database architecture and data-access layer complete; API,
+collector adaptation, sample-data validation, and frontend remain.
+
+## Executive summary
+
+Gramsleuth now has a working TypeScript backend data layer for complete
+Instagram follower/following snapshots. It can run with local SQLite or managed
+PostgreSQL through one asynchronous service contract. The implementation
+validates versioned JSON, imports both graph directions transactionally, retains
+follow/unfollow history, prevents stale or duplicate imports, supports user and
+relationship queries, performs graph set operations in SQL, and applies
+checksummed migrations.
+
+SQLite is the zero-configuration default. PostgreSQL is the external-hosting
+option. A guarded command can copy an existing SQLite database into a new empty
+PostgreSQL database without modifying the source.
+
+The current local development database exists at
+`backend/data/gramsleuth.sqlite`. It has migration `001_initial` applied and
+contains no users, periods, or imported snapshots. It is ready for sample data.
+
+## Completed work
+
+### Project definition and documentation
+
+- Reviewed and corrected `GRAMSLEUTH_PROJECT_BRIEF.md`.
+- Defined the final SQLite model and equivalent managed PostgreSQL model.
+- Replaced the legacy root README with a living operational and architectural
+  guide.
+- Added `usage.md` with setup, import, database selection, transfer, and
+  troubleshooting instructions.
+- Added `backend/README.md` as a backend quick-start that points to the root
+  documentation.
+- Added `backend/examples/snapshot.example.json`.
+- Added `backend/.env.example`.
+
+### TypeScript backend foundation
+
+- Initialized the backend as an ESM TypeScript project.
+- Added strict TypeScript configuration.
+- Added build, type-check, test, initialization, migration, import, and transfer
+  commands.
+- Added Node.js and PostgreSQL type definitions.
+- Added `pg` for managed PostgreSQL connectivity and pooling.
+- Kept generated `dist/`, `node_modules/`, `.env`, and SQLite files out of Git.
+
+### Local SQLite provider
+
+- Uses Node's built-in `node:sqlite` `DatabaseSync` API.
+- Enables foreign keys and a five-second busy timeout on every connection.
+- Stores the default database at `backend/data/gramsleuth.sqlite`.
+- Provides read/write and read-only connection functions.
+- Uses `BEGIN IMMEDIATE` for serialized snapshot imports.
+- Uses a connection-local temporary ID table for authoritative relationship
+  closure.
+
+### Managed PostgreSQL provider
+
+- Uses a bounded `pg` connection pool.
+- Reads credentials from `DATABASE_URL`.
+- Supports configurable pool size through `GRAMSLEUTH_DB_POOL_MAX`.
+- Uses provider-specific migrations, queries, and importer SQL.
+- Uses one checked-out client for each complete import transaction.
+- Locks the singleton `import_lock` row with `FOR UPDATE` to serialize imports,
+  including the first import before a watermark exists.
+- Never logs the database connection URL.
+- Lazily loads only the selected database implementation.
+
+### Provider-neutral service boundary
+
+The application-facing database API is asynchronous regardless of provider.
+`DataService` exposes:
+
+- `users`
+- `relationships`
+- `graph`
+- `migrate()`
+- `importSnapshot()`
+- `close()`
+
+The future HTTP API should depend on this contract, not on `DatabaseSync`,
+`Pool`, or provider-specific repositories.
+
+### JSON validation and normalization
+
+The importer accepts schema version 1 bundles containing:
+
+- One subject user
+- One complete following list
+- One complete followers list
+- Stable `importId`
+- Global millisecond `snapshotAt`
+
+Validation includes:
+
+- Digit-only Instagram IDs represented exclusively as JSON strings
+- Required but nullable `username` and `name`
+- Literal `complete: true` for both relationship directions
+- Safe nonnegative timestamps
+- Unknown-field rejection
+- Self-relationship rejection
+- Exact duplicate normalization
+- Conflicting duplicate rejection
+- Case-insensitive username ownership validation
+- Deterministic relationship-list ordering
+- Canonical SHA-256 payload hashing
+
+### Transactional snapshot ingestion
+
+Both providers implement the same logical transaction:
+
+1. Validate and normalize the complete input before opening the transaction.
+2. Compute the canonical payload hash.
+3. Serialize imports.
+4. Detect an exact replay or conflicting `importId` reuse.
+5. Reject a new timestamp at or below the global watermark.
+6. Reconcile username ownership by permanent Instagram ID.
+7. Upsert the subject and listed users.
+8. Refresh or create outgoing edges.
+9. End outgoing edges missing from the complete following list.
+10. Refresh or create incoming edges.
+11. End incoming edges missing from the complete followers list.
+12. Record the import audit row.
+13. Advance the global watermark.
+14. Commit everything or roll everything back.
+
+An exact replay returns `status: "replayed"` without changing the database.
+
+### User queries
+
+- Permanent-ID lookup
+- Exact case-insensitive username lookup
+- Case-insensitive name-prefix search
+- Consistent user mapping across SQLite and PostgreSQL
+- Safe conversion of PostgreSQL `BIGINT` strings into JavaScript numbers
+
+### Relationship queries
+
+- Current following
+- Current followers
+- Following at a historical timestamp
+- Followers at a historical timestamp
+- Directed relationship-period history
+- Stable ordering with null usernames
+- Bounded offset pagination with `hasMore`
+
+Historical periods use half-open semantics:
+
+```text
+first_seen_at <= t AND (ended_at IS NULL OR ended_at > t)
+```
+
+### Graph set operations
+
+- Union
+- Intersection
+- Difference
+- Incoming or outgoing directions
+- SQL execution instead of loading full graphs into TypeScript
+- Maximum of 20 unique subjects per request
+
+Union accepts one or more subjects. Intersection and difference require at
+least two. Difference evaluates the first subject against every later subject.
+
+### Pagination
+
+- Default page size: 50
+- Maximum page size: 200
+- Nonnegative offset
+- One extra row requested to determine `hasMore`
+- Deterministic secondary ordering by permanent ID
+
+### Migrations
+
+SQLite migrations:
+
+```text
+backend/database/migrations/
+```
+
+PostgreSQL migrations:
+
+```text
+backend/database/postgresql/migrations/
+```
+
+Migration behavior:
+
+- `NNN_name.sql` filenames
+- Numeric order enforcement
+- Duplicate-number rejection
+- Missing applied-file rejection
+- Applied migrations must form a prefix
+- Per-file SHA-256 checksums
+- Edited applied-file rejection
+- Provider-specific transaction and locking behavior
+- Idempotent reruns
+
+Never edit an applied migration. Add the next numbered migration for each
+provider affected by a logical schema change. Update the readable SQLite
+`schema.sql` reference and the project brief in the same change.
+
+### SQLite-to-PostgreSQL transfer
+
+`npm run db:transfer:postgresql`:
+
+- Opens SQLite read-only
+- Checks SQLite foreign-key integrity
+- Applies PostgreSQL migrations
+- Locks PostgreSQL imports during transfer
+- Refuses to merge into or overwrite a nonempty target
+- Copies users in batches
+- Copies relationship periods while preserving `period_id`
+- Copies snapshot audit records
+- Copies the global watermark
+- Resets the PostgreSQL identity sequence
+- Uses one PostgreSQL transaction
+- Leaves the SQLite source unchanged
+
+The tool is intentionally one-way and guarded. There is no automatic
+PostgreSQL-to-SQLite merge or dual-write mode.
+
+## Core design decisions
+
+### Permanent identity
+
+Instagram's numeric-looking ID is the permanent user identity. It remains a
+digit-only `string` in JSON and TypeScript and `TEXT` in both databases. It must
+never pass through JavaScript `number`.
+
+### Directed edges
+
+`A -> B` means A follows B. Incoming and outgoing relationships are two views
+of one stored edge, not separate edges.
+
+### Complete snapshots are authoritative
+
+A list may claim `complete: true` only after collection reaches and retains the
+terminal pagination page. Missing IDs in a complete list close relationships.
+A complete empty list closes every applicable active relationship.
+
+There is no authoritative partial-import path in version 1.
+
+### Both directions in one bundle
+
+Version 1 requires complete `following` and `followers` lists in one bundle and
+records the audit direction as `both`.
+
+### Globally ordered snapshots
+
+New snapshots must have `snapshotAt` strictly greater than the database's global
+watermark. This deliberately favors simple, correct relationship history over
+accepting delayed or out-of-order files. Two new bundles cannot share the same
+millisecond timestamp.
+
+### Relationship-period history
+
+One `follow_periods` row represents one uninterrupted period. Active periods use
+`ended_at = NULL`. Re-following after an ended period creates a new row rather
+than reopening the old row.
+
+### Mutable usernames
+
+Usernames are case-insensitively unique in current state but are not identity.
+Incoming username transfers are reconciled in two phases so swaps and ownership
+changes do not violate the unique index midway through an import.
+
+### One authoritative provider per deployment
+
+SQLite and PostgreSQL are alternatives, not replicas. A deployment must select
+one source of truth. There is no dual-write or automatic synchronization mode.
+
+### Provider-specific SQL behind a shared contract
+
+The implementations deliberately use database-native features:
+
+- SQLite `STRICT`, partial indexes, `BEGIN IMMEDIATE`, and temporary tables
+- PostgreSQL `JSONB`, expression indexes, partial indexes, pooled clients,
+  advisory migration locks, row locking, and array membership
+
+The shared abstraction sits above repositories and imports rather than forcing
+the SQL dialects into a lowest-common-denominator query layer.
+
+### Database-driven graph operations
+
+Large graph sets remain in SQL. TypeScript `Set` operations are reserved for
+already-loaded bounded results.
+
+## Schema overview
+
+Shared logical tables:
+
+| Table | Purpose |
+|---|---|
+| `users` | Current user identity and mutable profile state |
+| `follow_periods` | Current and historical directed relationships |
+| `snapshot_imports` | Import audit, replay identity, payload hash, and timestamp |
+| `import_state` | Global accepted-snapshot watermark |
+| `schema_migrations` | Applied migration versions and checksums |
+
+PostgreSQL additionally has `import_lock` to serialize first and subsequent
+imports. SQLite obtains equivalent serialization from `BEGIN IMMEDIATE`.
+
+Important indexes:
+
+- Case-insensitive unique current username
+- Name-prefix search
+- Unique active directed edge
+- Current incoming lookup
+- Outgoing pair/history lookup
+- Incoming history lookup
+- Unique snapshot timestamp
+
+## Expected JSON contract
+
+```json
+{
+  "schemaVersion": 1,
+  "importId": "stable-unique-import-id",
+  "snapshotAt": 1784490600000,
+  "subject": {
+    "id": "12345678901234567890",
+    "username": "example_user",
+    "name": "Example User"
+  },
+  "following": {
+    "complete": true,
+    "users": []
+  },
+  "followers": {
+    "complete": true,
+    "users": []
+  }
+}
+```
+
+Direction mapping:
+
+```text
+following.users: subject -> listed user
+followers.users: listed user -> subject
+```
+
+See `README.md`, `usage.md`, and
+`backend/examples/snapshot.example.json` for the complete contract.
+
+## Environment configuration
+
+The actual environment file belongs at `backend/.env`. The committed
+`backend/.env.example` is only a template.
+
+Local SQLite:
+
+```dotenv
+GRAMSLEUTH_DATABASE_PROVIDER=sqlite
+# GRAMSLEUTH_DATABASE_PATH=C:\path\to\gramsleuth.sqlite
+```
+
+Managed PostgreSQL:
+
+```dotenv
+GRAMSLEUTH_DATABASE_PROVIDER=postgresql
+DATABASE_URL=postgresql://user:password@host:5432/database?sslmode=require
+GRAMSLEUTH_DB_POOL_MAX=10
+```
+
+Optional transfer source:
+
+```dotenv
+GRAMSLEUTH_SOURCE_SQLITE_PATH=C:\path\to\gramsleuth.sqlite
+```
+
+Use the TLS parameters supplied by the selected database host. The application
+does not disable certificate verification automatically. Never commit `.env`.
+
+## Commands
+
+Run from `backend/`:
+
+```powershell
+npm install
+npm run typecheck
+npm run build
+npm test
+npm run db:init
+npm run db:migrate
+npm run db:import -- path\to\snapshot.json
+npm run db:transfer:postgresql
+```
+
+The database commands load `backend/.env` when it exists. Without `.env`, they
+default to local SQLite.
+
+On the current Windows workstation, the user-level `npm` launcher was broken
+during setup. The installation under `C:\Program Files\nodejs\npm.cmd` works and
+can be invoked explicitly if the normal `npm` command fails.
+
+## Important file map
+
+| Path | Responsibility |
+|---|---|
+| `GRAMSLEUTH_PROJECT_BRIEF.md` | Detailed backend requirements and schema |
+| `README.md` | Living architecture and operational guide |
+| `usage.md` | Start-to-finish usage instructions |
+| `backend/database/schema.sql` | Readable current SQLite schema |
+| `backend/database/migrations/` | SQLite migrations |
+| `backend/database/postgresql/migrations/` | PostgreSQL migrations |
+| `backend/src/database/config.ts` | Provider environment configuration |
+| `backend/src/database/connection.ts` | SQLite connections |
+| `backend/src/database/postgresql.ts` | PostgreSQL pool |
+| `backend/src/database/migrations.ts` | SQLite migration runner |
+| `backend/src/database/postgres-migrations.ts` | PostgreSQL migration runner |
+| `backend/src/database/transfer-sqlite-to-postgres.ts` | Guarded data transfer |
+| `backend/src/domain/` | Snapshot and graph domain types |
+| `backend/src/import/snapshot-validator.ts` | Version 1 validation and hashing |
+| `backend/src/import/snapshot-importer.ts` | SQLite transactional importer |
+| `backend/src/import/postgres-snapshot-importer.ts` | PostgreSQL importer |
+| `backend/src/repositories/` | Provider-specific queries |
+| `backend/src/services/data-service.ts` | Provider-neutral service contract |
+| `backend/src/services/create-data-service.ts` | Lazy provider selection |
+| `backend/src/tests/` | Automated tests |
+| `backend/examples/snapshot.example.json` | Example valid input |
+| `backend/.env.example` | Safe configuration template |
+
+## Verification completed
+
+The final local verification passed all 11 automated test groups:
+
+- Provider configuration validation
+- Async SQLite service contract
+- Lazy PostgreSQL service selection
+- PostgreSQL network `BIGINT` row mapping
+- Migration idempotency
+- Applied migration checksum protection
+- User, direction, history, pagination, and graph repository behavior
+- Numeric-ID rejection
+- Incomplete-list rejection
+- Conflicting identity rejection
+- Canonical order-independent hashing
+- First follow, unfollow, re-follow, replay, stale input, rollback, and username
+  transfer behavior
+
+Additional checks completed:
+
+- Strict TypeScript compilation succeeds.
+- Local `db:init` succeeds and is idempotent.
+- SQLite schema matches the project brief.
+- Local documentation links and Markdown code fences are valid.
+- The current SQLite database records `001_initial` with a 64-character
+  checksum.
+
+## Known limitations and deferred validation
+
+- No live PostgreSQL service URL was available. PostgreSQL configuration,
+  compilation, provider selection, row mapping, migrations, queries, and
+  importer structure are implemented, but a real end-to-end PostgreSQL test is
+  still required before production use.
+- The existing Python scraper/crawler does not yet emit the version 1 JSON
+  envelope.
+- Real sample data has not been supplied, so index performance and source-field
+  normalization have not been profiled.
+- There is no HTTP API yet.
+- There is no frontend yet.
+- There is no partial/non-authoritative observation importer.
+- There is no dual-write replication or PostgreSQL-to-SQLite transfer command.
+- There is no automated backup, restore, retention, or disaster-recovery system.
+- Offset pagination is deterministically ordered, but inserts or profile changes
+  between page requests can still shift later offsets. Cursor pagination can be
+  added if real usage requires it.
+- Node 22 labels `node:sqlite` experimental; the warning is expected in local
+  commands and tests.
+- The global watermark intentionally rejects otherwise valid delayed snapshots.
+- Metadata is not currently accepted in version 1 snapshot user records.
+
+## Recommended next work
+
+### Before external PostgreSQL production use
+
+1. Select the managed PostgreSQL provider.
+2. Create a disposable test database.
+3. Run `npm run db:init` against it.
+4. Import representative snapshot sequences.
+5. Run user, relationship, history, graph, replay, stale-input, and username
+   transfer parity checks against SQLite.
+6. Exercise concurrent imports and confirm serialization.
+7. Test the SQLite-to-PostgreSQL transfer with a backed-up realistic database.
+8. Establish provider-specific backup and restore procedures.
+
+### Backend API
+
+1. Bootstrap the HTTP server and configuration.
+2. Construct one `DataService` during application startup.
+3. Add health/readiness checks.
+4. Add user lookup/search endpoints.
+5. Add current and historical relationship endpoints.
+6. Add graph set-operation endpoints.
+7. Add snapshot upload/import endpoint with body-size limits.
+8. Add consistent validation errors, pagination, request IDs, and structured
+   logging.
+9. Close the data service during graceful shutdown.
+10. Add endpoint integration tests for both provider contracts.
+
+### When sample data arrives
+
+1. Map Python collector fields into the version 1 envelope.
+2. Confirm IDs remain strings from source parsing onward.
+3. Confirm both pagination directions reach terminal cursors before marking
+   completeness.
+4. Generate stable `importId` values and globally increasing timestamps.
+5. Import in chronological order.
+6. Compare counts and sample edges against source exports.
+7. Inspect query plans and tune indexes using realistic graph sizes.
+8. Promote frequently searched metadata into typed columns through new
+   migrations if needed.
+
+### Frontend
+
+Frontend work remains intentionally deferred until the API and sample-data
+behavior are established.
+
+## Handoff acceptance statement
+
+The version 1 database architecture can be treated as complete and ready for API
+development. Local SQLite is verified end to end. Managed PostgreSQL is fully
+implemented at the code and schema level but must pass live service integration
+and operational testing before production deployment. Future changes should
+preserve the identity, completeness, transaction, history, migration, and
+single-authoritative-provider invariants documented above.
