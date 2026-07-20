@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import type { Pool } from 'pg';
 
 import { getDatabaseConfig } from '../database/config.js';
+import { countUsers } from '../database/count-users.js';
 import { PostgresUserRepository } from '../repositories/postgres-user-repository.js';
 import { createDataService } from '../services/create-data-service.js';
 
@@ -88,6 +89,10 @@ test('SQLite data service exposes the asynchronous provider-neutral contract', a
         (user) => user.id,
       ),
       [followed.id],
+    );
+    assert.equal(
+      await countUsers({ provider: 'sqlite', databasePath }),
+      2,
     );
   } finally {
     await service.close();

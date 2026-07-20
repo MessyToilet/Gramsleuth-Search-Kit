@@ -87,6 +87,19 @@ test('validator rejects conflicting duplicate identities', () => {
   );
 });
 
+test('validator normalizes agreeing duplicate relationship records', () => {
+  const validated = validateSnapshot(
+    snapshot(
+      'agreeing-duplicate',
+      2,
+      [followedUser, { ...followedUser }],
+      [],
+    ),
+  );
+
+  assert.deepEqual(validated.following.users, [followedUser]);
+});
+
 test('canonical hashes ignore relationship-list ordering', () => {
   const extraUser = {
     id: '40000000000000000004',

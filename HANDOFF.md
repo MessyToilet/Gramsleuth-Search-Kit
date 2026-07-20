@@ -463,6 +463,7 @@ npm test
 npm run db:init
 npm run db:migrate
 npm run db:import -- path\to\snapshot.json
+npm run db:count-users
 npm run db:transfer:postgresql
 ```
 
@@ -500,6 +501,7 @@ can be invoked explicitly if the normal `npm` command fails.
 | `backend/src/database/postgresql.ts` | PostgreSQL pool |
 | `backend/src/database/migrations.ts` | SQLite migration runner |
 | `backend/src/database/postgres-migrations.ts` | PostgreSQL migration runner |
+| `backend/src/database/count-users.ts` | Read-only provider-aware user count command |
 | `backend/src/database/transfer-sqlite-to-postgres.ts` | Guarded data transfer |
 | `backend/src/domain/` | Snapshot and graph domain types |
 | `backend/src/import/snapshot-validator.ts` | Version 1 validation and hashing |
@@ -519,7 +521,7 @@ can be invoked explicitly if the normal `npm` command fails.
 
 ## Verification completed
 
-The final local verification passed all 11 automated test groups:
+The final local verification passed all 12 automated backend tests:
 
 - Provider configuration validation
 - Async SQLite service contract
@@ -530,6 +532,7 @@ The final local verification passed all 11 automated test groups:
 - User, direction, history, pagination, and graph repository behavior
 - Numeric-ID rejection
 - Incomplete-list rejection
+- Agreeing duplicate normalization
 - Conflicting identity rejection
 - Canonical order-independent hashing
 - First follow, unfollow, re-follow, replay, stale input, rollback, and username
@@ -542,7 +545,13 @@ Additional checks completed:
 - The scraper CLI usage path runs from the repository root.
 - Authenticated, count-limited live probes of the user-info and relationship
   endpoints return the expected profile fields, users, and pagination cursor.
-- The backend's 11 test groups still pass after the producer changes.
+- The backend's 12 tests pass after the producer and real-data regression
+  changes.
+- A complete live snapshot imported successfully into a disposable SQLite
+  database and replayed as an idempotent no-op.
+- That snapshot produced 207 unique users and 374 active directed edges: 204
+  outgoing and 170 incoming for the subject. Its 205 raw following records
+  contained one agreeing duplicate ID, which validation normalized correctly.
 - Strict TypeScript compilation succeeds.
 - Local `db:init` succeeds and is idempotent.
 - SQLite schema matches the project brief.
@@ -556,9 +565,9 @@ Additional checks completed:
   compilation, provider selection, row mapping, migrations, queries, and
   importer structure are implemented, but a real end-to-end PostgreSQL test is
   still required before production use.
-- The Python scraper's version 1 output is verified with mocked Instagram
-  responses and its endpoints have passed small authenticated probes, but a
-  complete live snapshot has not yet been collected and imported.
+- The Python scraper's version 1 output is verified with mocked responses,
+  authenticated endpoint probes, and one complete live snapshot imported into
+  disposable SQLite.
 - Instagram's private endpoints and response fields are not stable public API
   contracts; authentication expiry, rate limits, challenges, and upstream
   response changes still require live operational validation.
@@ -609,19 +618,18 @@ Additional checks completed:
 9. Close the data service during graceful shutdown.
 10. Add endpoint integration tests for both provider contracts.
 
-### When sample data arrives
+### Current sample-data follow-up
 
-1. Run one authenticated scrape against a small accessible account and retain
-   the raw operational logs without exposing cookies.
-2. Validate the produced file with the TypeScript importer and confirm both
-   directions reached terminal cursors.
-3. Confirm IDs remain strings from source response through database storage.
-4. Import completed snapshots in chronological order.
-5. Compare counts and sample directed edges against the source account.
-6. Exercise authentication expiry, rate-limit, malformed-response, and
+1. Import the verified snapshot into the persistent development SQLite database
+   when it should become part of local application state.
+2. Compare the 204 normalized outgoing and 170 incoming relationships with the
+   source account; the raw following list contained one agreeing duplicate.
+3. Collect a later snapshot and verify unchanged edges, new relationships,
+   ended relationships, and replay behavior against realistic data.
+4. Exercise authentication expiry, rate-limit, malformed-response, and
    interrupted-pagination behavior.
-7. Inspect query plans and tune indexes using realistic graph sizes.
-8. Promote frequently searched metadata into typed columns through new
+5. Inspect query plans and tune indexes using larger realistic graph sizes.
+6. Promote frequently searched metadata into typed columns through new
    migrations if needed.
 
 ### Optional mobile API transport
@@ -651,11 +659,11 @@ behavior are established.
 ## Handoff acceptance statement
 
 The version 1 database architecture can be treated as complete and ready for API
-development. The Python snapshot producer is contract-complete under offline
-tests but still requires a live authenticated scrape before operational use;
-the crawler remains deferred. Local SQLite is verified end to end. Managed
-PostgreSQL is fully implemented at the code and schema level but must pass live
-service integration and operational testing before production deployment.
-Future changes should preserve the identity, completeness, transaction,
-history, migration, and single-authoritative-provider invariants documented
-above.
+development. The Python snapshot producer has completed offline tests, live
+endpoint probes, one complete authenticated scrape, and a disposable SQLite
+import/replay check; the crawler remains deferred. Local SQLite is verified end
+to end. Managed PostgreSQL is fully implemented at the code and schema level
+but must pass live service integration and operational testing before production
+deployment. Future changes should preserve the identity, completeness,
+transaction, history, migration, and single-authoritative-provider invariants
+documented above.

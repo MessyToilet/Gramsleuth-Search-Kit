@@ -12,6 +12,7 @@
     "db:init": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/initialize.js",
     "db:migrate": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/migrate.js",
     "db:import": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/import/import-snapshot.js",
+    "db:count-users": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/count-users.js",
     "db:transfer:postgresql": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/transfer-sqlite-to-postgres.js",
     "test": "tsc --project tsconfig.json && node --test dist/tests/snapshot-importer.test.js dist/tests/repositories.test.js dist/tests/data-service.test.js"
   },

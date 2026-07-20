@@ -1,9 +1,9 @@
 # Gramsleuth usage
 
-This guide explains how to install and run the currently implemented
-Gramsleuth backend. The HTTP API and frontend have not been built yet, so there
-is no long-running application server to start. The current workflow initializes
-SQLite, validates JSON snapshots, and imports them transactionally.
+This guide explains how to collect complete Instagram snapshots, test the
+collector, initialize the Gramsleuth backend, and import snapshots into SQLite.
+The HTTP API and frontend have not been built yet, so there is no long-running
+application server to start.
 
 For the complete data contract and architecture, see [`README.md`](README.md).
 
@@ -11,13 +11,15 @@ For the complete data contract and architecture, see [`README.md`](README.md).
 
 Install:
 
+- Python 3.10 or newer
 - Node.js 22.13 or newer
 - npm
 - Optional managed PostgreSQL database for external hosting
 
-Confirm both commands are available:
+Confirm the commands are available:
 
 ```powershell
+python --version
 node --version
 npm --version
 ```
@@ -31,7 +33,95 @@ installation bundled with Node directly:
 
 Use that full npm path in the remaining commands if necessary.
 
-## 2. Open the backend directory
+## 2. Collect a complete Instagram snapshot
+
+Run the commands in this section from the repository root, not from
+`backend/`.
+
+### Create the Python environment
+
+Create the environment once and install the declared dependencies:
+
+```powershell
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirments.txt
+```
+
+If `venv/` already exists, do not run `python -m venv venv` over it. Confirm the
+existing environment instead:
+
+```powershell
+.\venv\Scripts\python.exe --version
+```
+
+### Configure the authenticated web session
+
+Create `.env` in the repository root:
+
+```dotenv
+INSTAGRAM_COOKIES='the entire Cookie value from an authenticated request'
+USER_AGENT='the User-Agent value from the same browser request'
+```
+
+The variable name is `INSTAGRAM_COOKIES` with a trailing `S`. The scraper uses
+the authenticated web transport and derives `X-CSRFToken` from the `csrftoken`
+inside the cookie.
+
+In Chrome, Edge, or Firefox:
+
+1. Log in to Instagram in the browser profile that will supply the session.
+2. Open Developer Tools and select **Network**.
+3. Reload Instagram and select an Instagram `/api/v1/` request.
+4. Open **Headers**, then copy the complete request `Cookie` and `User-Agent`
+   values. Do not use the response's individual `Set-Cookie` headers.
+5. For the signed-in account, its permanent ID is the digit-only value after
+   `ds_user_id=` in the request cookie.
+
+The cookie, especially `sessionid`, is a login credential. Never paste it into
+chat, logs, issues, or documentation. Never commit `.env`. If it is exposed,
+revoke the Instagram session before collecting data.
+
+### Run the scraper
+
+Pass the permanent digit-only Instagram ID:
+
+```powershell
+.\venv\Scripts\python.exe -m bot.scraper <instagram_user_id>
+```
+
+To select another output directory:
+
+```powershell
+.\venv\Scripts\python.exe -m bot.scraper <instagram_user_id> .\output
+```
+
+Without an override, completed snapshots are written to:
+
+```text
+bot/scraper/data/instagram-<user_id>-<snapshot_at>.json
+```
+
+The scraper fetches the subject, following, and followers; follows both lists to
+their terminal pagination cursors; normalizes users to `{id, username, name}`;
+and atomically writes one version 1 snapshot. It does not write an authoritative
+snapshot if either direction fails or remains incomplete.
+
+The scraper currently uses Instagram's authenticated private web endpoints. A
+true mobile-session transport and the Redis-backed crawler remain deferred.
+
+### Test the scraper without making live requests
+
+The scraper tests mock Instagram responses and do not use the cookie:
+
+```powershell
+.\venv\Scripts\python.exe -m unittest discover -s bot/tests -v
+```
+
+They cover permanent-ID preservation, user normalization, authenticated profile
+response handling, terminal pagination, incomplete-list rejection, and final
+snapshot output.
+
+## 3. Open the backend directory
 
 From the repository root:
 
@@ -39,9 +129,10 @@ From the repository root:
 cd backend
 ```
 
-All commands below assume the current directory is `backend/`.
+Unless a section says otherwise, all remaining npm commands assume the current
+directory is `backend/`.
 
-## 3. Install dependencies
+## 4. Install backend dependencies
 
 ```powershell
 npm install
@@ -50,7 +141,7 @@ npm install
 This installs the TypeScript development dependencies from `package-lock.json`.
 The generated `node_modules/` directory is ignored by Git.
 
-## 4. Choose and initialize the database
+## 5. Choose and initialize the database
 
 ### Local SQLite
 
@@ -95,9 +186,10 @@ npm run db:init
 
 The output identifies the selected provider without exposing `DATABASE_URL`.
 
-## 5. Prepare a JSON snapshot
+## 6. Understand or manually prepare a JSON snapshot
 
-Copy the example file and replace its data:
+The scraper produces this structure automatically. To prepare a fixture by hand,
+copy the example file and replace its data:
 
 ```text
 backend/examples/snapshot.example.json
@@ -146,7 +238,7 @@ following.users: subject -> listed user
 followers.users: listed user -> subject
 ```
 
-## 6. Import the snapshot
+## 7. Import the snapshot
 
 From `backend/`, run:
 
@@ -160,6 +252,12 @@ To import a file elsewhere:
 npm run db:import -- C:\path\to\snapshot.json
 ```
 
+To import a scraper result while currently inside `backend/`:
+
+```powershell
+npm run db:import -- ..\bot\scraper\data\instagram-<user_id>-<snapshot_at>.json
+```
+
 A new import returns `"status": "imported"` with counts for users and
 relationship changes. Retrying the identical snapshot returns
 `"status": "replayed"` and does not modify the database.
@@ -167,7 +265,7 @@ relationship changes. Retrying the identical snapshot returns
 The complete import runs inside one transaction. A validation or database error
 rolls back all user, relationship, audit, and watermark changes.
 
-## 7. Use another local SQLite file
+## 8. Use another local SQLite file
 
 Set `GRAMSLEUTH_DATABASE_PATH` before initialization or import:
 
@@ -184,7 +282,7 @@ to return to the default database:
 Remove-Item Env:GRAMSLEUTH_DATABASE_PATH
 ```
 
-## 8. Transfer SQLite data to managed PostgreSQL
+## 9. Transfer SQLite data to managed PostgreSQL
 
 This is necessary only when a populated local database should become the
 starting state of a new external database. The PostgreSQL target must be empty.
@@ -212,19 +310,25 @@ Afterward, compare important user lookups, current relationships, history, and
 set-operation results between local and external databases before switching the
 application to PostgreSQL.
 
-## 9. Build and verify
+## 10. Build and verify the backend
 
 ```powershell
 npm run typecheck
 npm run build
 npm test
+npm run db:count-users
 npm run db:migrate
 npm run db:transfer:postgresql
 ```
 
 - `typecheck` checks TypeScript without producing files.
 - `build` compiles `src/` into generated JavaScript under `dist/`.
-- `test` compiles and runs the validator and importer test suite.
+- `test` compiles and runs the database configuration, migration, repository,
+  validator, and importer tests. The suite includes agreeing and conflicting
+  duplicate handling, replay, stale input, relationship lifecycle, rollback,
+  and username transfer.
+- `db:count-users` prints the selected provider and total unique users without
+  modifying the database.
 - `db:migrate` applies pending migrations without importing snapshot data.
 - `db:transfer:postgresql` copies a local SQLite database into an empty managed
   PostgreSQL database.
@@ -235,9 +339,37 @@ next `NNN_name.sql` file and update `database/schema.sql` instead.
 
 Both `dist/` and `node_modules/` can be regenerated and should not be committed.
 
-## 10. Start the application
+## 11. Test a real snapshot in disposable SQLite
 
-There is currently no API server or frontend process. At this stage, “starting”
+Use a separate database when validating collected data so the persistent
+development watermark and relationships remain unchanged. From `backend/`:
+
+```powershell
+$testDb = Join-Path ([IO.Path]::GetTempPath()) ("gramsleuth-feature-" + [guid]::NewGuid().ToString("N") + ".sqlite")
+$env:GRAMSLEUTH_DATABASE_PROVIDER = 'sqlite'
+$env:GRAMSLEUTH_DATABASE_PATH = $testDb
+
+npm run db:init
+npm run db:import -- ..\bot\scraper\data\instagram-<user_id>-<snapshot_at>.json
+npm run db:import -- ..\bot\scraper\data\instagram-<user_id>-<snapshot_at>.json
+
+Write-Output $testDb
+Remove-Item Env:GRAMSLEUTH_DATABASE_PROVIDER
+Remove-Item Env:GRAMSLEUTH_DATABASE_PATH
+```
+
+The first import should return `"status": "imported"`. The second import of the
+identical file should return `"status": "replayed"` with zero changes. The
+printed SQLite path remains available for further inspection; delete that exact
+temporary file only when it is no longer needed.
+
+Collected snapshots under `bot/scraper/data/` are ignored by Git. Do not turn a
+personal snapshot into a committed test fixture. When real data reveals an edge
+case, reproduce it with small synthetic users and IDs in the backend tests.
+
+## 12. Start the application
+
+There is currently no API server or frontend process. At this stage, "starting"
 Gramsleuth means preparing the backend for imports:
 
 ```powershell
@@ -260,6 +392,42 @@ This section will be updated with server and frontend start commands when those
 components are implemented.
 
 ## Troubleshooting
+
+### Virtual environment cannot copy `venvlauncher.exe`
+
+This usually means `venv/` already exists or its Python executable is in use.
+Do not recreate an intact environment over itself. Check it with:
+
+```powershell
+.\venv\Scripts\python.exe --version
+.\venv\Scripts\python.exe -c "import requests, dotenv; print('dependencies: OK')"
+```
+
+### Scraper returns HTTP 401
+
+Confirm the repository-root `.env` exists and uses the exact plural variable
+name:
+
+```dotenv
+INSTAGRAM_COOKIES='the complete fresh request Cookie value'
+USER_AGENT='the User-Agent from the same request'
+```
+
+Use the request's combined `Cookie` header, not only `csrftoken` and not the
+response's `Set-Cookie` headers. The cookie must contain `sessionid`,
+`ds_user_id`, and `csrftoken`. A logout, password change, security challenge, or
+expired session requires a fresh cookie.
+
+The root `.env` configures the scraper. `backend/.env` independently selects
+SQLite or PostgreSQL for backend commands.
+
+### Scraper rejects a user ID or profile response
+
+Pass the permanent digit-only ID, not a username. For the currently signed-in
+account, use the value after `ds_user_id=` in its request cookie. If a previously
+working request begins returning an empty or malformed profile, refresh the
+browser session and cookie before retrying; Instagram's private response fields
+are not a stable public contract.
 
 ### `npm` cannot find `npm-cli.js`
 
