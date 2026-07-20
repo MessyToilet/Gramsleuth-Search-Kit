@@ -13,6 +13,7 @@ Install:
 
 - Node.js 22.13 or newer
 - npm
+- Optional managed PostgreSQL database for external hosting
 
 Confirm both commands are available:
 
@@ -49,7 +50,11 @@ npm install
 This installs the TypeScript development dependencies from `package-lock.json`.
 The generated `node_modules/` directory is ignored by Git.
 
-## 4. Initialize the database
+## 4. Choose and initialize the database
+
+### Local SQLite
+
+SQLite is the default and needs no configuration:
 
 ```powershell
 npm run db:init
@@ -68,6 +73,27 @@ Do not commit it to GitHub.
 
 Initialization is safe to rerun. Applied migration names and checksums are kept
 in `schema_migrations`.
+
+### Managed PostgreSQL
+
+Copy `.env.example` to `.env` inside `backend/`, then edit it:
+
+```dotenv
+GRAMSLEUTH_DATABASE_PROVIDER=postgresql
+DATABASE_URL=postgresql://user:password@host:5432/database?sslmode=require
+GRAMSLEUTH_DB_POOL_MAX=10
+```
+
+Use the connection URL and TLS options provided by your database host. Never
+commit `.env`.
+
+Initialize the external database with the same command:
+
+```powershell
+npm run db:init
+```
+
+The output identifies the selected provider without exposing `DATABASE_URL`.
 
 ## 5. Prepare a JSON snapshot
 
@@ -141,7 +167,7 @@ relationship changes. Retrying the identical snapshot returns
 The complete import runs inside one transaction. A validation or database error
 rolls back all user, relationship, audit, and watermark changes.
 
-## 7. Use a different database
+## 7. Use another local SQLite file
 
 Set `GRAMSLEUTH_DATABASE_PATH` before initialization or import:
 
@@ -158,19 +184,50 @@ to return to the default database:
 Remove-Item Env:GRAMSLEUTH_DATABASE_PATH
 ```
 
-## 8. Build and verify
+## 8. Transfer SQLite data to managed PostgreSQL
+
+This is necessary only when a populated local database should become the
+starting state of a new external database. The PostgreSQL target must be empty.
+
+1. Back up the SQLite file.
+2. Stop all snapshot imports.
+3. Configure `DATABASE_URL` in `backend/.env`.
+4. Optionally configure the source path:
+
+```dotenv
+GRAMSLEUTH_SOURCE_SQLITE_PATH=C:\path\to\gramsleuth.sqlite
+```
+
+5. Run:
+
+```powershell
+npm run db:transfer:postgresql
+```
+
+The source is opened read-only. The command validates foreign keys, migrates the
+target schema, refuses nonempty targets, transfers data transactionally, and
+preserves relationship history and import ordering.
+
+Afterward, compare important user lookups, current relationships, history, and
+set-operation results between local and external databases before switching the
+application to PostgreSQL.
+
+## 9. Build and verify
 
 ```powershell
 npm run typecheck
 npm run build
 npm test
 npm run db:migrate
+npm run db:transfer:postgresql
 ```
 
 - `typecheck` checks TypeScript without producing files.
 - `build` compiles `src/` into generated JavaScript under `dist/`.
 - `test` compiles and runs the validator and importer test suite.
 - `db:migrate` applies pending migrations without importing snapshot data.
+- `db:transfer:postgresql` copies a local SQLite database into an empty managed
+  PostgreSQL database.
 
 Migration files are stored in `database/migrations/`. Never change a migration
 after it has been applied; its recorded checksum will no longer match. Add the
@@ -178,7 +235,7 @@ next `NNN_name.sql` file and update `database/schema.sql` instead.
 
 Both `dist/` and `node_modules/` can be regenerated and should not be committed.
 
-## 9. Start the application
+## 10. Start the application
 
 There is currently no API server or frontend process. At this stage, “starting”
 Gramsleuth means preparing the backend for imports:
@@ -194,6 +251,10 @@ Then import snapshots as they become available:
 ```powershell
 npm run db:import -- path\to\snapshot.json
 ```
+
+All database commands use the provider selected in `.env`. With no `.env`, they
+use local SQLite. With `GRAMSLEUTH_DATABASE_PROVIDER=postgresql`, they use the
+managed database configured by `DATABASE_URL`.
 
 This section will be updated with server and frontend start commands when those
 components are implemented.
@@ -231,3 +292,15 @@ relationships. Finish all source pagination before marking the list complete.
 Do not delete a database that contains needed imports. Back it up first. For a
 disposable empty development database, remove the SQLite file and run
 `npm run db:init` to create a new one.
+
+### PostgreSQL connection fails
+
+Confirm `GRAMSLEUTH_DATABASE_PROVIDER=postgresql`, check `DATABASE_URL`, and use
+the host's required TLS settings. The application does not weaken certificate
+verification automatically.
+
+### PostgreSQL transfer says the target is not empty
+
+The transfer intentionally refuses to merge or overwrite data. Select a new
+empty database or perform a separately reviewed reconciliation; do not bypass
+the protection.

@@ -6,14 +6,14 @@ const USER_ID = /^[0-9]+$/;
 const DEFAULT_LIMIT = 50;
 export const MAX_PAGE_LIMIT = 200;
 
-interface UserRow {
+export interface UserRow {
   readonly id: string;
   readonly username: string | null;
   readonly name: string | null;
-  readonly metadata: string | null;
-  readonly first_seen_at: number;
-  readonly last_seen_at: number;
-  readonly updated_at: number;
+  readonly metadata: string | Record<string, unknown> | null;
+  readonly first_seen_at: number | string;
+  readonly last_seen_at: number | string;
+  readonly updated_at: number | string;
 }
 
 export interface NormalizedPageRequest {
@@ -57,12 +57,15 @@ export function normalizePageRequest(
   return { limit, offset };
 }
 
-function parseMetadata(metadata: string | null): Record<string, unknown> | null {
+function parseMetadata(
+  metadata: string | Record<string, unknown> | null,
+): Record<string, unknown> | null {
   if (metadata === null) {
     return null;
   }
 
-  const parsed: unknown = JSON.parse(metadata);
+  const parsed: unknown =
+    typeof metadata === 'string' ? JSON.parse(metadata) : metadata;
 
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error('Stored user metadata must be a JSON object or null.');
@@ -71,15 +74,28 @@ function parseMetadata(metadata: string | null): Record<string, unknown> | null 
   return parsed as Record<string, unknown>;
 }
 
+export function toSafeInteger(
+  value: number | string,
+  fieldName: string,
+): number {
+  const parsed = typeof value === 'number' ? value : Number(value);
+
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`Stored ${fieldName} is outside JavaScript's safe range.`);
+  }
+
+  return parsed;
+}
+
 export function mapUserRow(row: UserRow): User {
   return {
     id: row.id,
     username: row.username,
     name: row.name,
     metadata: parseMetadata(row.metadata),
-    firstSeenAt: row.first_seen_at,
-    lastSeenAt: row.last_seen_at,
-    updatedAt: row.updated_at,
+    firstSeenAt: toSafeInteger(row.first_seen_at, 'first_seen_at'),
+    lastSeenAt: toSafeInteger(row.last_seen_at, 'last_seen_at'),
+    updatedAt: toSafeInteger(row.updated_at, 'updated_at'),
   };
 }
 

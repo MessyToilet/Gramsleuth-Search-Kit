@@ -1,14 +1,15 @@
-import { openDatabase } from './connection.js';
-import { migrateDatabase } from './migrations.js';
+import { getDatabaseConfig } from './config.js';
+import { createDataService } from '../services/create-data-service.js';
 
-const database = openDatabase();
+const config = getDatabaseConfig();
+const service = await createDataService(config);
 
 try {
-  const result = migrateDatabase(database);
-  console.log(JSON.stringify(result, null, 2));
+  const result = await service.migrate();
+  console.log(JSON.stringify({ provider: config.provider, ...result }, null, 2));
 } catch (error) {
   console.error('Database migration failed.', error);
   process.exitCode = 1;
 } finally {
-  database.close();
+  await service.close();
 }

@@ -1,8 +1,9 @@
 # Gramsleuth Search Kit
 
 Gramsleuth imports complete Instagram follower and following snapshots into
-SQLite. It stores directed relationships, retains follow/unfollow history, and
-is intended to support search, historical queries, and graph set operations.
+either local SQLite or managed PostgreSQL. It stores directed relationships,
+retains follow/unfollow history, and supports search, historical queries, and
+graph set operations.
 
 The implementation is being built from
 [`GRAMSLEUTH_PROJECT_BRIEF.md`](GRAMSLEUTH_PROJECT_BRIEF.md). This README is the
@@ -30,6 +31,10 @@ Implemented:
 - Current, historical, and as-of-time relationship repositories
 - Union, intersection, and difference graph queries
 - Stable bounded pagination across repository result sets
+- Provider-neutral asynchronous data-service interfaces
+- Local SQLite as the zero-configuration default
+- Optional managed PostgreSQL with pooling, migrations, imports, and queries
+- Guarded SQLite-to-PostgreSQL data transfer
 
 Not implemented yet:
 
@@ -44,6 +49,7 @@ backend/
   database/
     schema.sql                 SQLite source schema
     migrations/               Immutable numbered migrations
+    postgresql/migrations/     Managed PostgreSQL migrations
   examples/
     snapshot.example.json      Valid import example
   src/
@@ -51,6 +57,7 @@ backend/
     domain/                    TypeScript data types
     import/                    Validator, importer, and CLI
     repositories/              User, relationship, and graph queries
+    services/                  Provider-neutral database service boundary
     tests/                     Automated tests
 
 bot/
@@ -70,6 +77,7 @@ importable.
 - Node.js 22.13 or newer
 - npm
 - A SQLite build with `STRICT` table and JSON-function support
+- Optional PostgreSQL service and connection URL for external hosting
 
 The backend currently uses Node's built-in `node:sqlite` API. Node 22 reports an
 experimental-feature warning when it loads; the warning does not mean an import
@@ -101,6 +109,79 @@ npm run db:init
 
 Generated SQLite files, build output, dependencies, `.env`, and collected data
 are excluded from Git.
+
+## Database deployment modes
+
+Gramsleuth supports two database providers through the same asynchronous service
+contract. SQLite remains the default, so existing local commands continue to
+work without environment configuration.
+
+### Local SQLite
+
+Create `backend/.env` only if you want to override the defaults:
+
+```dotenv
+GRAMSLEUTH_DATABASE_PROVIDER=sqlite
+GRAMSLEUTH_DATABASE_PATH=C:\path\to\gramsleuth.sqlite
+```
+
+Without those settings, the database remains
+`backend/data/gramsleuth.sqlite`.
+
+### Managed PostgreSQL
+
+Copy `backend/.env.example` to `backend/.env` and configure:
+
+```dotenv
+GRAMSLEUTH_DATABASE_PROVIDER=postgresql
+DATABASE_URL=postgresql://user:password@host:5432/database?sslmode=require
+GRAMSLEUTH_DB_POOL_MAX=10
+```
+
+Use the exact connection and TLS parameters supplied by the database provider.
+Do not commit `.env` or print `DATABASE_URL`; it normally contains credentials.
+
+Then initialize the external database normally:
+
+```powershell
+cd backend
+npm run db:init
+```
+
+The CLI reports `"provider": "postgresql"` but never prints the connection
+string. PostgreSQL operations use a bounded connection pool. Imports acquire a
+dedicated database lock row and keep one pooled client for the entire
+transaction.
+
+### Moving existing local data to PostgreSQL
+
+The target must be empty. Configure `DATABASE_URL` and optionally specify the
+source file:
+
+```dotenv
+DATABASE_URL=postgresql://user:password@host:5432/database?sslmode=require
+GRAMSLEUTH_SOURCE_SQLITE_PATH=C:\path\to\gramsleuth.sqlite
+```
+
+Back up the SQLite file, stop imports, and run:
+
+```powershell
+cd backend
+npm run db:transfer:postgresql
+```
+
+The transfer command:
+
+- Opens SQLite read-only and checks its foreign keys
+- Applies PostgreSQL migrations
+- Refuses to continue unless all target data tables are empty
+- Copies users, follow periods, import audits, and the watermark in batches
+- Preserves relationship-period IDs and resets the PostgreSQL identity sequence
+- Uses one PostgreSQL transaction and leaves SQLite unchanged
+
+After transfer, run representative user, relationship, history, and set queries
+against both databases before switching production configuration. Keep the
+SQLite backup read-only until the external deployment is verified.
 
 ## Expected JSON format
 
@@ -292,9 +373,10 @@ Run these commands from `backend/`:
 npm run typecheck   # Check TypeScript without emitting build files
 npm run build       # Compile backend/src into backend/dist
 npm test            # Compile and run validator/importer tests
-npm run db:init     # Create or initialize the configured SQLite database
+npm run db:init     # Create or initialize the configured database provider
 npm run db:migrate  # Apply any pending numbered migrations
 npm run db:import -- path\to\snapshot.json
+npm run db:transfer:postgresql  # Copy an existing SQLite DB to empty PostgreSQL
 ```
 
 Current automated coverage includes:
@@ -318,25 +400,34 @@ Current automated coverage includes:
 - Unfollow and re-follow history
 - Union, intersection, and difference operations
 - Repository input and page-limit validation
+- SQLite provider selection and async service compatibility
+- PostgreSQL configuration validation and row mapping
 
 ## Database notes
 
-The source schema is
+The SQLite source schema is
 [`backend/database/schema.sql`](backend/database/schema.sql). It requires SQLite
-3.37 or newer and JSON functions.
+3.37 or newer and JSON functions. PostgreSQL migrations live under
+`backend/database/postgresql/migrations/`.
 
 `PRAGMA foreign_keys = ON` is applied whenever the TypeScript connection factory
 opens a connection. SQLite foreign-key enforcement is connection-local.
 
-`npm run db:init` applies pending migrations and is safe to rerun. Migration
-files live under `backend/database/migrations/`, use `NNN_name.sql` filenames,
-and run in individual `BEGIN IMMEDIATE` transactions. The database stores a
-SHA-256 checksum for every applied file and rejects later modifications to it.
-Never edit an applied migration; add the next numbered file instead.
+`npm run db:init` applies the migration directory for the selected provider and
+is safe to rerun. SQLite migration files use individual `BEGIN IMMEDIATE`
+transactions. PostgreSQL migrations use individual transactions plus a database
+advisory lock. Both providers store a SHA-256 checksum for every applied file
+and reject later modifications. Never edit an applied migration; add the next
+numbered file to both providers when a logical schema change affects both.
 
-`backend/database/schema.sql` remains the readable current-schema reference.
-When a migration changes the final structure, update that reference in the same
-change.
+`backend/database/schema.sql` remains the readable current SQLite-schema
+reference. When a migration changes the final structure, update that reference
+and the PostgreSQL equivalent in the same change.
+
+Automated tests exercise SQLite end to end and validate PostgreSQL configuration,
+service selection, query mapping, and TypeScript compilation. A live PostgreSQL
+integration test still requires a real service URL and should be run before an
+external deployment is declared production-ready.
 
 Do not commit a working SQLite database. Snapshot inputs may contain sensitive
 account and relationship data and should remain in ignored local data storage.

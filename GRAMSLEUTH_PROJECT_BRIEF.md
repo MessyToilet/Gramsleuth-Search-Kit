@@ -17,8 +17,9 @@ backend/
 frontend/
 ```
 
-SQLite is the initial local database. The schema and application boundaries
-should keep a future move to PostgreSQL practical.
+SQLite is the default local database. Managed PostgreSQL is the external-hosting
+option. Both providers sit behind the same asynchronous data-service contract so
+future API handlers do not depend on a database driver.
 
 ## Core decisions
 
@@ -40,8 +41,15 @@ should keep a future move to PostgreSQL practical.
 - Usernames and display names are mutable. The permanent Instagram ID is the
   user's identity.
 - Usernames are case-insensitively unique in the current user state.
-- SQLite is the persistent source of truth. Do not initially load the entire
-  graph into the frontend.
+- The selected provider is the persistent source of truth: local SQLite by
+  default or managed PostgreSQL for external hosting. Never write to both
+  providers for the same deployment, and do not initially load the entire graph
+  into the frontend.
+- Select the provider with `GRAMSLEUTH_DATABASE_PROVIDER=sqlite|postgresql`.
+  PostgreSQL requires `DATABASE_URL`; credentials must not be logged or
+  committed.
+- Repository and import service methods exposed above the driver layer are
+  asynchronous for compatibility with a network database.
 
 ## Final SQLite schema
 
@@ -533,9 +541,32 @@ The backend should own:
 - Union/intersection/difference operations
 - Pagination and result limits
 - API input validation
+- Provider-neutral asynchronous service interfaces
+- Provider-specific migrations and SQL implementations
+- Bounded PostgreSQL connection pooling for external hosting
 
-Do not keep an in-memory copy of the entire graph initially. SQLite remains the
-source of truth. Add bounded caching only after profiling identifies a need.
+Do not keep an in-memory copy of the entire graph initially. The selected
+persistent database remains the source of truth. Add bounded caching only after
+profiling identifies a need.
+
+## Local and external database deployment
+
+Local mode uses `node:sqlite` and defaults to
+`backend/data/gramsleuth.sqlite`. External mode uses managed PostgreSQL through a
+bounded pool. The two implementations must preserve the same user identity,
+relationship-period, replay, watermark, pagination, and set-operation behavior.
+
+PostgreSQL uses provider-specific migrations under
+`backend/database/postgresql/migrations/`. Its schema uses `JSONB`, expression
+indexes on `lower(username)`, partial active-edge indexes, and an `import_lock`
+singleton row. Every PostgreSQL import must lock that row with `FOR UPDATE` and
+use one pooled client from `BEGIN` through `COMMIT` or `ROLLBACK`.
+
+The guarded SQLite-to-PostgreSQL transfer command opens the source read-only,
+checks foreign keys, applies target migrations, refuses a nonempty target, and
+copies users, periods, import audits, and watermark in one PostgreSQL
+transaction. It preserves `period_id` values and resets the target identity
+sequence. Keep the SQLite backup read-only until query parity is verified.
 
 ## Frontend responsibilities
 

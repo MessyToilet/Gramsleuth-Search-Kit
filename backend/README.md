@@ -17,6 +17,10 @@ pending migrations without the rest of the initialization output, run
 The default database is `data/gramsleuth.sqlite`. Set
 `GRAMSLEUTH_DATABASE_PATH` to use a different file.
 
+For managed PostgreSQL, copy `.env.example` to `.env`, set
+`GRAMSLEUTH_DATABASE_PROVIDER=postgresql` and `DATABASE_URL`, then use the same
+commands. See the root README and `usage.md` for transfer instructions.
+
 ## Import a JSON snapshot
 
 Start from [`examples/snapshot.example.json`](examples/snapshot.example.json).

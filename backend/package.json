@@ -9,13 +9,18 @@
   "scripts": {
     "build": "tsc --project tsconfig.json",
     "typecheck": "tsc --project tsconfig.json --noEmit",
-    "db:init": "tsc --project tsconfig.json && node dist/database/initialize.js",
-    "db:migrate": "tsc --project tsconfig.json && node dist/database/migrate.js",
-    "db:import": "tsc --project tsconfig.json && node dist/import/import-snapshot.js",
-    "test": "tsc --project tsconfig.json && node --test dist/tests/snapshot-importer.test.js dist/tests/repositories.test.js"
+    "db:init": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/initialize.js",
+    "db:migrate": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/migrate.js",
+    "db:import": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/import/import-snapshot.js",
+    "db:transfer:postgresql": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/transfer-sqlite-to-postgres.js",
+    "test": "tsc --project tsconfig.json && node --test dist/tests/snapshot-importer.test.js dist/tests/repositories.test.js dist/tests/data-service.test.js"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
+    "@types/pg": "^8.20.0",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "pg": "^8.22.0"
   }
 }
