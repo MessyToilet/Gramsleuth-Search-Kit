@@ -11,5 +11,7 @@ backend/data/*.sqlite
 backend/data/*.sqlite-shm
 backend/data/*.sqlite-wal
 
+bot/scraper/data/
+
 .pnpm-store/
 node_modules/
