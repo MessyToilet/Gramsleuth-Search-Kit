@@ -1,127 +1,141 @@
-"""
-Info:
+"""Fetch complete Instagram relationship lists and normalize user records."""
 
-    Instagrams default MAX is 200 users per page
-    Instagrams UI      MAX is 12 user per page
-
-    User of the caller needs to have a relation to target
-
-"""
+import time
+from typing import Any
 
 import requests
-import time
-import scraper
 
+from . import (
+    BASE_URL,
+    INSTAGRAM_COOKIES,
+    REQUEST_TIMEOUT_SECONDS,
+    USER_AGENT,
+)
 
 HEADERS = {
-    "User-Agent": scraper.USER_AGENT,
+    "User-Agent": USER_AGENT,
     "Accept": "*/*",
     "X-IG-App-ID": "936619743392459",
     "X-ASBD-ID": "359341",
     "X-Requested-With": "XMLHttpRequest",
-    "Cookie": scraper.INSTAGRAM_COOKIES
+    "Cookie": INSTAGRAM_COOKIES,
 }
 
-def fetch_username(user_id: str) -> str:
+
+def normalize_id(value: Any, field: str = "user.pk") -> str:
+    """Return an Instagram ID as a digit-only string without numeric coercion."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        raise ValueError(f"{field} must be a string or integer containing only digits")
+
+    user_id = str(value)
+    if not user_id or not user_id.isascii() or not user_id.isdigit():
+        raise ValueError(f"{field} must contain only ASCII digits")
+    return user_id
+
+
+def normalize_user(user: dict[str, Any]) -> dict[str, str | None]:
+    """Map an Instagram API user to the exact version 1 snapshot user shape."""
+    username = user.get("username")
+    name = user.get("full_name")
+
+    if username is not None and not isinstance(username, str):
+        raise ValueError("user.username must be a string or null")
+    if username == "":
+        username = None
+    if name is not None and not isinstance(name, str):
+        raise ValueError("user.full_name must be a string or null")
+
+    return {
+        "id": normalize_id(user.get("pk")),
+        "username": username,
+        "name": name,
+    }
+
+
+def fetch_user(user_id: str) -> dict[str, str | None]:
+    """Fetch and normalize the snapshot subject."""
+    expected_id = normalize_id(user_id, "user_id")
     session = requests.Session()
     session.headers.update({
         "User-Agent": "Instagram 219.0.0.12.117 Android",  # mimic mobile app
-        "Cookie": scraper.INSTAGRAM_COOKIES                        # your login cookie
+        "Cookie": INSTAGRAM_COOKIES,
     })
 
-    url      = f"https://i.instagram.com/api/v1/users/{user_id}/info/"
-    response = session.get(url)
-    data     = response.json()
+    url = f"https://i.instagram.com/api/v1/users/{expected_id}/info/"
+    response = session.get(url, timeout=REQUEST_TIMEOUT_SECONDS)
+    response.raise_for_status()
+    data = response.json()
+    raw_user = data.get("user") if isinstance(data, dict) else None
+    if not isinstance(raw_user, dict):
+        raise ValueError("Instagram user response did not contain a user object")
 
-    return data["user"]["username"]
+    subject = normalize_user(raw_user)
+    if subject["id"] != expected_id:
+        raise ValueError("Instagram user response ID did not match the requested user")
+    return subject
+
+
+def fetch_username(user_id: str) -> str:
+    """Fetch a username for callers that only need the mutable handle."""
+    username = fetch_user(user_id)["username"]
+    if username is None:
+        raise ValueError(f"Instagram user {user_id} did not have a username")
+    return username
+
+
+def _fetch_relationship(user_id: str, relationship: str) -> dict[str, Any]:
+    subject_id = normalize_id(user_id, "user_id")
+    if relationship not in {"followers", "following"}:
+        raise ValueError("relationship must be 'followers' or 'following'")
+
+    users: list[dict[str, str | None]] = []
+    max_id: str | None = None
+    seen_cursors: set[str] = set()
+
+    while True:
+        params: dict[str, str | int] = {"count": 200}
+        if max_id is not None:
+            params["max_id"] = max_id
+
+        url = f"{BASE_URL}/{subject_id}/{relationship}/"
+        response = requests.get(
+            url,
+            headers=HEADERS,
+            params=params,
+            timeout=REQUEST_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+        data = response.json()
+        if (
+            not isinstance(data, dict)
+            or "users" not in data
+            or not isinstance(data["users"], list)
+        ):
+            raise ValueError("Instagram relationship response had an invalid shape")
+
+        for raw_user in data["users"]:
+            if not isinstance(raw_user, dict):
+                raise ValueError("Instagram relationship response contained an invalid user")
+            users.append(normalize_user(raw_user))
+
+        raw_next_max_id = data.get("next_max_id")
+        if raw_next_max_id is None or raw_next_max_id == "":
+            return {"complete": True, "users": users}
+
+        next_max_id = str(raw_next_max_id)
+        if next_max_id in seen_cursors:
+            raise RuntimeError("Instagram pagination returned a repeated cursor")
+        seen_cursors.add(next_max_id)
+        max_id = next_max_id
+        time.sleep(1)
+
 
 def fetch_followers(user_id: str) -> dict:
-    """
-    Scrape followers of a user
+    """Fetch every followers page and certify completion at the terminal page."""
+    return _fetch_relationship(user_id, "followers")
 
-    Args:
-        user_id   (str) :   Target users instagram ID
-    
-    Returns:
-        scrapped_users (list) : list of JSON-like data entries 
-    """
-
-    scraped_users = []
-    max_id = None
-    params = {"count": 200}
-    while True:
-        if max_id:
-            params["max_id"] = max_id
-
-        url = f"{scraper.BASE_URL}/{user_id}/followers/"
-        response = requests.get(url, headers=HEADERS, params=params)
-        response.raise_for_status()
-
-        data = response.json()
-        for user in data.get("users", []):
-            scraped_users.append({
-                "pk"              : user.get("pk"),
-                "username"        : user.get("username"),
-                "full_name"       : user.get("full_name"),
-                "profile_pic_url" : user.get("profile_pic_url"),
-                "is_private"      : user.get("is_private"),
-                "incoming_request": user.get("incoming_request"),
-                "outgoing_request": user.get("outgoing_reuqest")
-            })
-        
-        max_id = data.get("next_max_id")
-        time.sleep(1)
-        if not max_id:
-            break
-
-    # print(f"[+] {len(scraped_users)} followers scraped from user_id: {user_id}")
-    return {
-        "users": scraped_users,
-        "next_max_id": max_id
-    }
 
 def fetch_following(user_id: str) -> dict:
-    """
-    Scrape users following
-
-    Args:
-        user_id   (str) :   Target users instagram ID
-    
-    Returns:
-        dict : JSON dict containig mergerd users and metadata
-    """
-
-    scraped_users = []
-    max_id = None
-    params = {"count": 200}
-    while True:
-        if max_id:
-            params["max_id"] = max_id
-
-        url = f"{scraper.BASE_URL}/{user_id}/following/"
-        response = requests.get(url, headers=HEADERS, params=params)
-        response.raise_for_status()
-
-        data = response.json()
-        for user in data.get("users", []):
-            scraped_users.append({
-                "pk"              : user.get("pk"),
-                "username"        : user.get("username"),
-                "full_name"       : user.get("full_name"),
-                "profile_pic_url" : user.get("profile_pic_url"),
-                "is_private"      : user.get("is_private"),
-                "incoming_request": user.get("incoming_request"),
-                "outgoing_request": user.get("outgoing_reuqest")
-            })
-        
-        max_id = data.get("next_max_id")
-        time.sleep(1)
-        if not max_id:
-            break
-
-    print(f"{len(scraped_users)} followings scraped from {user_id}")
-    return {
-        "users": scraped_users,
-        "next_max_id": max_id
-    }
+    """Fetch every following page and certify completion at the terminal page."""
+    return _fetch_relationship(user_id, "following")
 

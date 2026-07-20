@@ -1,10 +1,11 @@
 # Gramsleuth project handoff
 
-**Handoff date:** July 19, 2026
+**Handoff date:** July 20, 2026
 
 **Backend version:** `0.1.0`
-**Status:** Version 1 database architecture and data-access layer complete; API,
-collector adaptation, sample-data validation, and frontend remain.
+**Status:** Version 1 database architecture, data-access layer, and Python
+snapshot producer complete; API, live collector validation, sample-data
+profiling, crawler work, and frontend remain.
 
 ## Executive summary
 
@@ -15,6 +16,12 @@ validates versioned JSON, imports both graph directions transactionally, retains
 follow/unfollow history, prevents stale or duplicate imports, supports user and
 relationship queries, performs graph set operations in SQL, and applies
 checksummed migrations.
+
+The Python scraper now collects both relationship directions, normalizes raw
+Instagram users into the version 1 schema, preserves permanent IDs as strings,
+certifies completeness only after terminal pagination, and atomically writes one
+combined snapshot for the TypeScript importer. The separate Python crawler
+remains incomplete and is intentionally out of scope for the current producer.
 
 SQLite is the zero-configuration default. PostgreSQL is the external-hosting
 option. A guarded command can copy an existing SQLite database into a new empty
@@ -38,6 +45,28 @@ contains no users, periods, or imported snapshots. It is ready for sample data.
   documentation.
 - Added `backend/examples/snapshot.example.json`.
 - Added `backend/.env.example`.
+
+### Python snapshot producer
+
+- Reworked `bot/scraper/` to produce one version 1 envelope containing the
+  subject plus complete `following` and `followers` lists.
+- Maps Instagram `pk` to digit-only string `id` and `full_name` to `name` while
+  omitting fields not accepted by schema version 1.
+- Fetches and normalizes the subject profile instead of saving only its
+  username.
+- Assigns one producer timestamp only after both directions finish and creates
+  a stable import ID for the completed bundle.
+- Keeps locally produced timestamps strictly increasing relative to snapshots
+  already present in the selected output directory.
+- Marks a direction complete only after reaching its terminal pagination page;
+  malformed responses and repeated cursors fail without writing a snapshot.
+- Adds request timeouts and atomically replaces a temporary output file with the
+  completed JSON file.
+- Defaults output to `bot/scraper/data/` and accepts an optional output
+  directory from the command line.
+- Adds offline standard-library tests for ID preservation, record normalization,
+  pagination completion, incomplete-list rejection, and final envelope output.
+- Leaves `bot/crawler/` unchanged and deferred.
 
 ### TypeScript backend foundation
 
@@ -396,6 +425,18 @@ npm run db:transfer:postgresql
 The database commands load `backend/.env` when it exists. Without `.env`, they
 default to local SQLite.
 
+Run the Python snapshot producer from the repository root after installing
+`requirments.txt` into the local environment:
+
+```powershell
+.\venv\Scripts\python.exe -m bot.scraper <user_id> [output_directory]
+```
+
+Omitting `output_directory` writes completed snapshots to
+`bot/scraper/data/`. The producer requires valid Instagram cookies and should
+be exercised cautiously because it uses Instagram's private web/mobile
+endpoints.
+
 On the current Windows workstation, the user-level `npm` launcher was broken
 during setup. The installation under `C:\Program Files\nodejs\npm.cmd` works and
 can be invoked explicitly if the normal `npm` command fails.
@@ -426,6 +467,11 @@ can be invoked explicitly if the normal `npm` command fails.
 | `backend/src/tests/` | Automated tests |
 | `backend/examples/snapshot.example.json` | Example valid input |
 | `backend/.env.example` | Safe configuration template |
+| `bot/scraper/fetch.py` | Instagram pagination and version 1 user normalization |
+| `bot/scraper/scrape.py` | Complete snapshot construction and atomic output |
+| `bot/scraper/__main__.py` | Snapshot producer command-line entry point |
+| `bot/tests/test_scraper.py` | Offline Python producer tests |
+| `bot/crawler/` | Deferred Redis-backed crawler prototype |
 
 ## Verification completed
 
@@ -447,6 +493,10 @@ The final local verification passed all 11 automated test groups:
 
 Additional checks completed:
 
+- All 5 offline Python scraper tests pass.
+- The Python scraper package compiles successfully under Python 3.13.1.
+- The scraper CLI usage path runs from the repository root.
+- The backend's 11 test groups still pass after the producer changes.
 - Strict TypeScript compilation succeeds.
 - Local `db:init` succeeds and is idempotent.
 - SQLite schema matches the project brief.
@@ -460,8 +510,12 @@ Additional checks completed:
   compilation, provider selection, row mapping, migrations, queries, and
   importer structure are implemented, but a real end-to-end PostgreSQL test is
   still required before production use.
-- The existing Python scraper/crawler does not yet emit the version 1 JSON
-  envelope.
+- The Python scraper's version 1 output is verified with mocked Instagram
+  responses, but a live authenticated scrape has not yet been performed.
+- Instagram's private endpoints and response fields are not stable public API
+  contracts; authentication expiry, rate limits, challenges, and upstream
+  response changes still require live operational validation.
+- The Redis-backed Python crawler remains incomplete and is currently ignored.
 - Real sample data has not been supplied, so index performance and source-field
   normalization have not been profiled.
 - There is no HTTP API yet.
@@ -507,13 +561,15 @@ Additional checks completed:
 
 ### When sample data arrives
 
-1. Map Python collector fields into the version 1 envelope.
-2. Confirm IDs remain strings from source parsing onward.
-3. Confirm both pagination directions reach terminal cursors before marking
-   completeness.
-4. Generate stable `importId` values and globally increasing timestamps.
-5. Import in chronological order.
-6. Compare counts and sample edges against source exports.
+1. Run one authenticated scrape against a small accessible account and retain
+   the raw operational logs without exposing cookies.
+2. Validate the produced file with the TypeScript importer and confirm both
+   directions reached terminal cursors.
+3. Confirm IDs remain strings from source response through database storage.
+4. Import completed snapshots in chronological order.
+5. Compare counts and sample directed edges against the source account.
+6. Exercise authentication expiry, rate-limit, malformed-response, and
+   interrupted-pagination behavior.
 7. Inspect query plans and tune indexes using realistic graph sizes.
 8. Promote frequently searched metadata into typed columns through new
    migrations if needed.
@@ -526,8 +582,11 @@ behavior are established.
 ## Handoff acceptance statement
 
 The version 1 database architecture can be treated as complete and ready for API
-development. Local SQLite is verified end to end. Managed PostgreSQL is fully
-implemented at the code and schema level but must pass live service integration
-and operational testing before production deployment. Future changes should
-preserve the identity, completeness, transaction, history, migration, and
-single-authoritative-provider invariants documented above.
+development. The Python snapshot producer is contract-complete under offline
+tests but still requires a live authenticated scrape before operational use;
+the crawler remains deferred. Local SQLite is verified end to end. Managed
+PostgreSQL is fully implemented at the code and schema level but must pass live
+service integration and operational testing before production deployment.
+Future changes should preserve the identity, completeness, transaction,
+history, migration, and single-authoritative-provider invariants documented
+above.

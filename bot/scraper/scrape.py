@@ -1,37 +1,101 @@
-"""
-scrape.py 
-    handles api calls
-    converting to json
-    saving to data
-"""
+"""Collect and save complete version 1 Instagram snapshots."""
 
-import sys
-import os
 import json
+import os
+import time
+from pathlib import Path
+from typing import Any
 
-from .fetch import fetch_followers, fetch_following, fetch_username
-
-def save_json(user_id: str, username: str, relationship: str, data: dict):
-    """Save raw scraped JSON to data/<user_id>_<relationship>.json."""
-    path = os.path.join(f"data", f"{user_id}_{username}_{relationship}.json")
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    print(f"[+] Saved raw data to {path}")
+from . import DATA_DIR
+from .fetch import fetch_followers, fetch_following, fetch_user, normalize_id
 
 
-def scrape(user_id: str, relationship: str) -> dict:
-    """Fetch, save, parse, and insert Instagram relationships into SQLite."""
-    if relationship == "followers":
-        print(f"[~] Scraping {user_id} followers")
-        data = fetch_followers(user_id)
-        print(f"[~] Scraping {user_id} following")
-    elif relationship == "following":
-        data = fetch_following(user_id)
-    else:
-        raise ValueError("[!] relationship must be 'followers' or 'following'")
-    
-    username = fetch_username(user_id)
-    save_json(user_id, username, relationship, data)
-    print(f"[+] Scraped {len(data["users"])} {relationship} for from {username} {user_id}")
-    return data
+def _latest_snapshot_at(output_dir: Path) -> int:
+    """Find the newest locally produced snapshot timestamp."""
+    latest = -1
+    if not output_dir.exists():
+        return latest
+
+    for path in output_dir.glob("instagram-*.json"):
+        try:
+            with path.open("r", encoding="utf-8") as file:
+                snapshot = json.load(file)
+            snapshot_at = snapshot.get("snapshotAt")
+            if isinstance(snapshot_at, int) and not isinstance(snapshot_at, bool):
+                latest = max(latest, snapshot_at)
+        except (OSError, json.JSONDecodeError, AttributeError):
+            continue
+    return latest
+
+
+def next_snapshot_at(output_dir: Path) -> int:
+    """Return a millisecond timestamp newer than existing local snapshots."""
+    now = time.time_ns() // 1_000_000
+    return max(now, _latest_snapshot_at(output_dir) + 1)
+
+
+def build_snapshot(
+    subject: dict[str, str | None],
+    following: dict[str, Any],
+    followers: dict[str, Any],
+    snapshot_at: int,
+) -> dict[str, Any]:
+    """Build the exact JSON envelope accepted by the version 1 importer."""
+    subject_id = normalize_id(subject.get("id"), "subject.id")
+    if following.get("complete") is not True or followers.get("complete") is not True:
+        raise ValueError("both relationship directions must be complete")
+    if not isinstance(snapshot_at, int) or isinstance(snapshot_at, bool) or snapshot_at < 0:
+        raise ValueError("snapshot_at must be a nonnegative integer")
+
+    return {
+        "schemaVersion": 1,
+        "importId": f"instagram-{subject_id}-{snapshot_at}",
+        "snapshotAt": snapshot_at,
+        "subject": {
+            "id": subject_id,
+            "username": subject.get("username"),
+            "name": subject.get("name"),
+        },
+        "following": following,
+        "followers": followers,
+    }
+
+
+def save_json(snapshot: dict[str, Any], output_dir: Path = DATA_DIR) -> Path:
+    """Atomically save a completed snapshot and return its path."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / f"{snapshot['importId']}.json"
+    temporary_path = path.with_suffix(".json.tmp")
+
+    with temporary_path.open("w", encoding="utf-8") as file:
+        json.dump(snapshot, file, ensure_ascii=False, indent=2)
+        file.write("\n")
+    os.replace(temporary_path, path)
+    print(f"[+] Saved complete snapshot to {path}")
+    return path
+
+
+def scrape(user_id: str, output_dir: Path = DATA_DIR) -> dict[str, Any]:
+    """Collect both directions, then persist one authoritative snapshot."""
+    subject_id = normalize_id(user_id, "user_id")
+    print(f"[~] Fetching subject {subject_id}")
+    subject = fetch_user(subject_id)
+
+    print(f"[~] Scraping users followed by {subject_id}")
+    following = fetch_following(subject_id)
+    print(f"[~] Scraping followers of {subject_id}")
+    followers = fetch_followers(subject_id)
+
+    snapshot = build_snapshot(
+        subject,
+        following,
+        followers,
+        next_snapshot_at(output_dir),
+    )
+    save_json(snapshot, output_dir)
+    print(
+        f"[+] Scraped {len(following['users'])} following and "
+        f"{len(followers['users'])} followers for {subject_id}"
+    )
+    return snapshot
 

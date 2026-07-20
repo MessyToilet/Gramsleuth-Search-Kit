@@ -1,0 +1,114 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from bot.scraper.fetch import fetch_followers, normalize_id, normalize_user
+from bot.scraper.scrape import build_snapshot, scrape
+
+
+class ScraperTests(unittest.TestCase):
+    def test_normalize_user_emits_only_version_one_fields(self):
+        user = normalize_user(
+            {
+                "pk": 12345678901234567890,
+                "username": "person_a",
+                "full_name": "Person A",
+                "profile_pic_url": "ignored",
+                "is_private": False,
+            }
+        )
+
+        self.assertEqual(
+            user,
+            {
+                "id": "12345678901234567890",
+                "username": "person_a",
+                "name": "Person A",
+            },
+        )
+
+    def test_normalize_id_rejects_non_digit_values(self):
+        for value in ("12.3", "abc", "", None, True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                normalize_id(value)
+
+    @patch("bot.scraper.fetch.time.sleep")
+    @patch("bot.scraper.fetch.requests.get")
+    def test_fetch_followers_reaches_terminal_page_before_complete(
+        self, request_get, _sleep
+    ):
+        first = Mock()
+        first.raise_for_status.return_value = None
+        first.json.return_value = {
+            "users": [{"pk": "2", "username": "a", "full_name": "A"}],
+            "next_max_id": "cursor-2",
+        }
+        last = Mock()
+        last.raise_for_status.return_value = None
+        last.json.return_value = {
+            "users": [{"pk": "3", "username": "b", "full_name": "B"}]
+        }
+        request_get.side_effect = [first, last]
+
+        result = fetch_followers("1")
+
+        self.assertEqual(result["complete"], True)
+        self.assertEqual([user["id"] for user in result["users"]], ["2", "3"])
+        self.assertEqual(request_get.call_count, 2)
+        self.assertEqual(request_get.call_args_list[1].kwargs["params"]["max_id"], "cursor-2")
+
+    def test_build_snapshot_rejects_an_incomplete_direction(self):
+        subject = {"id": "1", "username": "subject", "name": "Subject"}
+        complete = {"complete": True, "users": []}
+
+        with self.assertRaises(ValueError):
+            build_snapshot(subject, {"complete": False, "users": []}, complete, 10)
+
+    @patch("bot.scraper.scrape.fetch_followers")
+    @patch("bot.scraper.scrape.fetch_following")
+    @patch("bot.scraper.scrape.fetch_user")
+    def test_scrape_writes_one_importable_snapshot(
+        self, fetch_user_mock, fetch_following_mock, fetch_followers_mock
+    ):
+        fetch_user_mock.return_value = {
+            "id": "12345678901234567890",
+            "username": "subject",
+            "name": "Subject Name",
+        }
+        fetch_following_mock.return_value = {
+            "complete": True,
+            "users": [{"id": "2", "username": "a", "name": "A"}],
+        }
+        fetch_followers_mock.return_value = {
+            "complete": True,
+            "users": [{"id": "3", "username": "b", "name": "B"}],
+        }
+
+        with tempfile.TemporaryDirectory() as directory:
+            output_dir = Path(directory)
+            snapshot = scrape("12345678901234567890", output_dir)
+            files = list(output_dir.glob("*.json"))
+
+            self.assertEqual(len(files), 1)
+            self.assertEqual(json.loads(files[0].read_text(encoding="utf-8")), snapshot)
+            self.assertEqual(
+                set(snapshot),
+                {
+                    "schemaVersion",
+                    "importId",
+                    "snapshotAt",
+                    "subject",
+                    "following",
+                    "followers",
+                },
+            )
+            self.assertEqual(snapshot["schemaVersion"], 1)
+            self.assertEqual(snapshot["subject"]["id"], "12345678901234567890")
+            self.assertIs(snapshot["following"]["complete"], True)
+            self.assertIs(snapshot["followers"]["complete"], True)
+
+
+if __name__ == "__main__":
+    unittest.main()
