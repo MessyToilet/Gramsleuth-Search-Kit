@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from bot.scraper.fetch import fetch_followers, normalize_id, normalize_user
+from bot.scraper.fetch import fetch_followers, fetch_user, normalize_id, normalize_user
 from bot.scraper.scrape import build_snapshot, scrape
 
 
@@ -33,6 +33,35 @@ class ScraperTests(unittest.TestCase):
         for value in ("12.3", "abc", "", None, True):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 normalize_id(value)
+
+    @patch("bot.scraper.fetch.requests.get")
+    def test_fetch_user_uses_web_endpoint_and_normalizes_subject(self, request_get):
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "status": "ok",
+            "user": {
+                "pk": "12345678901234567890",
+                "username": "subject",
+                "full_name": "Subject Name",
+            },
+        }
+        request_get.return_value = response
+
+        subject = fetch_user("12345678901234567890")
+
+        self.assertEqual(
+            subject,
+            {
+                "id": "12345678901234567890",
+                "username": "subject",
+                "name": "Subject Name",
+            },
+        )
+        self.assertEqual(
+            request_get.call_args.args[0],
+            "https://www.instagram.com/api/v1/users/12345678901234567890/info/",
+        )
 
     @patch("bot.scraper.fetch.time.sleep")
     @patch("bot.scraper.fetch.requests.get")

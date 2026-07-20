@@ -1,6 +1,7 @@
 """Fetch complete Instagram relationship lists and normalize user records."""
 
 import time
+from http.cookies import SimpleCookie
 from typing import Any
 
 import requests
@@ -12,6 +13,14 @@ from . import (
     USER_AGENT,
 )
 
+
+def _cookie_value(name: str) -> str | None:
+    cookies = SimpleCookie()
+    cookies.load(INSTAGRAM_COOKIES)
+    morsel = cookies.get(name)
+    return morsel.value if morsel is not None else None
+
+
 HEADERS = {
     "User-Agent": USER_AGENT,
     "Accept": "*/*",
@@ -19,7 +28,10 @@ HEADERS = {
     "X-ASBD-ID": "359341",
     "X-Requested-With": "XMLHttpRequest",
     "Cookie": INSTAGRAM_COOKIES,
+    "Referer": "https://www.instagram.com/",
 }
+if csrf_token := _cookie_value("csrftoken"):
+    HEADERS["X-CSRFToken"] = csrf_token
 
 
 def normalize_id(value: Any, field: str = "user.pk") -> str:
@@ -55,14 +67,12 @@ def normalize_user(user: dict[str, Any]) -> dict[str, str | None]:
 def fetch_user(user_id: str) -> dict[str, str | None]:
     """Fetch and normalize the snapshot subject."""
     expected_id = normalize_id(user_id, "user_id")
-    session = requests.Session()
-    session.headers.update({
-        "User-Agent": "Instagram 219.0.0.12.117 Android",  # mimic mobile app
-        "Cookie": INSTAGRAM_COOKIES,
-    })
-
-    url = f"https://i.instagram.com/api/v1/users/{expected_id}/info/"
-    response = session.get(url, timeout=REQUEST_TIMEOUT_SECONDS)
+    url = f"https://www.instagram.com/api/v1/users/{expected_id}/info/"
+    response = requests.get(
+        url,
+        headers=HEADERS,
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
     response.raise_for_status()
     data = response.json()
     raw_user = data.get("user") if isinstance(data, dict) else None
