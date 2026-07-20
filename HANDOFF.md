@@ -62,6 +62,8 @@ contains no users, periods, or imported snapshots. It is ready for sample data.
   malformed responses and repeated cursors fail without writing a snapshot.
 - Adds request timeouts and atomically replaces a temporary output file with the
   completed JSON file.
+- Uses browser-consistent web endpoints and derives `X-CSRFToken` from the
+  configured `csrftoken` cookie for authenticated requests.
 - Defaults output to `bot/scraper/data/` and accepts an optional output
   directory from the command line.
 - Adds offline standard-library tests for ID preservation, record normalization,
@@ -493,9 +495,11 @@ The final local verification passed all 11 automated test groups:
 
 Additional checks completed:
 
-- All 5 offline Python scraper tests pass.
+- All 6 offline Python scraper tests pass.
 - The Python scraper package compiles successfully under Python 3.13.1.
 - The scraper CLI usage path runs from the repository root.
+- Authenticated, count-limited live probes of the user-info and relationship
+  endpoints return the expected profile fields, users, and pagination cursor.
 - The backend's 11 test groups still pass after the producer changes.
 - Strict TypeScript compilation succeeds.
 - Local `db:init` succeeds and is idempotent.
@@ -511,7 +515,8 @@ Additional checks completed:
   importer structure are implemented, but a real end-to-end PostgreSQL test is
   still required before production use.
 - The Python scraper's version 1 output is verified with mocked Instagram
-  responses, but a live authenticated scrape has not yet been performed.
+  responses and its endpoints have passed small authenticated probes, but a
+  complete live snapshot has not yet been collected and imported.
 - Instagram's private endpoints and response fields are not stable public API
   contracts; authentication expiry, rate limits, challenges, and upstream
   response changes still require live operational validation.
