@@ -7,14 +7,18 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "start": "npm run api:start",
+    "api:start": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/http/server.js",
     "build": "tsc --project tsconfig.json",
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "db:init": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/initialize.js",
     "db:migrate": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/migrate.js",
     "db:import": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/import/import-snapshot.js",
     "db:count-users": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/count-users.js",
+    "db:backup:sqlite": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/sqlite-backup.js",
+    "db:verify:sqlite": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/verify-sqlite.js",
     "db:transfer:postgresql": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/transfer-sqlite-to-postgres.js",
-    "test": "tsc --project tsconfig.json && node --test dist/tests/snapshot-importer.test.js dist/tests/repositories.test.js dist/tests/data-service.test.js"
+    "test": "tsc --project tsconfig.json && node --test dist/tests/snapshot-importer.test.js dist/tests/repositories.test.js dist/tests/data-service.test.js dist/tests/http-api.test.js"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",

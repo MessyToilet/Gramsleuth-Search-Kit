@@ -38,12 +38,16 @@ Implemented:
 - Local SQLite as the zero-configuration default
 - Optional managed PostgreSQL with pooling, migrations, imports, and queries
 - Guarded SQLite-to-PostgreSQL data transfer
+- Complete Python snapshot producer using authenticated web pagination
+- HTTP API with health/readiness, user, relationship, graph, and snapshot routes
+- Request IDs, structured request logs, JSON errors, body limits, optional
+  bearer authentication, and graceful shutdown
 
 Not implemented yet:
 
-- Backend API
 - Frontend
-- Integration between the existing Python collector and the new JSON contract
+- Redis-backed crawler completion and a true mobile-session scraper transport
+- Live PostgreSQL service verification and production backup/restore procedures
 
 ## Repository structure
 
@@ -59,6 +63,7 @@ backend/
     database/                  Connection and initialization
     domain/                    TypeScript data types
     import/                    Validator, importer, and CLI
+    http/                      HTTP configuration, routes, and server lifecycle
     repositories/              User, relationship, and graph queries
     services/                  Provider-neutral database service boundary
     tests/                     Automated tests
@@ -71,14 +76,14 @@ frontend/                      Reserved for the future UI
 GRAMSLEUTH_PROJECT_BRIEF.md     Architecture and implementation brief
 ```
 
-The existing Python collector does not yet produce the JSON envelope required
-by the TypeScript importer. Do not assume older scraper output is directly
-importable.
+The Python scraper produces the version 1 JSON envelope required by the
+TypeScript importer. Collected files remain ignored local data.
 
 ## Requirements
 
 - Node.js 22.13 or newer
 - npm
+- Python 3.10 or newer for snapshot collection
 - A SQLite build with `STRICT` table and JSON-function support
 - Optional PostgreSQL service and connection URL for external hosting
 
@@ -368,6 +373,49 @@ Graph operations accept at most 20 unique subject IDs. Union accepts one or more
 subjects; intersection and difference require at least two. Difference is
 evaluated from the first subject against every later subject.
 
+## HTTP API
+
+Start the API from `backend/`:
+
+```powershell
+npm run api:start
+```
+
+The server defaults to `http://127.0.0.1:3000`, applies pending migrations
+before listening, and uses the database provider selected by `backend/.env`.
+Configure it with:
+
+```dotenv
+GRAMSLEUTH_HTTP_HOST=127.0.0.1
+GRAMSLEUTH_HTTP_PORT=3000
+GRAMSLEUTH_HTTP_MAX_BODY_BYTES=5242880
+# GRAMSLEUTH_API_KEY=replace-with-a-long-random-secret
+```
+
+When `GRAMSLEUTH_API_KEY` is set, all `/api/v1/*` routes require
+`Authorization: Bearer <key>`. Liveness and readiness remain public. The server
+binds only to localhost by default and refuses a non-loopback bind without an
+API key of at least 16 characters. It does not terminate TLS; use an
+authenticated HTTPS reverse proxy before exposing it outside the machine.
+
+| Method | Route | Purpose |
+|---|---|---|
+| `GET` | `/health/live` | Process liveness |
+| `GET` | `/health/ready` | Database readiness and selected provider |
+| `GET` | `/api/v1/users/:id` | Permanent-ID lookup |
+| `GET` | `/api/v1/users/by-username/:username` | Exact case-insensitive username lookup |
+| `GET` | `/api/v1/users?namePrefix=...` | Case-insensitive name-prefix search |
+| `GET` | `/api/v1/users/:id/following` | Current or historical outgoing relationships |
+| `GET` | `/api/v1/users/:id/followers` | Current or historical incoming relationships |
+| `GET` | `/api/v1/relationships/history` | Directed-pair relationship history |
+| `POST` | `/api/v1/graph/combine` | Union, intersection, or difference |
+| `POST` | `/api/v1/snapshots` | Validate and transactionally import a complete snapshot |
+
+List routes accept `limit` and `offset`; relationship routes additionally accept
+an optional millisecond `at` timestamp. History requires `followerId` and
+`followedId`. Every response includes `X-Request-Id`. Errors use a consistent
+JSON envelope with `code`, `message`, and `requestId`.
+
 ## Development commands
 
 Run these commands from `backend/`:
@@ -375,10 +423,14 @@ Run these commands from `backend/`:
 ```powershell
 npm run typecheck   # Check TypeScript without emitting build files
 npm run build       # Compile backend/src into backend/dist
-npm test            # Compile and run validator/importer tests
+npm test            # Compile and run all backend tests
+npm run api:start   # Start the configured HTTP API
 npm run db:init     # Create or initialize the configured database provider
 npm run db:migrate  # Apply any pending numbered migrations
 npm run db:import -- path\to\snapshot.json
+npm run db:count-users
+npm run db:backup:sqlite -- C:\path\to\new-backup.sqlite
+npm run db:verify:sqlite -- C:\path\to\backup.sqlite
 npm run db:transfer:postgresql  # Copy an existing SQLite DB to empty PostgreSQL
 ```
 
@@ -405,6 +457,10 @@ Current automated coverage includes:
 - Repository input and page-limit validation
 - SQLite provider selection and async service compatibility
 - PostgreSQL configuration validation and row mapping
+- HTTP health/readiness and optional bearer authentication
+- HTTP user, relationship, history, graph, and snapshot-import routes
+- HTTP request IDs, error envelopes, pagination, and body-size rejection
+- Guarded SQLite backup creation, integrity verification, and overwrite refusal
 
 ## Database notes
 
@@ -437,16 +493,16 @@ account and relationship data and should remain in ignored local data storage.
 
 ## Next implementation work
 
-The next backend milestone is the HTTP API layer:
-
-1. HTTP server bootstrap and configuration
-2. User-search endpoints backed by `UserRepository`
-3. Incoming, outgoing, and history endpoints
-4. Graph set-operation endpoint
-5. API input validation, pagination, and consistent error responses
-6. Python collector output adapted to this versioned JSON envelope when sample
-   data is available
-7. Frontend built against the API later
+1. Run the full HTTP integration suite against a live PostgreSQL service.
+2. Put the API behind an HTTPS reverse proxy and select the deployment's final
+   authentication and authorization policy.
+3. Add cross-origin configuration only when the frontend deployment origin is
+   known.
+4. Add rate limiting at the proxy or application boundary before remote use.
+5. Establish managed PostgreSQL backup/restore and deployment-wide retention and
+   disaster-recovery procedures; local SQLite backup and verification commands
+   are implemented.
+6. Build the frontend against the version 1 API.
 
 ## Documentation maintenance
 

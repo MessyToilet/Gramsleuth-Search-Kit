@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -7,6 +7,7 @@ import type { Pool } from 'pg';
 
 import { getDatabaseConfig } from '../database/config.js';
 import { countUsers } from '../database/count-users.js';
+import { backupSqliteDatabase } from '../database/sqlite-backup.js';
 import { PostgresUserRepository } from '../repositories/postgres-user-repository.js';
 import { createDataService } from '../services/create-data-service.js';
 
@@ -93,6 +94,18 @@ test('SQLite data service exposes the asynchronous provider-neutral contract', a
     assert.equal(
       await countUsers({ provider: 'sqlite', databasePath }),
       2,
+    );
+
+    const backupPath = join(directory, 'backup.sqlite');
+    const backup = backupSqliteDatabase(databasePath, backupPath);
+    assert.equal(backup.integrity, 'ok');
+    assert.equal(backup.users, 2);
+    assert.equal(backup.followPeriods, 1);
+    assert.equal(backup.snapshotImports, 1);
+    assert.equal(existsSync(backupPath), true);
+    assert.throws(
+      () => backupSqliteDatabase(databasePath, backupPath),
+      /already exists/,
     );
   } finally {
     await service.close();

@@ -1,9 +1,8 @@
 # Gramsleuth usage
 
 This guide explains how to collect complete Instagram snapshots, test the
-collector, initialize the Gramsleuth backend, and import snapshots into SQLite.
-The HTTP API and frontend have not been built yet, so there is no long-running
-application server to start.
+collector, initialize the Gramsleuth backend, import snapshots into SQLite, and
+run or test the HTTP API. The frontend has not been built yet.
 
 For the complete data contract and architecture, see [`README.md`](README.md).
 
@@ -282,7 +281,43 @@ to return to the default database:
 Remove-Item Env:GRAMSLEUTH_DATABASE_PATH
 ```
 
-## 9. Transfer SQLite data to managed PostgreSQL
+## 9. Back up and verify SQLite
+
+Create a new backup from `backend/`:
+
+```powershell
+New-Item -ItemType Directory -Force .\backups
+npm run db:backup:sqlite -- .\backups\gramsleuth-2026-07-20.sqlite
+```
+
+The command uses SQLite's `VACUUM INTO` snapshot mechanism, writes through a
+temporary file, checks database integrity and foreign keys, and publishes the
+backup only after verification. It refuses to overwrite an existing path. Keep
+backups outside the repository for real deployments; SQLite files may contain
+sensitive relationship data.
+
+Verify any SQLite database or backup without modifying it:
+
+```powershell
+npm run db:verify:sqlite -- .\backups\gramsleuth-2026-07-20.sqlite
+```
+
+The result includes integrity status and counts for users, follow periods, and
+snapshot imports.
+
+Restore is deliberately manual because it replaces the active source of truth:
+
+1. Stop the API and all import processes.
+2. Back up the current database to a new, separate path.
+3. Verify the intended restore file with `db:verify:sqlite`.
+4. Confirm no process has the configured database, `-wal`, or `-shm` file open.
+5. Replace only the configured SQLite database file with the verified backup.
+6. Run `db:verify:sqlite` against the restored file before restarting the API.
+
+Do not restore by copying over a live SQLite database. PostgreSQL backups use
+provider-managed tools and are not handled by this SQLite command.
+
+## 10. Transfer SQLite data to managed PostgreSQL
 
 This is necessary only when a populated local database should become the
 starting state of a new external database. The PostgreSQL target must be empty.
@@ -310,13 +345,15 @@ Afterward, compare important user lookups, current relationships, history, and
 set-operation results between local and external databases before switching the
 application to PostgreSQL.
 
-## 10. Build and verify the backend
+## 11. Build and verify the backend
 
 ```powershell
 npm run typecheck
 npm run build
 npm test
 npm run db:count-users
+npm run db:backup:sqlite -- C:\path\to\new-backup.sqlite
+npm run db:verify:sqlite -- C:\path\to\backup.sqlite
 npm run db:migrate
 npm run db:transfer:postgresql
 ```
@@ -329,6 +366,10 @@ npm run db:transfer:postgresql
   and username transfer.
 - `db:count-users` prints the selected provider and total unique users without
   modifying the database.
+- `db:backup:sqlite` creates and verifies a new backup without overwriting an
+  existing file.
+- `db:verify:sqlite` checks integrity, foreign keys, and core table counts
+  without modifying the selected file.
 - `db:migrate` applies pending migrations without importing snapshot data.
 - `db:transfer:postgresql` copies a local SQLite database into an empty managed
   PostgreSQL database.
@@ -339,7 +380,7 @@ next `NNN_name.sql` file and update `database/schema.sql` instead.
 
 Both `dist/` and `node_modules/` can be regenerated and should not be committed.
 
-## 11. Test a real snapshot in disposable SQLite
+## 12. Test a real snapshot in disposable SQLite
 
 Use a separate database when validating collected data so the persistent
 development watermark and relationships remain unchanged. From `backend/`:
@@ -367,29 +408,96 @@ Collected snapshots under `bot/scraper/data/` are ignored by Git. Do not turn a
 personal snapshot into a committed test fixture. When real data reveals an edge
 case, reproduce it with small synthetic users and IDs in the backend tests.
 
-## 12. Start the application
+## 13. Run and test the HTTP API
 
-There is currently no API server or frontend process. At this stage, "starting"
-Gramsleuth means preparing the backend for imports:
+The API uses the same database provider as the database commands. Configure
+optional server settings in `backend/.env`:
 
-```powershell
-cd backend
-npm install
-npm run db:init
+```dotenv
+GRAMSLEUTH_HTTP_HOST=127.0.0.1
+GRAMSLEUTH_HTTP_PORT=3000
+GRAMSLEUTH_HTTP_MAX_BODY_BYTES=5242880
+# GRAMSLEUTH_API_KEY=replace-with-a-long-random-secret
 ```
 
-Then import snapshots as they become available:
+Start it from `backend/`:
 
 ```powershell
-npm run db:import -- path\to\snapshot.json
+npm run api:start
 ```
 
-All database commands use the provider selected in `.env`. With no `.env`, they
-use local SQLite. With `GRAMSLEUTH_DATABASE_PROVIDER=postgresql`, they use the
-managed database configured by `DATABASE_URL`.
+The server applies migrations before listening and defaults to:
 
-This section will be updated with server and frontend start commands when those
-components are implemented.
+```text
+http://127.0.0.1:3000
+```
+
+Check liveness and database readiness from another PowerShell window:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:3000/health/live
+Invoke-RestMethod http://127.0.0.1:3000/health/ready
+```
+
+When `GRAMSLEUTH_API_KEY` is configured, supply it to `/api/v1/*` routes:
+
+```powershell
+$headers = @{ Authorization = 'Bearer replace-with-your-key' }
+Invoke-RestMethod http://127.0.0.1:3000/api/v1/users/12345678901234567890 -Headers $headers
+```
+
+Health routes are public. API routes include:
+
+| Method | Route | Query/body |
+|---|---|---|
+| `GET` | `/api/v1/users/:id` | Permanent-ID lookup |
+| `GET` | `/api/v1/users/by-username/:username` | Username lookup |
+| `GET` | `/api/v1/users` | `namePrefix`, optional `limit`, `offset` |
+| `GET` | `/api/v1/users/:id/following` | Optional `at`, `limit`, `offset` |
+| `GET` | `/api/v1/users/:id/followers` | Optional `at`, `limit`, `offset` |
+| `GET` | `/api/v1/relationships/history` | `followerId`, `followedId`, optional pagination |
+| `POST` | `/api/v1/graph/combine` | JSON set-operation request |
+| `POST` | `/api/v1/snapshots` | Complete version 1 snapshot JSON |
+
+Example graph request:
+
+```powershell
+$body = @{
+  subjectIds = @('10000000000000000001', '20000000000000000002')
+  direction = 'outgoing'
+  operation = 'intersection'
+  limit = 50
+  offset = 0
+} | ConvertTo-Json
+
+Invoke-RestMethod http://127.0.0.1:3000/api/v1/graph/combine `
+  -Method Post `
+  -ContentType 'application/json' `
+  -Headers $headers `
+  -Body $body
+```
+
+Import a snapshot through HTTP:
+
+```powershell
+$snapshot = Get-Content -Raw ..\bot\scraper\data\instagram-<user_id>-<snapshot_at>.json
+Invoke-RestMethod http://127.0.0.1:3000/api/v1/snapshots `
+  -Method Post `
+  -ContentType 'application/json' `
+  -Headers $headers `
+  -Body $snapshot
+```
+
+Every response includes `X-Request-Id`; errors return a JSON object containing
+`code`, `message`, and `requestId`. Server logs are one-line JSON records and do
+not include request bodies or authorization values. Press `Ctrl+C` to trigger
+graceful shutdown.
+
+The default localhost binding is intentional. Before remote exposure, configure
+a bearer key containing at least 16 characters and place the server behind an
+HTTPS reverse proxy with appropriate rate limits. Startup rejects a non-loopback
+host when no key is configured. Cross-origin browser access is not enabled yet;
+configure it when the frontend origin is known.
 
 ## Troubleshooting
 
@@ -443,6 +551,22 @@ The Windows user-level npm launcher may be broken. Use:
 Node 22 labels its built-in SQLite API as experimental. The warning alone does
 not indicate a failed command. Use the process exit code and printed result to
 determine success.
+
+### API returns HTTP 401
+
+If `GRAMSLEUTH_API_KEY` is set in `backend/.env`, include the exact value as a
+bearer token. Health routes do not require it:
+
+```powershell
+$headers = @{ Authorization = 'Bearer replace-with-your-key' }
+```
+
+### API refuses a snapshot body
+
+The default request-body limit is 5 MiB. Increase
+`GRAMSLEUTH_HTTP_MAX_BODY_BYTES` only after considering available memory and
+proxy limits. Invalid or incomplete snapshots are rejected before the database
+transaction begins.
 
 ### Snapshot is older than the watermark
 

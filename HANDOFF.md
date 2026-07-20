@@ -144,6 +144,17 @@ produced those normalized records.
 - Never logs the database connection URL.
 - Lazily loads only the selected database implementation.
 
+### SQLite backup and verification
+
+- `db:backup:sqlite` creates a consistent `VACUUM INTO` snapshot through a
+  temporary path, verifies integrity and foreign keys, and refuses to overwrite
+  an existing destination.
+- `db:verify:sqlite` opens a database read-only and reports integrity plus user,
+  relationship-period, and snapshot-import counts.
+- Restore remains an explicit offline procedure: stop all access, preserve the
+  current database, verify the intended backup, replace only the configured
+  database file, and verify again before restart.
+
 ### Provider-neutral service boundary
 
 The application-facing database API is asynchronous regardless of provider.
@@ -156,8 +167,29 @@ The application-facing database API is asynchronous regardless of provider.
 - `importSnapshot()`
 - `close()`
 
-The future HTTP API should depend on this contract, not on `DatabaseSync`,
-`Pool`, or provider-specific repositories.
+The HTTP API depends on this contract, not on `DatabaseSync`, `Pool`, or
+provider-specific repositories.
+
+### HTTP API
+
+- Uses Node's built-in HTTP server without adding a framework dependency.
+- Applies migrations and constructs one `DataService` before listening.
+- Binds to `127.0.0.1:3000` by default with configurable host and port.
+- Exposes public liveness and database-readiness routes.
+- Exposes version 1 user ID/username lookup, name-prefix search, current and
+  historical following/follower queries, directed-pair history, graph set
+  operations, and transactional snapshot import routes.
+- Supports bounded `limit`/`offset` pagination and optional historical `at`
+  timestamps.
+- Enforces JSON content types and a configurable request-body limit.
+- Returns consistent JSON errors and an `X-Request-Id` on every response.
+- Emits structured one-line JSON request and lifecycle logs without request
+  bodies or authorization values.
+- Supports optional bearer authentication through `GRAMSLEUTH_API_KEY`; health
+  routes remain public.
+- Refuses non-loopback binding without an API key of at least 16 characters.
+- Closes the HTTP listener and data service during `SIGINT`/`SIGTERM` shutdown,
+  with a bounded forced-connection close.
 
 ### JSON validation and normalization
 
@@ -448,6 +480,15 @@ Optional transfer source:
 GRAMSLEUTH_SOURCE_SQLITE_PATH=C:\path\to\gramsleuth.sqlite
 ```
 
+HTTP API:
+
+```dotenv
+GRAMSLEUTH_HTTP_HOST=127.0.0.1
+GRAMSLEUTH_HTTP_PORT=3000
+GRAMSLEUTH_HTTP_MAX_BODY_BYTES=5242880
+# GRAMSLEUTH_API_KEY=replace-with-a-long-random-secret
+```
+
 Use the TLS parameters supplied by the selected database host. The application
 does not disable certificate verification automatically. Never commit `.env`.
 
@@ -460,15 +501,19 @@ npm install
 npm run typecheck
 npm run build
 npm test
+npm run api:start
 npm run db:init
 npm run db:migrate
 npm run db:import -- path\to\snapshot.json
 npm run db:count-users
+npm run db:backup:sqlite -- C:\path\to\new-backup.sqlite
+npm run db:verify:sqlite -- C:\path\to\backup.sqlite
 npm run db:transfer:postgresql
 ```
 
-The database commands load `backend/.env` when it exists. Without `.env`, they
-default to local SQLite.
+The API and database commands load `backend/.env` when it exists. Without
+`.env`, they default to local SQLite and the API binds to localhost without
+bearer authentication.
 
 Run the Python snapshot producer from the repository root after installing
 `requirments.txt` into the local environment:
@@ -479,8 +524,7 @@ Run the Python snapshot producer from the repository root after installing
 
 Omitting `output_directory` writes completed snapshots to
 `bot/scraper/data/`. The producer requires valid Instagram cookies and should
-be exercised cautiously because it uses Instagram's private web/mobile
-endpoints.
+be exercised cautiously because it uses Instagram's private web endpoints.
 
 On the current Windows workstation, the user-level `npm` launcher was broken
 during setup. The installation under `C:\Program Files\nodejs\npm.cmd` works and
@@ -502,11 +546,16 @@ can be invoked explicitly if the normal `npm` command fails.
 | `backend/src/database/migrations.ts` | SQLite migration runner |
 | `backend/src/database/postgres-migrations.ts` | PostgreSQL migration runner |
 | `backend/src/database/count-users.ts` | Read-only provider-aware user count command |
+| `backend/src/database/sqlite-backup.ts` | Guarded SQLite backup creation and verification |
+| `backend/src/database/verify-sqlite.ts` | Read-only SQLite verification command |
 | `backend/src/database/transfer-sqlite-to-postgres.ts` | Guarded data transfer |
 | `backend/src/domain/` | Snapshot and graph domain types |
 | `backend/src/import/snapshot-validator.ts` | Version 1 validation and hashing |
 | `backend/src/import/snapshot-importer.ts` | SQLite transactional importer |
 | `backend/src/import/postgres-snapshot-importer.ts` | PostgreSQL importer |
+| `backend/src/http/config.ts` | HTTP host, port, body-limit, and authentication configuration |
+| `backend/src/http/api-server.ts` | Routes, validation, errors, request IDs, and logging |
+| `backend/src/http/server.ts` | API startup, migrations, and graceful shutdown |
 | `backend/src/repositories/` | Provider-specific queries |
 | `backend/src/services/data-service.ts` | Provider-neutral service contract |
 | `backend/src/services/create-data-service.ts` | Lazy provider selection |
@@ -521,7 +570,7 @@ can be invoked explicitly if the normal `npm` command fails.
 
 ## Verification completed
 
-The final local verification passed all 12 automated backend tests:
+The final local verification passed all 14 automated backend tests:
 
 - Provider configuration validation
 - Async SQLite service contract
@@ -537,6 +586,8 @@ The final local verification passed all 12 automated backend tests:
 - Canonical order-independent hashing
 - First follow, unfollow, re-follow, replay, stale input, rollback, and username
   transfer behavior
+- HTTP health/readiness, authentication, user/search, relationship/history,
+  graph, snapshot import, request ID, logging, and body-limit behavior
 
 Additional checks completed:
 
@@ -545,8 +596,8 @@ Additional checks completed:
 - The scraper CLI usage path runs from the repository root.
 - Authenticated, count-limited live probes of the user-info and relationship
   endpoints return the expected profile fields, users, and pagination cursor.
-- The backend's 12 tests pass after the producer and real-data regression
-  changes.
+- The backend's 14 tests pass after the producer, real-data regression, and HTTP
+  API changes.
 - A complete live snapshot imported successfully into a disposable SQLite
   database and replayed as an idempotent no-op.
 - That snapshot produced 207 unique users and 374 active directed edges: 204
@@ -558,6 +609,9 @@ Additional checks completed:
 - Local documentation links and Markdown code fences are valid.
 - The current SQLite database records `001_initial` with a 64-character
   checksum.
+- The guarded SQLite backup command completed against the current development
+  database and the resulting copy passed integrity, foreign-key, and row-count
+  verification.
 
 ## Known limitations and deferred validation
 
@@ -575,13 +629,17 @@ Additional checks completed:
   the web transport deliberately; do not reintroduce a mobile endpoint with only
   a browser cookie or a spoofed mobile user agent.
 - The Redis-backed Python crawler remains incomplete and is currently ignored.
-- Real sample data has not been supplied, so index performance and source-field
-  normalization have not been profiled.
-- There is no HTTP API yet.
+- Real sample data has been imported successfully, but index performance has not
+  been profiled at larger graph sizes.
+- The HTTP server does not terminate TLS, configure cross-origin access, or
+  enforce rate limits. It binds to localhost by default and requires an HTTPS
+  reverse proxy plus a deployment security policy before remote exposure.
 - There is no frontend yet.
 - There is no partial/non-authoritative observation importer.
 - There is no dual-write replication or PostgreSQL-to-SQLite transfer command.
-- There is no automated backup, restore, retention, or disaster-recovery system.
+- SQLite has guarded backup and verification commands, but restore remains a
+  deliberate offline procedure. Managed PostgreSQL backup, retention, and
+  deployment-wide disaster recovery remain operational responsibilities.
 - Offset pagination is deterministically ordered, but inserts or profile changes
   between page requests can still shift later offsets. Cursor pagination can be
   added if real usage requires it.
@@ -604,19 +662,16 @@ Additional checks completed:
 7. Test the SQLite-to-PostgreSQL transfer with a backed-up realistic database.
 8. Establish provider-specific backup and restore procedures.
 
-### Backend API
+### API production follow-up
 
-1. Bootstrap the HTTP server and configuration.
-2. Construct one `DataService` during application startup.
-3. Add health/readiness checks.
-4. Add user lookup/search endpoints.
-5. Add current and historical relationship endpoints.
-6. Add graph set-operation endpoints.
-7. Add snapshot upload/import endpoint with body-size limits.
-8. Add consistent validation errors, pagination, request IDs, and structured
-   logging.
-9. Close the data service during graceful shutdown.
-10. Add endpoint integration tests for both provider contracts.
+1. Run the HTTP integration suite against a live PostgreSQL service.
+2. Select the final authentication/authorization policy for the deployment.
+3. Put the server behind an HTTPS reverse proxy and configure request rate and
+   concurrency limits.
+4. Add cross-origin configuration when the frontend origin and hosting model are
+   known.
+5. Add deployment-level log collection, metrics, alerts, and uptime checks.
+6. Load-test representative search, relationship, graph, and import requests.
 
 ### Current sample-data follow-up
 
@@ -658,12 +713,14 @@ behavior are established.
 
 ## Handoff acceptance statement
 
-The version 1 database architecture can be treated as complete and ready for API
-development. The Python snapshot producer has completed offline tests, live
-endpoint probes, one complete authenticated scrape, and a disposable SQLite
-import/replay check; the crawler remains deferred. Local SQLite is verified end
-to end. Managed PostgreSQL is fully implemented at the code and schema level
-but must pass live service integration and operational testing before production
-deployment. Future changes should preserve the identity, completeness,
-transaction, history, migration, and single-authoritative-provider invariants
-documented above.
+The version 1 database, import, query, and HTTP API layers can be treated as
+complete for local development and frontend integration. The Python snapshot
+producer has completed offline tests, live endpoint probes, one complete
+authenticated scrape, and a disposable SQLite import/replay check; the crawler
+remains deferred. Local SQLite and the HTTP boundary are verified end to end.
+Managed PostgreSQL is fully implemented at the code and schema level but must
+pass live service and HTTP integration testing before production deployment.
+Remote deployment also requires TLS termination, an explicit security policy,
+rate limits, and tested backup/restore operations. Future changes should
+preserve the identity, completeness, transaction, history, migration, and
+single-authoritative-provider invariants documented above.
