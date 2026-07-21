@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   ApiError,
-  combineGraph,
+  combineAllGraph,
+  getAllGraph,
+  getAllRelationships,
   getReadiness,
-  getRelationships,
   getUserById,
   getUserByUsername,
   importSnapshot,
@@ -12,11 +13,16 @@ import {
 } from './api';
 import type { GraphCanvasHandle } from './GraphCanvas';
 import { GraphCanvas } from './GraphCanvas';
-import type { GraphView, SnapshotPreview, User } from './domain';
-import { userLabel } from './domain';
+import type { GraphView, RelationshipLabel, SnapshotPreview, User } from './domain';
+import { relationshipLayerKey, userLabel } from './domain';
 import { buildSqlExport, downloadTextFile } from './exportSql';
-import { emptyGraphView, mergeGraphViews } from './graphView';
-import { looksLikeSetExpression, parseSetExpression, resolveReferences } from './search';
+import { emptyGraphView, mergeGraphViews, pruneSetResultView } from './graphView';
+import {
+  looksLikeSetExpression,
+  moveSuggestionIndex,
+  parseSetExpression,
+  resolveReferences,
+} from './search';
 import { UserInspector } from './UserInspector';
 
 interface Notice {
@@ -30,10 +36,23 @@ interface SnapshotCandidate {
   readonly value: SnapshotPreview;
 }
 
+interface GraphHistoryEntry {
+  readonly view: GraphView;
+  readonly selectedId: string | null;
+  readonly expandedLayers: readonly string[];
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (
     target.matches('input, textarea, select, button, [contenteditable="true"]') ||
     Boolean(target.closest('[role="dialog"]'))
+  );
+}
+
+function isTextEditingTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (
+    target.matches('input, textarea, select, [contenteditable="true"]') ||
+    Boolean(target.closest('[contenteditable="true"]'))
   );
 }
 
@@ -63,6 +82,18 @@ function uniqueUsers(users: readonly User[]): readonly User[] {
   return [...new Map(users.map((user) => [user.id, user])).values()];
 }
 
+function relationshipIsVisible(
+  graphView: GraphView,
+  subjectId: string,
+  label: RelationshipLabel,
+  expandedLayers: ReadonlySet<string>,
+): boolean {
+  if (expandedLayers.has(relationshipLayerKey(subjectId, label))) return true;
+  return graphView.edges.some((edge) => label === 'following'
+    ? edge.followerId === subjectId
+    : edge.followedId === subjectId);
+}
+
 export default function App() {
   const graphRef = useRef<GraphCanvasHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -71,6 +102,7 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [command, setCommand] = useState('');
   const [suggestions, setSuggestions] = useState<readonly User[]>([]);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -79,33 +111,124 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dispersion, setDispersion] = useState(() => Number(localStorage.getItem('gramsleuth.dispersion') ?? 52));
   const [nodeScale, setNodeScale] = useState(() => Number(localStorage.getItem('gramsleuth.nodeScale') ?? 1));
+  const [edgeScale, setEdgeScale] = useState(() => Number(localStorage.getItem('gramsleuth.edgeScale') ?? 1));
   const [layoutPaused, setLayoutPaused] = useState(false);
   const [layoutRunning, setLayoutRunning] = useState(false);
   const [snapshotCandidate, setSnapshotCandidate] = useState<SnapshotCandidate | null>(null);
+  const [expandedLayers, setExpandedLayers] = useState<ReadonlySet<string>>(() => new Set());
+  const [historyCount, setHistoryCount] = useState(0);
+  const [initialGraphLoading, setInitialGraphLoading] = useState(true);
+  const viewRef = useRef(view);
+  const selectedIdRef = useRef(selectedId);
+  const expandedLayersRef = useRef(expandedLayers);
+  const historyRef = useRef<GraphHistoryEntry[]>([]);
+  const allGraphRef = useRef<GraphView | null>(null);
+
+  viewRef.current = view;
+  selectedIdRef.current = selectedId;
+  expandedLayersRef.current = expandedLayers;
 
   const selectedUser = useMemo(
     () => view.users.find((user) => user.id === selectedId) ?? null,
     [selectedId, view.users],
   );
 
-  const mergeView = useCallback((addition: GraphView): void => {
-    setView((current) => mergeGraphViews(current, addition));
+  const commitGraphView = useCallback((
+    nextView: GraphView,
+    nextSelectedId?: string | null,
+    nextExpandedLayers?: ReadonlySet<string>,
+  ): void => {
+    historyRef.current = [
+      ...historyRef.current.slice(-49),
+      {
+        view: viewRef.current,
+        selectedId: selectedIdRef.current,
+        expandedLayers: [...expandedLayersRef.current],
+      },
+    ];
+    setHistoryCount(historyRef.current.length);
+    viewRef.current = nextView;
+    setView(nextView);
+    if (nextSelectedId !== undefined) {
+      selectedIdRef.current = nextSelectedId;
+      setSelectedId(nextSelectedId);
+    }
+    if (nextExpandedLayers) {
+      const layers = new Set(nextExpandedLayers);
+      expandedLayersRef.current = layers;
+      setExpandedLayers(layers);
+    }
   }, []);
-  const selectNode = useCallback((nodeId: string | null): void => setSelectedId(nodeId), []);
+
+  const undoGraphOperation = useCallback((): void => {
+    const previous = historyRef.current.pop();
+    if (!previous) return;
+    setHistoryCount(historyRef.current.length);
+    viewRef.current = previous.view;
+    selectedIdRef.current = previous.selectedId;
+    const layers = new Set(previous.expandedLayers);
+    expandedLayersRef.current = layers;
+    setView(previous.view);
+    setSelectedId(previous.selectedId);
+    setExpandedLayers(layers);
+    setNotice({ kind: 'info', message: 'Undid the last graph operation.' });
+  }, []);
+
+  const mergeView = useCallback((addition: GraphView): void => {
+    const layers = new Set(expandedLayersRef.current);
+    for (const edge of addition.edges) {
+      for (const layer of edge.layers ?? []) layers.add(layer);
+    }
+    commitGraphView(mergeGraphViews(viewRef.current, addition), undefined, layers);
+  }, [commitGraphView]);
+  const selectNode = useCallback((nodeId: string | null): void => {
+    selectedIdRef.current = nodeId;
+    setSelectedId(nodeId);
+  }, []);
   const onLayoutStateChange = useCallback((running: boolean): void => setLayoutRunning(running), []);
+
+  const installAllGraph = useCallback((snapshot: {
+    readonly users: readonly User[];
+    readonly edges: GraphView['edges'];
+  }): void => {
+    const completeView: GraphView = {
+      users: snapshot.users,
+      edges: snapshot.edges,
+      subjectIds: [],
+      resultIds: [],
+      hasMore: false,
+      description: 'All current users and connections',
+    };
+    allGraphRef.current = completeView;
+    historyRef.current = [];
+    setHistoryCount(0);
+    viewRef.current = completeView;
+    selectedIdRef.current = null;
+    expandedLayersRef.current = new Set();
+    setView(completeView);
+    setSelectedId(null);
+    setExpandedLayers(new Set());
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     void getReadiness(controller.signal)
-      .then((ready) => {
+      .then(async (ready) => {
         setProvider(ready.provider);
         setConnected(true);
+        const snapshot = await getAllGraph(controller.signal);
+        installAllGraph(snapshot);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
         setConnected(false);
+        setApiNotice(error, 'The complete graph could not be loaded.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setInitialGraphLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [installAllGraph]);
 
   useEffect(() => {
     localStorage.setItem('gramsleuth.dispersion', String(dispersion));
@@ -113,9 +236,30 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('gramsleuth.nodeScale', String(nodeScale));
   }, [nodeScale]);
+  useEffect(() => {
+    localStorage.setItem('gramsleuth.edgeScale', String(edgeScale));
+  }, [edgeScale]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'z' &&
+        !commandOpen &&
+        !snapshotCandidate &&
+        !isTextEditingTarget(event.target)
+      ) {
+        event.preventDefault();
+        undoGraphOperation();
+        return;
+      }
+      if (event.key === 'Escape' && !commandOpen && !snapshotCandidate) {
+        event.preventDefault();
+        setSettingsOpen(false);
+        graphRef.current?.center();
+        return;
+      }
       if (event.code !== 'Space' || commandOpen || isEditableTarget(event.target)) return;
       event.preventDefault();
       setCommandOpen(true);
@@ -123,19 +267,26 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [commandOpen]);
+  }, [commandOpen, snapshotCandidate, undoGraphOperation]);
 
   useEffect(() => {
     if (!commandOpen || looksLikeSetExpression(command) || command.trim().length < 2) {
       setSuggestions([]);
+      setActiveSuggestionIndex(-1);
       return;
     }
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setSuggestionLoading(true);
       void searchUsers(command, controller.signal)
-        .then(setSuggestions)
-        .catch(() => setSuggestions([]))
+        .then((users) => {
+          setSuggestions(users);
+          setActiveSuggestionIndex(users.length > 0 ? 0 : -1);
+        })
+        .catch(() => {
+          setSuggestions([]);
+          setActiveSuggestionIndex(-1);
+        })
         .finally(() => setSuggestionLoading(false));
     }, 180);
     return () => {
@@ -143,6 +294,13 @@ export default function App() {
       window.clearTimeout(timer);
     };
   }, [command, commandOpen]);
+
+  useEffect(() => {
+    if (activeSuggestionIndex < 0) return;
+    document
+      .getElementById(`user-suggestion-${activeSuggestionIndex}`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [activeSuggestionIndex]);
 
   const setApiNotice = (error: unknown, fallback: string): void => {
     if (error instanceof ApiError) {
@@ -153,29 +311,39 @@ export default function App() {
   };
 
   const focusUser = (user: User): void => {
-    setView({
-      users: [user],
-      edges: [],
-      subjectIds: [user.id],
-      resultIds: [],
-      hasMore: false,
-      description: `Focused on ${userLabel(user)}`,
-    });
-    setSelectedId(user.id);
+    if (!viewRef.current.users.some((candidate) => candidate.id === user.id)) {
+      const completeView = allGraphRef.current;
+      if (completeView?.users.some((candidate) => candidate.id === user.id)) {
+        commitGraphView(completeView, user.id, new Set());
+      } else {
+        commitGraphView(mergeGraphViews(viewRef.current, {
+          users: [user],
+          edges: [],
+          subjectIds: [],
+          resultIds: [],
+          hasMore: false,
+          description: viewRef.current.description,
+        }), user.id);
+      }
+    } else {
+      selectNode(user.id);
+    }
     setCommandOpen(false);
     setCommand('');
     setSuggestions([]);
+    setActiveSuggestionIndex(-1);
+    window.setTimeout(() => graphRef.current?.focusNode(user.id), 80);
   };
 
   const executeEquation = async (): Promise<void> => {
     const expression = parseSetExpression(command);
     const subjects = await resolveReferences(expression.references, getUserById, getUserByUsername);
-    const page = await combineGraph(
+    const page = await combineAllGraph(
       subjects.map((subject) => subject.id),
       expression.direction,
       expression.operation,
     );
-    setView({
+    const nextView = pruneSetResultView({
       users: uniqueUsers([...subjects, ...page.items]),
       edges: page.edges,
       subjectIds: subjects.map((subject) => subject.id),
@@ -183,10 +351,15 @@ export default function App() {
       hasMore: page.hasMore,
       description: expression.source,
     });
-    setSelectedId(subjects[0]?.id ?? null);
+    commitGraphView(
+      nextView,
+      nextView.subjectIds[0] ?? nextView.resultIds?.[0] ?? null,
+      new Set(),
+    );
     setCommandOpen(false);
     setCommand('');
     setSuggestions([]);
+    setActiveSuggestionIndex(-1);
     setNotice({
       kind: 'success',
       message: `Loaded ${page.items.length} set result${page.items.length === 1 ? '' : 's'}.`,
@@ -202,7 +375,12 @@ export default function App() {
         await executeEquation();
         return;
       }
-      const results = suggestions.length > 0 ? suggestions : await searchUsers(command);
+      const activeSuggestion = activeSuggestionIndex >= 0
+        ? suggestions[activeSuggestionIndex]
+        : undefined;
+      const results = activeSuggestion
+        ? [activeSuggestion]
+        : suggestions.length > 0 ? suggestions : await searchUsers(command);
       const first = results[0];
       if (!first) throw new Error('No matching user was found. Try an exact @username, Instagram ID, or name prefix.');
       focusUser(first);
@@ -213,23 +391,37 @@ export default function App() {
     }
   };
 
-  const addFirstRelationships = async (label: 'followers' | 'following'): Promise<void> => {
+  const toggleRelationships = async (label: RelationshipLabel): Promise<void> => {
     if (!selectedUser) return;
+    const layer = relationshipLayerKey(selectedUser.id, label);
+    if (relationshipIsVisible(viewRef.current, selectedUser.id, label, expandedLayersRef.current)) {
+      const layers = new Set(expandedLayersRef.current);
+      layers.delete(layer);
+      const edges = viewRef.current.edges.filter((edge) => label === 'following'
+        ? edge.followerId !== selectedUser.id
+        : edge.followedId !== selectedUser.id);
+      commitGraphView({ ...viewRef.current, edges }, selectedUser.id, layers);
+      setNotice({ kind: 'info', message: `Collapsed ${label} for ${userLabel(selectedUser)}.` });
+      return;
+    }
+
     setBusy(true);
     try {
-      const page = await getRelationships(selectedUser.id, label, 0, 100);
-      const edges = page.items.map((user) => label === 'following'
-        ? { followerId: selectedUser.id, followedId: user.id }
-        : { followerId: user.id, followedId: selectedUser.id });
-      mergeView({
-        users: [selectedUser, ...page.items],
+      const users = await getAllRelationships(selectedUser.id, label);
+      const edges = users.map((user) => label === 'following'
+        ? { followerId: selectedUser.id, followedId: user.id, layers: [layer] }
+        : { followerId: user.id, followedId: selectedUser.id, layers: [layer] });
+      const layers = new Set(expandedLayersRef.current);
+      layers.add(layer);
+      commitGraphView(mergeGraphViews(viewRef.current, {
+        users: [selectedUser, ...users],
         edges,
         subjectIds: [selectedUser.id],
-        resultIds: page.items.map((user) => user.id),
-        hasMore: page.hasMore,
+        resultIds: [],
+        hasMore: false,
         description: `${userLabel(selectedUser)} ${label}`,
-      });
-      setNotice({ kind: 'success', message: `Added ${page.items.length} ${label}.` });
+      }), selectedUser.id, layers);
+      setNotice({ kind: 'success', message: `Expanded all ${users.length} ${label}.` });
     } catch (error) {
       setApiNotice(error, `Unable to load ${label}.`);
     } finally {
@@ -259,6 +451,8 @@ export default function App() {
     setBusy(true);
     try {
       const result = await importSnapshot(snapshotCandidate.value);
+      const snapshot = await getAllGraph();
+      installAllGraph(snapshot);
       setSnapshotCandidate(null);
       setNotice({
         kind: 'success',
@@ -271,6 +465,13 @@ export default function App() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const showAllGraph = (): void => {
+    const completeView = allGraphRef.current;
+    if (!completeView || viewRef.current === completeView) return;
+    commitGraphView(completeView, null, new Set());
+    setNotice({ kind: 'info', message: 'Restored all current users and connections.' });
   };
 
   const exportSql = (): void => {
@@ -297,6 +498,23 @@ export default function App() {
           <button className="topbar-button search-action" type="button" onClick={() => setCommandOpen(true)}>
             <span>Search graph</span><kbd>Space</kbd>
           </button>
+          <button
+            className="topbar-button"
+            type="button"
+            onClick={showAllGraph}
+            disabled={!allGraphRef.current || view === allGraphRef.current}
+          >
+            Show all
+          </button>
+          <button
+            className="topbar-button undo-action"
+            type="button"
+            onClick={undoGraphOperation}
+            disabled={historyCount === 0}
+            title="Undo the last graph search, expansion, or relationship-layer toggle"
+          >
+            <span>Undo</span><kbd>Ctrl Z</kbd>
+          </button>
           <input
             ref={fileInputRef}
             type="file"
@@ -319,10 +537,14 @@ export default function App() {
                   <span>Node size <b>{Math.round(nodeScale * 100)}%</b></span>
                   <input type="range" min="50" max="300" value={nodeScale * 100} onChange={(event) => setNodeScale(Number(event.target.value) / 100)} />
                 </label>
+                <label>
+                  <span>Line thickness <b>{Math.round(edgeScale * 100)}%</b></span>
+                  <input type="range" min="25" max="400" value={edgeScale * 100} onChange={(event) => setEdgeScale(Number(event.target.value) / 100)} />
+                </label>
                 <div className="popover-actions">
                   <button type="button" className="secondary-button" onClick={() => setLayoutPaused((paused) => !paused)}>{layoutPaused ? 'Resume' : 'Pause'}</button>
                   <button type="button" className="secondary-button" onClick={() => graphRef.current?.restartLayout()}>Re-run</button>
-                  <button type="button" className="secondary-button" onClick={() => { setDispersion(52); setNodeScale(1); }}>Reset</button>
+                  <button type="button" className="secondary-button" onClick={() => { setDispersion(52); setNodeScale(1); setEdgeScale(1); }}>Reset</button>
                 </div>
               </div>
             )}
@@ -338,6 +560,7 @@ export default function App() {
             selectedId={selectedId}
             dispersion={dispersion}
             nodeScale={nodeScale}
+            edgeScale={edgeScale}
             layoutPaused={layoutPaused}
             onSelect={selectNode}
             onLayoutStateChange={onLayoutStateChange}
@@ -346,11 +569,10 @@ export default function App() {
           {view.users.length === 0 && (
             <div className="empty-state">
               <div className="empty-orbit"><span /><span /><span /></div>
-              <div className="eyebrow">Start an investigation</div>
-              <h1>Find the shape of a network.</h1>
-              <p>Search for an Instagram user, then expand their followers and following as a directed, interactive graph.</p>
-              <button className="primary-button" type="button" onClick={() => setCommandOpen(true)}>Search users or enter a set equation</button>
-              <small>Tip: press Space from anywhere on the graph.</small>
+              <div className="eyebrow">{initialGraphLoading ? 'Loading database' : 'No graph data'}</div>
+              <h1>{initialGraphLoading ? 'Building the complete graph…' : 'No users have been imported yet.'}</h1>
+              <p>{initialGraphLoading ? 'Loading every current user and connection.' : 'Import a snapshot to populate the graph, or search after data becomes available.'}</p>
+              {!initialGraphLoading && <button className="primary-button" type="button" onClick={() => fileInputRef.current?.click()}>Import a snapshot</button>}
             </div>
           )}
 
@@ -366,11 +588,27 @@ export default function App() {
             <span><i className="legend-arrow">→</i> follows</span>
           </div>
 
-          {selectedUser && view.edges.length === 0 && (
+          {selectedUser && (
             <div className="quick-expand">
-              <span>Expand {userLabel(selectedUser)}</span>
-              <button type="button" onClick={() => void addFirstRelationships('followers')} disabled={busy}>Followers</button>
-              <button type="button" onClick={() => void addFirstRelationships('following')} disabled={busy}>Following</button>
+              <span>Relationship layers for {userLabel(selectedUser)}</span>
+              <button
+                type="button"
+                className={relationshipIsVisible(view, selectedUser.id, 'followers', expandedLayers) ? 'active' : ''}
+                aria-pressed={relationshipIsVisible(view, selectedUser.id, 'followers', expandedLayers)}
+                onClick={() => void toggleRelationships('followers')}
+                disabled={busy}
+              >
+                Followers
+              </button>
+              <button
+                type="button"
+                className={relationshipIsVisible(view, selectedUser.id, 'following', expandedLayers) ? 'active' : ''}
+                aria-pressed={relationshipIsVisible(view, selectedUser.id, 'following', expandedLayers)}
+                onClick={() => void toggleRelationships('following')}
+                disabled={busy}
+              >
+                Following
+              </button>
             </div>
           )}
         </section>
@@ -378,8 +616,8 @@ export default function App() {
         <UserInspector
           user={selectedUser}
           onMerge={mergeView}
-          onSelect={(id) => setSelectedId(id)}
-          onClose={() => setSelectedId(null)}
+          onSelect={selectNode}
+          onClose={() => selectNode(null)}
         />
       </main>
 
@@ -391,7 +629,7 @@ export default function App() {
         <span>{view.edges.length.toLocaleString()} directed edges</span>
         <span>{layoutRunning ? 'Layout running' : layoutPaused ? 'Layout paused' : 'Layout settled'}</span>
         {view.hasMore && <span className="truncated">Bounded result — more data available</span>}
-        <span className="status-hint">Drag nodes · drag empty space to pan · scroll to zoom</span>
+        <span className="status-hint">Click a node to select · drag to pan · scroll to zoom · Esc to center</span>
       </footer>
 
       {notice && (
@@ -410,21 +648,54 @@ export default function App() {
               <input
                 autoFocus
                 value={command}
-                onChange={(event) => setCommand(event.target.value)}
+                onChange={(event) => {
+                  setCommand(event.target.value);
+                  setSuggestions([]);
+                  setActiveSuggestionIndex(-1);
+                }}
                 onKeyDown={(event) => {
-                  if (event.key === 'Escape') setCommandOpen(false);
-                  if (event.key === 'Enter') void executeCommand();
+                  if (event.key === 'Escape') {
+                    setCommandOpen(false);
+                    return;
+                  }
+                  if (event.key === 'ArrowDown' && suggestions.length > 0) {
+                    event.preventDefault();
+                    setActiveSuggestionIndex((current) => moveSuggestionIndex(current, suggestions.length, 1));
+                    return;
+                  }
+                  if (event.key === 'ArrowUp' && suggestions.length > 0) {
+                    event.preventDefault();
+                    setActiveSuggestionIndex((current) => moveSuggestionIndex(current, suggestions.length, -1));
+                    return;
+                  }
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    void executeCommand();
+                  }
                 }}
                 placeholder="Search @username, Instagram ID, name, or set equation…"
                 aria-label="Search users or enter a set equation"
+                aria-controls="user-search-results"
+                aria-activedescendant={activeSuggestionIndex >= 0 ? `user-suggestion-${activeSuggestionIndex}` : undefined}
               />
               {busy || suggestionLoading ? <span className="command-spinner" /> : <kbd>Esc</kbd>}
             </div>
             {suggestions.length > 0 && !looksLikeSetExpression(command) && (
-              <ul className="suggestion-list">
+              <ul className="suggestion-list" id="user-search-results" role="listbox">
                 {suggestions.map((user, index) => (
-                  <li key={user.id}>
-                    <button type="button" className={index === 0 ? 'active' : ''} onClick={() => focusUser(user)}>
+                  <li
+                    key={user.id}
+                    id={`user-suggestion-${index}`}
+                    role="option"
+                    aria-selected={index === activeSuggestionIndex}
+                  >
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      className={index === activeSuggestionIndex ? 'active' : ''}
+                      onMouseEnter={() => setActiveSuggestionIndex(index)}
+                      onClick={() => focusUser(user)}
+                    >
                       <span className="suggestion-avatar">{(user.username || user.name || '?')[0]?.toUpperCase()}</span>
                       <span><strong>{userLabel(user)}</strong><small>{user.name || user.id}</small></span>
                       <code>{user.id}</code>

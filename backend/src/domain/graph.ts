@@ -36,6 +36,11 @@ export interface DirectedGraphEdge {
   readonly followedId: UserId;
 }
 
+export interface GraphSnapshot {
+  readonly users: readonly User[];
+  readonly edges: readonly DirectedGraphEdge[];
+}
+
 export interface GraphPage extends Page<User> {
   readonly edges: readonly DirectedGraphEdge[];
 }

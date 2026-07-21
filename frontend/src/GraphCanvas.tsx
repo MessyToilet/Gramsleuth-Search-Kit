@@ -11,6 +11,7 @@ import type {
   GraphView,
 } from './domain';
 import { userLabel } from './domain';
+import { forceSettings, graphBuildOrder, growthPosition } from './layout';
 
 const COLORS = {
   subject: '#f2b84b',
@@ -28,6 +29,8 @@ export interface GraphCanvasHandle {
   zoomIn(): void;
   zoomOut(): void;
   fit(): void;
+  center(): void;
+  focusNode(nodeId: string): void;
   restartLayout(): void;
   exportPng(): Promise<void>;
 }
@@ -37,20 +40,10 @@ interface GraphCanvasProps {
   readonly selectedId: string | null;
   readonly dispersion: number;
   readonly nodeScale: number;
+  readonly edgeScale: number;
   readonly layoutPaused: boolean;
   readonly onSelect: (nodeId: string | null) => void;
   readonly onLayoutStateChange: (running: boolean) => void;
-}
-
-function seededPosition(id: string, subject: boolean): { x: number; y: number } {
-  let hash = 2166136261;
-  for (const character of id) {
-    hash ^= character.charCodeAt(0);
-    hash = Math.imul(hash, 16777619);
-  }
-  const angle = ((hash >>> 0) / 4294967295) * Math.PI * 2;
-  const radius = subject ? 1.5 : 3 + ((hash >>> 8) % 100) / 35;
-  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
 }
 
 function roleFor(view: GraphView, id: string): GraphNodeAttributes['role'] {
@@ -69,12 +62,42 @@ function edgeKey(followerId: string, followedId: string): string {
   return `follow:${followerId}:${followedId}`;
 }
 
+function fitCamera(
+  renderer: Sigma<GraphNodeAttributes, GraphEdgeAttributes>,
+  graph: AppGraph,
+): void {
+  if (graph.order === 0) return;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  graph.forEachNode((_node, attributes) => {
+    minX = Math.min(minX, attributes.x);
+    maxX = Math.max(maxX, attributes.x);
+    minY = Math.min(minY, attributes.y);
+    maxY = Math.max(maxY, attributes.y);
+  });
+  const dimensions = renderer.getDimensions();
+  const availableWidth = Math.max(1, dimensions.width - 96);
+  const availableHeight = Math.max(1, dimensions.height - 96);
+  const ratio = Math.max(
+    (maxX - minX) / availableWidth,
+    (maxY - minY) / availableHeight,
+    0.03,
+  );
+  void renderer.getCamera().animate(
+    { x: 0.5, y: 0.5, angle: 0, ratio },
+    { duration: 260 },
+  );
+}
+
 export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(function GraphCanvas(
   {
     view,
     selectedId,
     dispersion,
     nodeScale,
+    edgeScale,
     layoutPaused,
     onSelect,
     onLayoutStateChange,
@@ -88,11 +111,22 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   const selectedRef = useRef<string | null>(selectedId);
   const pausedRef = useRef(layoutPaused);
   const restartLayoutRef = useRef<() => void>(() => undefined);
+  const settleTimerRef = useRef<number | undefined>(undefined);
+  const buildTimerRef = useRef<number | undefined>(undefined);
+  const buildingRef = useRef(false);
+  const dispersionRef = useRef(dispersion);
+  const nodeScaleRef = useRef(nodeScale);
+  const edgeScaleRef = useRef(edgeScale);
 
   selectedRef.current = selectedId;
   pausedRef.current = layoutPaused;
 
-  const rebuildLayout = (): void => {
+  nodeScaleRef.current = nodeScale;
+  edgeScaleRef.current = edgeScale;
+
+  const rebuildLayout = (monitor = true): void => {
+    window.clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = undefined;
     layoutRef.current?.kill();
     layoutRef.current = null;
     const graph = graphRef.current;
@@ -101,29 +135,78 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       return;
     }
 
-    const normalized = Math.max(0, Math.min(100, dispersion)) / 100;
-    const repulsion = 0.04 + Math.pow(normalized, 2) * 0.42;
     const layout = new ForceSupervisor<GraphNodeAttributes, GraphEdgeAttributes>(graph, {
       isNodeFixed: 'fixed',
-      settings: {
-        attraction: 0.00065,
-        repulsion,
-        gravity: 0.0008,
-        inertia: 0.64,
-        maxMove: 160,
-      },
-      onConverged: () => onLayoutStateChange(false),
+      settings: forceSettings(graph.order, dispersion),
     });
     layoutRef.current = layout;
     onLayoutStateChange(true);
     layout.start();
+
+    if (!monitor) return;
+
+    let previousPositions = new Map<string, { x: number; y: number }>();
+    graph.forEachNode((node, attributes) => {
+      previousPositions.set(node, { x: attributes.x, y: attributes.y });
+    });
+    let stableSamples = 0;
+    const startedAt = performance.now();
+    const monitorSettlement = (): void => {
+      if (layoutRef.current !== layout || !layout.isRunning()) return;
+      let totalMovement = 0;
+      let measuredNodes = 0;
+      const nextPositions = new Map<string, { x: number; y: number }>();
+      graph.forEachNode((node, attributes) => {
+        const next = { x: attributes.x, y: attributes.y };
+        const previous = previousPositions.get(node);
+        if (previous) {
+          totalMovement += Math.hypot(next.x - previous.x, next.y - previous.y);
+          measuredNodes += 1;
+        }
+        nextPositions.set(node, next);
+      });
+      previousPositions = nextPositions;
+      const averageMovement = measuredNodes > 0 ? totalMovement / measuredNodes : 0;
+      stableSamples = averageMovement < 0.003 ? stableSamples + 1 : 0;
+
+      if (stableSamples >= 6 || performance.now() - startedAt >= 5000) {
+        layout.stop();
+        if (layoutRef.current === layout) onLayoutStateChange(false);
+        settleTimerRef.current = undefined;
+        return;
+      }
+      settleTimerRef.current = window.setTimeout(monitorSettlement, 120);
+    };
+    settleTimerRef.current = window.setTimeout(monitorSettlement, 120);
   };
-  restartLayoutRef.current = rebuildLayout;
+  restartLayoutRef.current = () => rebuildLayout(!buildingRef.current);
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => { void rendererRef.current?.getCamera().animatedZoom({ duration: 180 }); },
     zoomOut: () => { void rendererRef.current?.getCamera().animatedUnzoom({ duration: 180 }); },
-    fit: () => { void rendererRef.current?.getCamera().animatedReset({ duration: 240 }); },
+    fit: () => {
+      const renderer = rendererRef.current;
+      if (renderer) fitCamera(renderer, graphRef.current);
+    },
+    center: () => {
+      const camera = rendererRef.current?.getCamera();
+      if (!camera) return;
+      void camera.animate(
+        { x: 0.5, y: 0.5, angle: 0, ratio: camera.getState().ratio },
+        { duration: 220 },
+      );
+    },
+    focusNode: (nodeId: string) => {
+      const renderer = rendererRef.current;
+      if (!renderer || !graphRef.current.hasNode(nodeId)) return;
+      const position = renderer.getNodeDisplayData(nodeId);
+      if (!position) return;
+      const camera = renderer.getCamera();
+      void camera.animate(
+        { x: position.x, y: position.y, ratio: Math.min(camera.getState().ratio, 0.35) },
+        { duration: 320 },
+      );
+    },
     restartLayout: () => restartLayoutRef.current(),
     exportPng: async () => {
       const renderer = rendererRef.current;
@@ -144,7 +227,6 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       edgeProgramClasses: { arrow: EdgeArrowProgram as never },
       enableCameraRotation: false,
       minCameraRatio: 0.03,
-      maxCameraRatio: 8,
       labelFont: 'Inter, ui-sans-serif, system-ui, sans-serif',
       labelWeight: '600',
       labelSize: 12,
@@ -152,6 +234,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       labelRenderedSizeThreshold: 8,
       hideLabelsOnMove: true,
       stagePadding: 48,
+      autoRescale: false,
+      autoCenter: true,
       nodeReducer: (node, data) => {
         const active = selectedRef.current;
         if (!active) return data;
@@ -166,106 +250,32 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         if (!active) return data;
         const source = graph.source(edge);
         const target = graph.target(edge);
-        if (source === active) return { ...data, color: COLORS.outgoing, size: 2.1, zIndex: 2 };
-        if (target === active) return { ...data, color: COLORS.incoming, size: 2.1, zIndex: 2 };
-        return { ...data, color: '#26312e', size: 0.6, zIndex: 0 };
+        if (source === active) return { ...data, color: COLORS.outgoing, size: data.size * 1.9, zIndex: 2 };
+        if (target === active) return { ...data, color: COLORS.incoming, size: data.size * 1.9, zIndex: 2 };
+        return { ...data, color: '#26312e', size: data.size * 0.55, zIndex: 0 };
       },
       zIndex: true,
     });
     rendererRef.current = renderer;
 
-    let draggedNode: string | null = null;
-    let dragMoved = false;
-    let releaseTimer: number | undefined;
-    const captor = renderer.getMouseCaptor();
-
-    const onDownNode = ({ node, event }: { node: string; event: { preventSigmaDefault(): void } }): void => {
-      draggedNode = node;
-      dragMoved = false;
-      graph.setNodeAttribute(node, 'fixed', true);
-      event.preventSigmaDefault();
-    };
-    const onMove = (event: { x: number; y: number; preventSigmaDefault(): void; original: MouseEvent | TouchEvent }): void => {
-      if (!draggedNode) return;
-      dragMoved = true;
-      const position = renderer.viewportToGraph({ x: event.x, y: event.y });
-      graph.mergeNodeAttributes(draggedNode, { x: position.x, y: position.y });
-      renderer.scheduleRefresh();
-      event.preventSigmaDefault();
-      event.original.preventDefault();
-    };
-    const onUp = (): void => {
-      if (!draggedNode) return;
-      const releasedNode = draggedNode;
-      draggedNode = null;
-      window.clearTimeout(releaseTimer);
-      releaseTimer = window.setTimeout(() => {
-        if (graph.hasNode(releasedNode)) graph.setNodeAttribute(releasedNode, 'fixed', false);
-        restartLayoutRef.current();
-      }, 300);
-    };
-    const onClickNode = ({ node }: { node: string }): void => {
-      if (!dragMoved) onSelect(node);
-      dragMoved = false;
-    };
+    const onClickNode = ({ node }: { node: string }): void => onSelect(node);
     const onClickStage = (): void => onSelect(null);
+    const onEnterNode = (): void => { container.style.cursor = 'pointer'; };
+    const onLeaveNode = (): void => { container.style.removeProperty('cursor'); };
 
-    renderer.on('downNode', onDownNode);
     renderer.on('clickNode', onClickNode);
     renderer.on('clickStage', onClickStage);
-    captor.on('mousemovebody', onMove);
-    captor.on('mouseup', onUp);
-
-    let rightPanning = false;
-    let lastX = 0;
-    let lastY = 0;
-    let rightPointerId: number | null = null;
-    const onPointerDown = (event: PointerEvent): void => {
-      if (event.button !== 2) return;
-      rightPanning = true;
-      rightPointerId = event.pointerId;
-      lastX = event.clientX;
-      lastY = event.clientY;
-      container.setPointerCapture(event.pointerId);
-      event.preventDefault();
-    };
-    const onPointerMove = (event: PointerEvent): void => {
-      if (!rightPanning || event.pointerId !== rightPointerId) return;
-      const dx = event.clientX - lastX;
-      const dy = event.clientY - lastY;
-      lastX = event.clientX;
-      lastY = event.clientY;
-      const camera = renderer.getCamera();
-      const dimensions = renderer.getDimensions();
-      camera.updateState((state) => ({
-        x: state.x - (dx / Math.max(dimensions.width, 1)) * state.ratio,
-        y: state.y - (dy / Math.max(dimensions.height, 1)) * state.ratio,
-      }));
-      event.preventDefault();
-    };
-    const stopRightPan = (event: PointerEvent): void => {
-      if (event.pointerId !== rightPointerId) return;
-      rightPanning = false;
-      rightPointerId = null;
-      if (container.hasPointerCapture(event.pointerId)) container.releasePointerCapture(event.pointerId);
-    };
-    const suppressContext = (event: MouseEvent): void => event.preventDefault();
-
-    container.addEventListener('pointerdown', onPointerDown);
-    container.addEventListener('pointermove', onPointerMove);
-    container.addEventListener('pointerup', stopRightPan);
-    container.addEventListener('pointercancel', stopRightPan);
-    container.addEventListener('contextmenu', suppressContext);
+    renderer.on('enterNode', onEnterNode);
+    renderer.on('leaveNode', onLeaveNode);
 
     return () => {
-      window.clearTimeout(releaseTimer);
+      window.clearTimeout(buildTimerRef.current);
+      buildTimerRef.current = undefined;
+      buildingRef.current = false;
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = undefined;
       layoutRef.current?.kill();
       layoutRef.current = null;
-      container.removeEventListener('pointerdown', onPointerDown);
-      container.removeEventListener('pointermove', onPointerMove);
-      container.removeEventListener('pointerup', stopRightPan);
-      container.removeEventListener('pointercancel', stopRightPan);
-      container.removeEventListener('contextmenu', suppressContext);
       renderer.kill();
       rendererRef.current = null;
     };
@@ -273,63 +283,99 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
   useEffect(() => {
     const graph = graphRef.current;
-    const expectedNodes = new Set(view.users.map((user) => user.id));
-    const expectedEdges = new Set(view.edges.map((edge) => edgeKey(edge.followerId, edge.followedId)));
+    window.clearTimeout(buildTimerRef.current);
+    buildTimerRef.current = undefined;
+    window.clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = undefined;
+    layoutRef.current?.kill();
+    layoutRef.current = null;
+    graph.clear();
 
-    for (const edge of graph.edges()) {
-      if (!expectedEdges.has(edge)) graph.dropEdge(edge);
+    const steps = graphBuildOrder(view, selectedRef.current);
+    const incidentEdges = new Map<string, typeof view.edges>();
+    for (const edge of view.edges) {
+      incidentEdges.set(edge.followerId, [...(incidentEdges.get(edge.followerId) ?? []), edge]);
+      incidentEdges.set(edge.followedId, [...(incidentEdges.get(edge.followedId) ?? []), edge]);
     }
-    for (const node of graph.nodes()) {
-      if (!expectedNodes.has(node)) graph.dropNode(node);
-    }
+    buildingRef.current = steps.length > 0;
+    onLayoutStateChange(steps.length > 1 && !pausedRef.current);
+    let stepIndex = 0;
 
-    for (const user of view.users) {
-      const role = roleFor(view, user.id);
-      const semanticSize = baseSize(role) * nodeScale;
-      const exists = graph.hasNode(user.id);
-      const position = exists
+    const addNextNode = (): void => {
+      const step = steps[stepIndex];
+      if (!step) {
+        buildingRef.current = false;
+        buildTimerRef.current = undefined;
+        rebuildLayout(true);
+        return;
+      }
+      const role = roleFor(view, step.user.id);
+      const parentPosition = step.parentId && graph.hasNode(step.parentId)
         ? {
-            x: graph.getNodeAttribute(user.id, 'x'),
-            y: graph.getNodeAttribute(user.id, 'y'),
+            x: graph.getNodeAttribute(step.parentId, 'x'),
+            y: graph.getNodeAttribute(step.parentId, 'y'),
           }
-        : seededPosition(user.id, role === 'subject');
+        : null;
+      const position = growthPosition(step.user.id, parentPosition, step.componentIndex);
       const attributes: GraphNodeAttributes = {
         x: position.x,
         y: position.y,
-        size: semanticSize,
+        size: baseSize(role) * nodeScaleRef.current,
         color: COLORS[role],
-        label: userLabel(user),
-        username: user.username,
-        name: user.name,
-        firstSeenAt: user.firstSeenAt,
-        lastSeenAt: user.lastSeenAt,
-        updatedAt: user.updatedAt,
+        label: userLabel(step.user),
+        username: step.user.username,
+        name: step.user.name,
+        firstSeenAt: step.user.firstSeenAt,
+        lastSeenAt: step.user.lastSeenAt,
+        updatedAt: step.user.updatedAt,
         role,
-        fixed: exists ? graph.getNodeAttribute(user.id, 'fixed') : false,
+        fixed: false,
       };
-      if (exists) {
-        graph.mergeNodeAttributes(user.id, attributes);
-      } else {
-        graph.addNode(user.id, attributes);
-      }
-    }
-
-    for (const edge of view.edges) {
-      if (!graph.hasNode(edge.followerId) || !graph.hasNode(edge.followedId)) continue;
-      const key = edgeKey(edge.followerId, edge.followedId);
-      if (!graph.hasEdge(key)) {
+      graph.addNode(step.user.id, attributes);
+      for (const edge of incidentEdges.get(step.user.id) ?? []) {
+        if (!graph.hasNode(edge.followerId) || !graph.hasNode(edge.followedId)) continue;
+        const key = edgeKey(edge.followerId, edge.followedId);
+        if (graph.hasEdge(key)) continue;
         graph.addDirectedEdgeWithKey(key, edge.followerId, edge.followedId, {
           color: COLORS.edge,
-          size: 1.1,
+          size: 1.1 * edgeScaleRef.current,
           followerId: edge.followerId,
           followedId: edge.followedId,
           type: 'arrow',
         });
       }
-    }
+      if (graph.order === 2 && !pausedRef.current) rebuildLayout(false);
+      stepIndex += 1;
+      buildTimerRef.current = window.setTimeout(addNextNode, 24);
+    };
+
+    addNextNode();
+    return () => {
+      window.clearTimeout(buildTimerRef.current);
+      buildTimerRef.current = undefined;
+      buildingRef.current = false;
+    };
+  }, [view]);
+
+  useEffect(() => {
+    graphRef.current.forEachNode((node, attributes) => {
+      graphRef.current.setNodeAttribute(node, 'size', baseSize(attributes.role) * nodeScale);
+    });
     rendererRef.current?.refresh();
-    rebuildLayout();
-  }, [view, nodeScale, dispersion]);
+  }, [nodeScale]);
+
+  useEffect(() => {
+    graphRef.current.forEachEdge((edge) => {
+      graphRef.current.setEdgeAttribute(edge, 'size', 1.1 * edgeScale);
+    });
+    rendererRef.current?.refresh();
+  }, [edgeScale]);
+
+  useEffect(() => {
+    if (dispersionRef.current === dispersion) return;
+    dispersionRef.current = dispersion;
+    rebuildLayout(!buildingRef.current);
+  }, [dispersion]);
 
   useEffect(() => {
     rendererRef.current?.refresh();
@@ -337,6 +383,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
   useEffect(() => {
     if (layoutPaused) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = undefined;
       layoutRef.current?.stop();
       onLayoutStateChange(false);
     } else {

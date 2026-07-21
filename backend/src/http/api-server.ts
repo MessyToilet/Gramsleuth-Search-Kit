@@ -236,6 +236,15 @@ async function route(
 
   authenticate(request, config.apiKey);
 
+  if (method === 'GET' && url.pathname === '/api/v1/users/search') {
+    const query = url.searchParams.get('q');
+    if (query === null) {
+      throw new ApiError(400, 'invalid_request', 'q is required.');
+    }
+    sendJson(response, 200, await service.users.search(query, pageFromUrl(url)), id);
+    return;
+  }
+
   if (method === 'GET' && url.pathname === '/api/v1/users') {
     const prefix = url.searchParams.get('namePrefix');
     if (prefix === null) {
@@ -294,6 +303,11 @@ async function route(
       await service.relationships.findHistory(followerId, followedId, pageFromUrl(url)),
       id,
     );
+    return;
+  }
+
+  if (method === 'GET' && url.pathname === '/api/v1/graph/all') {
+    sendJson(response, 200, await service.graph.getAllCurrent(), id);
     return;
   }
 

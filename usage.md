@@ -2,7 +2,7 @@
 
 This guide explains how to collect complete Instagram snapshots, test the
 collector, initialize the Gramsleuth backend, import snapshots into SQLite, and
-run or test the HTTP API. The frontend has not been built yet.
+run or test the HTTP API and graph explorer frontend.
 
 For the complete data contract and architecture, see [`README.md`](README.md).
 
@@ -453,9 +453,11 @@ Health routes are public. API routes include:
 | `GET` | `/api/v1/users/:id` | Permanent-ID lookup |
 | `GET` | `/api/v1/users/by-username/:username` | Username lookup |
 | `GET` | `/api/v1/users` | `namePrefix`, optional `limit`, `offset` |
+| `GET` | `/api/v1/users/search` | `q`, optional `limit`, `offset`; searches username, ID, and name prefixes |
 | `GET` | `/api/v1/users/:id/following` | Optional `at`, `limit`, `offset` |
 | `GET` | `/api/v1/users/:id/followers` | Optional `at`, `limit`, `offset` |
 | `GET` | `/api/v1/relationships/history` | `followerId`, `followedId`, optional pagination |
+| `GET` | `/api/v1/graph/all` | Complete current user and active-edge graph |
 | `POST` | `/api/v1/graph/combine` | JSON set-operation request |
 | `POST` | `/api/v1/graph/view` | Same request plus directed evidence edges in the response |
 | `POST` | `/api/v1/snapshots` | Complete version 1 snapshot JSON |
@@ -522,15 +524,34 @@ port 3000. For this initial local workflow, leave `GRAMSLEUTH_API_KEY` unset.
 
 Basic workflow:
 
-1. Press Space or choose **Search graph**.
-2. Enter an exact `@username`, Instagram ID, or name prefix.
-3. Select the user, then add Followers or Following.
-4. Click nodes to update the user inspector and lazy-load relationship lists.
-5. Drag nodes to reposition them; drag empty space with either mouse button to
-   pan; scroll or use `+`/`-` to zoom.
-6. Use the Layout menu to change dispersion and node size.
+1. Wait for the status bar to report the complete current node and edge counts.
+   Every imported user and active connection is displayed by default.
+2. Press Space or choose **Search graph**, then enter a username, Instagram ID,
+   or name prefix. Use Up/Down and Enter to locate a result in the graph.
+3. Select a user, then toggle Followers or Following. The controls stay visible
+   and remove or restore all current relationships in that direction.
+4. Click nodes to update the inspector. Opening Followers or Following loads
+   the complete list automatically; there is no `Load more` cap.
+5. Click a node to select it, left-drag to pan the view, and scroll or use
+   `+`/`-` to zoom. Nodes are positioned by the layout and are not draggable.
+   Press Escape outside the search dialog
+   to return to the graph's center without changing zoom, or use **Fit** to see
+   the entire displayed graph.
+6. Use the Layout menu to change dispersion, node size, and line thickness.
 7. Use **Export SQL** for a standalone copy of the currently displayed subset,
    or **Save image** for the current graph camera view.
+8. Press `Ctrl+Z` (or `Cmd+Z` on macOS) outside text fields to undo the most
+   recent graph search, expansion, or relationship-layer toggle. Snapshot
+   imports are database mutations and are not undone by this shortcut.
+9. After a set equation replaces the view, choose **Show all** to restore every
+   current user and connection.
+
+Set-operation views contain only result nodes and users participating in their
+evidence edges. The default complete graph is laid out on an unbounded plane,
+so larger networks occupy more pannable space instead of being compressed into
+the same fixed footprint. Views reveal one node at a time, beginning with the
+selected user or the alphabetically first user and following connections before
+starting unrelated components.
 
 The Space palette also accepts one-direction, one-operator set equations:
 

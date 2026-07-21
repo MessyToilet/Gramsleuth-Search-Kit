@@ -30,7 +30,7 @@ Implemented:
 - Username rename and transfer handling
 - Follow, unfollow, and re-follow history
 - Automated validator and importer tests
-- User lookup and prefix-search repository
+- Exact user lookup plus ranked username, permanent-ID, and name-prefix search
 - Current, historical, and as-of-time relationship repositories
 - Union, intersection, and difference graph queries
 - Stable bounded pagination across repository result sets
@@ -42,13 +42,14 @@ Implemented:
 - HTTP API with health/readiness, user, relationship, graph, and snapshot routes
 - Request IDs, structured request logs, JSON errors, body limits, optional
   bearer authentication, and graceful shutdown
-- Sigma.js and Graphology frontend with directed edges, draggable nodes,
-  force-directed dispersion, camera controls, and a responsive user inspector
-- Space-activated user and set-operation search, paginated relationship
-  expansion, transactional snapshot import, displayed-subgraph SQL export, and
+- Sigma.js and Graphology frontend with progressively revealed directed nodes
+  and edges, force-directed dispersion, camera controls, and a responsive user
+  inspector
+- Space-activated user and set-operation search, complete relationship loading,
+  transactional snapshot import, displayed-subgraph SQL export, and
   current-camera PNG export
-- Graph-view API responses that include the canonical directed evidence edges
-  for each paginated set-operation result
+- Graph-view API responses that include canonical directed evidence edges for
+  every set-operation result page, plus a complete-current-graph response
 
 Not implemented yet:
 
@@ -147,9 +148,14 @@ The current local frontend expects the API to run without
 on one HTTPS origin and enforce authentication at that boundary rather than
 embedding a bearer key in frontend files.
 
-Press Space while focus is outside an input or dialog to search by exact
-username, permanent Instagram ID, or name prefix. The same palette accepts
-bounded same-direction set equations:
+Press Space while focus is outside an input or dialog to search by username,
+permanent Instagram ID, or name prefix. Username and ID prefix matches are
+ranked alongside exact matches. Use Up/Down to move through results and Enter
+to select and locate the highlighted user in the complete graph. On startup,
+the explorer loads every current user and active connection. Followers and
+Following lists automatically retrieve all backend pages, and **Show all**
+restores the complete graph after a set equation. The same palette accepts
+same-direction set equations:
 
 ```text
 following(@alice) & following(@bob)
@@ -158,8 +164,16 @@ following(@alice) - following(@bob)
 ```
 
 Version 1 supports one direction and one operator per equation. Set operations
-execute in the backend, and `/api/v1/graph/view` returns the result users plus
-only the current directed edges that prove membership for the displayed page.
+execute in the backend. The frontend walks every `/api/v1/graph/view` result
+page, then displays only the result users and nodes participating in their
+current directed evidence edges. Outside the search dialog, Escape recenters
+the camera without changing zoom. The graph uses an unbounded coordinate plane
+whose natural footprint grows with node count; **Fit** deliberately scales the
+whole displayed graph into view. Each graph starts from the selected user or
+the alphabetically first user, then reveals one node at a time by walking
+connections before unrelated components. Mouse behavior is limited to click a
+node, left-drag the view, and scroll to zoom. Layout controls include dispersion,
+node size, and line thickness.
 
 ## Database deployment modes
 
@@ -448,9 +462,11 @@ authenticated HTTPS reverse proxy before exposing it outside the machine.
 | `GET` | `/api/v1/users/:id` | Permanent-ID lookup |
 | `GET` | `/api/v1/users/by-username/:username` | Exact case-insensitive username lookup |
 | `GET` | `/api/v1/users?namePrefix=...` | Case-insensitive name-prefix search |
+| `GET` | `/api/v1/users/search?q=...` | Ranked username, permanent-ID, and name-prefix search |
 | `GET` | `/api/v1/users/:id/following` | Current or historical outgoing relationships |
 | `GET` | `/api/v1/users/:id/followers` | Current or historical incoming relationships |
 | `GET` | `/api/v1/relationships/history` | Directed-pair relationship history |
+| `GET` | `/api/v1/graph/all` | Every current user and active directed edge |
 | `POST` | `/api/v1/graph/combine` | Union, intersection, or difference |
 | `POST` | `/api/v1/graph/view` | Set-operation users plus directed evidence edges |
 | `POST` | `/api/v1/snapshots` | Validate and transactionally import a complete snapshot |
@@ -502,6 +518,7 @@ Current automated coverage includes:
 - Audit and watermark updates
 - Migration idempotency and applied-file checksum protection
 - User lookup, case-insensitive username lookup, and name-prefix search
+- Ranked username-prefix and permanent-ID-prefix search
 - Incoming/outgoing direction correctness
 - Deterministic bounded pagination with null usernames
 - Current and as-of-time relationship queries
@@ -556,9 +573,9 @@ account and relationship data and should remain in ignored local data storage.
 5. Establish managed PostgreSQL backup/restore and deployment-wide retention and
    disaster-recovery procedures; local SQLite backup and verification commands
    are implemented.
-6. Profile the Sigma/Graphology frontend with representative large snapshots,
-   add browser end-to-end tests, and tune graph caps and the ForceAtlas2
-   fallback threshold.
+6. Profile the Sigma/Graphology frontend with representative complete graphs,
+   add browser end-to-end tests, and implement a no-data-loss ForceAtlas2 or
+   progressive-rendering fallback.
 7. Add a validated nested set-expression AST endpoint if mixed or nested
    equations are required.
 8. Move displayed-subgraph SQL generation to a canonical backend export route

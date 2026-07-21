@@ -1,19 +1,17 @@
 import { useEffect, useState } from 'react';
 
-import { getRelationships } from './api';
+import { getAllRelationships } from './api';
 import type { GraphEdge, GraphView, RelationshipLabel, User } from './domain';
-import { formatTimestamp, userLabel } from './domain';
+import { formatTimestamp, relationshipLayerKey, userLabel } from './domain';
 
 interface RelationshipState {
   readonly items: readonly User[];
-  readonly hasMore: boolean;
   readonly loading: boolean;
   readonly error: string | null;
 }
 
 const EMPTY_RELATIONSHIPS: RelationshipState = {
   items: [],
-  hasMore: false,
   loading: false,
   error: null,
 };
@@ -27,8 +25,8 @@ interface UserInspectorProps {
 
 function relationEdge(subjectId: string, relatedId: string, label: RelationshipLabel): GraphEdge {
   return label === 'following'
-    ? { followerId: subjectId, followedId: relatedId }
-    : { followerId: relatedId, followedId: subjectId };
+    ? { followerId: subjectId, followedId: relatedId, layers: [relationshipLayerKey(subjectId, label)] }
+    : { followerId: relatedId, followedId: subjectId, layers: [relationshipLayerKey(subjectId, label)] };
 }
 
 export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspectorProps) {
@@ -47,15 +45,14 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
     setFollowers(EMPTY_RELATIONSHIPS);
   }, [user?.id]);
 
-  const load = async (label: RelationshipLabel, append: boolean): Promise<void> => {
+  const load = async (label: RelationshipLabel): Promise<void> => {
     if (!user) return;
     const current = stateFor(label);
     setStateFor(label, { ...current, loading: true, error: null });
     try {
-      const page = await getRelationships(user.id, label, append ? current.items.length : 0, 100);
+      const users = await getAllRelationships(user.id, label);
       setStateFor(label, {
-        items: append ? [...current.items, ...page.items] : page.items,
-        hasMore: page.hasMore,
+        items: users,
         loading: false,
         error: null,
       });
@@ -71,7 +68,7 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
   const toggle = (label: RelationshipLabel): void => {
     const next = openSection === label ? null : label;
     setOpenSection(next);
-    if (next && stateFor(label).items.length === 0 && !stateFor(label).loading) void load(label, false);
+    if (next && stateFor(label).items.length === 0 && !stateFor(label).loading) void load(label);
   };
 
   const addUsers = (label: RelationshipLabel, users: readonly User[]): void => {
@@ -80,7 +77,7 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
       users: [user, ...users],
       edges: users.map((related) => relationEdge(user.id, related.id, label)),
       subjectIds: [user.id],
-      resultIds: users.map((related) => related.id),
+      resultIds: [],
       description: `${userLabel(user)} ${label}`,
     });
   };
@@ -142,7 +139,7 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
               >
                 <span>{title}</span>
                 <span className="loaded-count">
-                  {relationshipState.items.length > 0 ? `${relationshipState.items.length} loaded` : ''}
+                  {relationshipState.items.length > 0 ? `${relationshipState.items.length} total` : ''}
                   <b>{open ? '−' : '+'}</b>
                 </span>
               </button>
@@ -152,7 +149,7 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
                   {relationshipState.items.length > 0 && (
                     <>
                       <button className="secondary-button full-button" type="button" onClick={() => addUsers(label, relationshipState.items)}>
-                        Add loaded users to graph
+                        Add all users to graph
                       </button>
                       <ul className="relationship-list">
                         {relationshipState.items.map((related) => (
@@ -176,11 +173,6 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
                     <p className="muted">No current {label} found.</p>
                   )}
                   {relationshipState.loading && <p className="loading-line">Loading {label}…</p>}
-                  {relationshipState.hasMore && !relationshipState.loading && (
-                    <button className="secondary-button full-button" type="button" onClick={() => void load(label, true)}>
-                      Load 100 more
-                    </button>
-                  )}
                 </div>
               )}
             </section>

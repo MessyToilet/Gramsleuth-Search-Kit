@@ -33,10 +33,11 @@ The current local development database exists at
 `backend/data/gramsleuth.sqlite`. It has migration `001_initial` applied and
 contains no users, periods, or imported snapshots. It is ready for sample data.
 
-The frontend now renders bounded directed graph views with Sigma.js and
-Graphology. It supports force-directed node movement, drag and camera controls,
-user inspection, paginated relationship expansion, server-side set operations,
-snapshot import, displayed-subgraph SQL export, and current-camera PNG export.
+The frontend now loads and renders every current user and active directed edge
+by default with Sigma.js and Graphology. It supports force-directed movement,
+simple camera controls, node selection, complete relationship-list loading,
+server-side set operations, Show all restoration, snapshot import,
+displayed-graph SQL export, and current-camera PNG export.
 
 ## Completed work
 
@@ -183,11 +184,13 @@ provider-specific repositories.
 - Applies migrations and constructs one `DataService` before listening.
 - Binds to `127.0.0.1:3000` by default with configurable host and port.
 - Exposes public liveness and database-readiness routes.
-- Exposes version 1 user ID/username lookup, name-prefix search, current and
+- Exposes version 1 user ID/username lookup, ranked username/ID/name-prefix search, current and
   historical following/follower queries, directed-pair history, graph set
   operations, and transactional snapshot import routes.
 - Adds `/api/v1/graph/view`, which returns paginated set-operation users and the
   canonical current directed edges connecting those users to the subjects.
+- Adds `/api/v1/graph/all`, which intentionally returns every current user and
+  active directed edge for the frontend's default state.
 - Supports bounded `limit`/`offset` pagination and optional historical `at`
   timestamps.
 - Enforces JSON content types and a configurable request-body limit.
@@ -205,21 +208,43 @@ provider-specific repositories.
 - Initializes a strict Vite, React, and TypeScript frontend under `frontend/`.
 - Uses permanent Instagram ID strings as Graphology node keys and renders
   directed arrow edges with Sigma.js.
-- Provides an organic `graphology-layout-force` supervisor with fixed-node
-  dragging, adjustable dispersion, adjustable node size, pause/resume, and
-  automatic convergence.
-- Supports mouse-wheel zoom, animated `+`/`-` zoom, Fit, standard left-drag
-  stage panning, and scoped right-drag stage panning.
+- Provides an organic `graphology-layout-force` supervisor with adjustable
+  dispersion, node size, line thickness, pause/resume, and
+  motion-based settlement plus a five-second safety stop. The wrapper is
+  necessary because the installed supervisor currently forces its own
+  convergence result to false on every animation frame.
+- Reveals nodes sequentially at 24 ms intervals. Traversal starts from the
+  selected user or alphabetically first user, follows connected neighbors, and
+  places unrelated components progressively farther away.
+- Uses edge attraction with global node repulsion and no center gravity, keeping
+  connected users near one another while unrelated components spread freely.
+- Disables Sigma's automatic extent rescaling so graph footprint grows with
+  node count on a pannable coordinate plane. Fit computes the displayed bounds;
+  Escape recenters without altering zoom.
+- Supports node selection, mouse-wheel zoom, animated `+`/`-` zoom, Fit,
+  standard left-drag stage panning, and Escape camera centering while the search
+  dialog is closed. Node dragging and custom right-button behavior were removed.
 - Highlights incoming and outgoing edges around the selected node and dims
   unrelated graph elements through Sigma reducers.
 - Opens or updates a right-side user inspector with username, name, permanent
-  ID, observation timestamps, and lazy paginated Followers/Following lists.
+  ID, observation timestamps, and Followers/Following lists that automatically
+  consume every backend page.
 - Opens a Rofi-like command palette with Space without stealing input/button
-  behavior. Plain search supports exact username, permanent ID, and name prefix.
-- Supports bounded same-direction set equations with one operator: union (`|`),
-  intersection (`&`), or ordered difference (`-`). Execution remains in SQL.
+  behavior. Plain search ranks exact and prefix username, permanent ID, and
+  name matches. Up/Down moves through results and Enter selects the active row.
+- Keeps Followers and Following controls visible as independent relationship
+  toggles. In the full default graph they reflect whether that selected user's
+  incoming or outgoing edges are visible and can remove or restore the entire
+  direction without removing user nodes.
+- Supports `Ctrl+Z`/`Cmd+Z` graph-view undo for searches, expansions, and layer
+  toggles while preserving native text undo and never rolling back snapshot
+  database imports.
+- Supports same-direction set equations with one operator: union (`|`),
+  intersection (`&`), or ordered difference (`-`). Execution remains in SQL,
+  and the client retrieves every paginated result and evidence edge.
 - Uses `/api/v1/graph/view` so displayed set results include only true current
-  evidence edges instead of inferred or fabricated edges.
+  evidence edges instead of inferred or fabricated edges, then prunes operands
+  that participate in neither a result nor a retained evidence edge.
 - Previews local version 1 JSON files and requires explicit confirmation before
   calling the transactional snapshot-import endpoint.
 - Exports the current displayed subset into standalone namespaced SQLite tables
@@ -275,7 +300,7 @@ An exact replay returns `status: "replayed"` without changing the database.
 
 - Permanent-ID lookup
 - Exact case-insensitive username lookup
-- Case-insensitive name-prefix search
+- Ranked case-insensitive username/name-prefix and permanent-ID-prefix search
 - Consistent user mapping across SQLite and PostgreSQL
 - Safe conversion of PostgreSQL `BIGINT` strings into JavaScript numbers
 
@@ -612,8 +637,8 @@ can be invoked explicitly if the normal `npm` command fails.
 | `backend/.env.example` | Safe configuration template |
 | `frontend/Plan.md` | Detailed frontend architecture and implementation plan |
 | `frontend/src/App.tsx` | Application shell, search, import/export, and view state |
-| `frontend/src/GraphCanvas.tsx` | Sigma renderer, Graphology graph, force layout, drag, and camera controls |
-| `frontend/src/UserInspector.tsx` | User details and paginated relationship expansion |
+| `frontend/src/GraphCanvas.tsx` | Sigma renderer, progressive Graphology construction, force layout, selection, and camera controls |
+| `frontend/src/UserInspector.tsx` | User details and complete paginated relationship loading |
 | `frontend/src/search.ts` | Version 1 set-equation parser and subject resolution |
 | `frontend/src/exportSql.ts` | Displayed-subgraph standalone SQLite export |
 | `frontend/src/styles.css` | Responsive application visual system |
@@ -670,8 +695,11 @@ Additional checks completed:
   verification.
 - Frontend strict TypeScript checking passes.
 - Frontend production bundling succeeds with Vite 8.
-- All 4 frontend unit tests pass for set-equation parsing, validation limits,
-  large string ID preservation, and SQL text escaping.
+- All 14 frontend unit tests pass for complete paginated relationship/set
+  reads, ordered progressive graph construction, force-layout initialization,
+  set-view pruning, set-equation
+  parsing, arrow-key result navigation, relationship-layer collapse, large
+  string ID preservation, and SQL text escaping.
 
 ## Known limitations and deferred validation
 
@@ -696,7 +724,11 @@ Additional checks completed:
   reverse proxy plus a deployment security policy before remote exposure.
 - The frontend has not yet been visually exercised against a populated
   persistent database in the browser. Large-graph thresholds, touch behavior,
-  right-drag direction, PNG output, and force presets need live UI validation.
+  progressive-build speed, PNG output, and force presets need live UI validation.
+- The complete-graph response and client render are intentionally uncapped per
+  the current product requirement. Dense or very large databases can therefore
+  consume substantial browser memory and layout CPU; optimize rendering without
+  silently dropping users or edges.
 - Version 1 set equations accept only one relationship direction and one
   operator per equation. Parentheses, mixed operators, and nested AST execution
   remain deferred.
@@ -706,8 +738,9 @@ Additional checks completed:
 - SQL export is generated from the already loaded displayed subset. It uses
   standalone namespaced tables and is not a canonical database backup or a
   complete relationship-history export.
-- The interactive layout currently uses `graphology-layout-force` only. The
-  planned ForceAtlas2 worker fallback and measured soft/hard graph caps remain.
+- The interactive layout currently uses `graphology-layout-force` only. A
+  ForceAtlas2 worker or progressive no-data-loss fallback remains to be added
+  after profiling complete graphs.
 - Snapshot preview performs only safe local summarization; authoritative
   validation occurs on confirmed import. A non-mutating server preflight route
   is still deferred.
@@ -785,12 +818,13 @@ Additional checks completed:
 ### Frontend
 
 1. Start the backend and frontend against a populated development database and
-   manually verify search, drag, left/right pan, wheel/button zoom, inspector,
+   manually verify search, progressive construction, node selection, left-drag
+   pan, wheel/button zoom, inspector,
    import, SQL export, and PNG export.
 2. Add Playwright coverage for the accepted interaction flows after live UI
    behavior is confirmed.
-3. Profile realistic graphs, establish visible node/edge caps, and add the
-   ForceAtlas2 Barnes-Hut worker fallback.
+3. Profile realistic complete graphs and add the ForceAtlas2 Barnes-Hut worker
+   fallback or progressive rendering without hiding users or active edges.
 4. Add a non-mutating snapshot-validation endpoint before expanding import UX.
 5. Move SQL export to a canonical backend route if it becomes an archival or
    cross-provider interchange feature.

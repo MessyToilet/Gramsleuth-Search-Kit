@@ -43,8 +43,9 @@ future API handlers do not depend on a database driver.
 - Usernames are case-insensitively unique in the current user state.
 - The selected provider is the persistent source of truth: local SQLite by
   default or managed PostgreSQL for external hosting. Never write to both
-  providers for the same deployment, and do not initially load the entire graph
-  into the frontend.
+  providers for the same deployment. Version 1 loads every current user and
+  active directed edge into the frontend as its default graph; set operations
+  may then replace that view with a computed result.
 - Select the provider with `GRAMSLEUTH_DATABASE_PROVIDER=sqlite|postgresql`.
   PostgreSQL requires `DATABASE_URL`; credentials must not be logged or
   committed.
@@ -545,9 +546,10 @@ The backend should own:
 - Provider-specific migrations and SQL implementations
 - Bounded PostgreSQL connection pooling for external hosting
 
-Do not keep an in-memory copy of the entire graph initially. The selected
-persistent database remains the source of truth. Add bounded caching only after
-profiling identifies a need.
+The selected persistent database remains the source of truth. The browser may
+hold the complete current graph as disposable render state, but the backend
+must not maintain a second authoritative in-memory graph or use browser state
+for imports, history, or set calculations.
 
 ## Local and external database deployment
 
@@ -574,11 +576,14 @@ The frontend should:
 
 - Search for users
 - Select one or more users
-- Request current or historical graph subsets from the backend
+- Load every current user and active edge as the default view
+- Request current or historical graph results from the backend
 - Display directed edges clearly
 - Offer union, intersection, and difference operations
-- Paginate or limit large result sets
-- Render only the relevant graph subset rather than the entire network
+- Traverse backend pages until Followers, Following, and set-operation results
+  are complete
+- Allow a computed set result to replace the default view and provide a way to
+  restore the complete current graph
 
 Sigma.js or Cytoscape.js are appropriate visualization candidates, but the
 database and API should be built before choosing the renderer.

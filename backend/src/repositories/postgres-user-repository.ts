@@ -70,4 +70,37 @@ export class PostgresUserRepository implements UserQueries {
       page,
     );
   }
+
+  async search(query: string, page: PageRequest = {}) {
+    const value = query.trim().replace(/^@/, '');
+    if (value === '') {
+      throw new TypeError('search query must be a nonempty string.');
+    }
+    const prefix = `${escapeLikePrefix(value)}%`;
+
+    return queryPostgresUserPage(
+      this.pool,
+      `
+        SELECT ${USER_COLUMNS}
+        FROM users
+        WHERE id LIKE $1 ESCAPE '\\'
+           OR lower(username) LIKE lower($1) ESCAPE '\\'
+           OR lower(name) LIKE lower($1) ESCAPE '\\'
+        ORDER BY
+          CASE
+            WHEN id = $2 THEN 0
+            WHEN lower(username) = lower($2) THEN 1
+            WHEN lower(username) LIKE lower($1) ESCAPE '\\' THEN 2
+            WHEN id LIKE $1 ESCAPE '\\' THEN 3
+            ELSE 4
+          END,
+          username IS NULL,
+          lower(username),
+          lower(name),
+          id
+      `,
+      [prefix, value],
+      page,
+    );
+  }
 }

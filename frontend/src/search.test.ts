@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildSqlExport } from './exportSql';
-import { parseSetExpression } from './search';
+import { mergeGraphViews, pruneSetResultView, removeGraphLayer } from './graphView';
+import { moveSuggestionIndex, parseSetExpression } from './search';
 
 describe('set equation parser', () => {
   it('parses outgoing intersection aliases', () => {
@@ -22,6 +23,117 @@ describe('set equation parser', () => {
   it('rejects mixed directions and operators', () => {
     expect(() => parseSetExpression('following(@alice) & followers(@bob)')).toThrow(/one relationship direction/);
     expect(() => parseSetExpression('following(@alice) & following(@bob) | following(@carol)')).toThrow(/one operator/);
+  });
+});
+
+describe('search suggestion keyboard navigation', () => {
+  it('wraps in both arrow-key directions', () => {
+    expect(moveSuggestionIndex(-1, 3, 1)).toBe(0);
+    expect(moveSuggestionIndex(2, 3, 1)).toBe(0);
+    expect(moveSuggestionIndex(0, 3, -1)).toBe(2);
+    expect(moveSuggestionIndex(1, 3, -1)).toBe(0);
+    expect(moveSuggestionIndex(0, 0, 1)).toBe(-1);
+  });
+});
+
+describe('relationship layers', () => {
+  const subject = {
+    id: '100', username: 'subject', name: 'Subject', metadata: null,
+    firstSeenAt: 1, lastSeenAt: 1, updatedAt: 1,
+  };
+  const queryResult = {
+    id: '200', username: 'result', name: 'Result', metadata: null,
+    firstSeenAt: 1, lastSeenAt: 1, updatedAt: 1,
+  };
+  const expanded = {
+    id: '300', username: 'expanded', name: 'Expanded', metadata: null,
+    firstSeenAt: 1, lastSeenAt: 1, updatedAt: 1,
+  };
+
+  it('removes one toggled layer without removing query evidence', () => {
+    const base = {
+      users: [subject, queryResult],
+      edges: [{ followerId: subject.id, followedId: queryResult.id }],
+      subjectIds: [subject.id],
+      resultIds: [queryResult.id],
+      description: 'query',
+    };
+    const merged = mergeGraphViews(base, {
+      users: [subject, expanded],
+      edges: [{
+        followerId: expanded.id,
+        followedId: subject.id,
+        layers: ['relationship:100:followers'],
+      }],
+      subjectIds: [subject.id],
+      resultIds: [],
+      description: 'expanded followers',
+    });
+    const collapsed = removeGraphLayer(merged, 'relationship:100:followers');
+
+    expect(collapsed.users.map((user) => user.id)).toEqual([subject.id, queryResult.id]);
+    expect(collapsed.edges).toEqual([{ followerId: subject.id, followedId: queryResult.id }]);
+  });
+
+  it('keeps a shared edge while another relationship layer still owns it', () => {
+    const firstLayer = {
+      users: [subject, queryResult],
+      edges: [{
+        followerId: subject.id,
+        followedId: queryResult.id,
+        layers: ['relationship:100:following'],
+      }],
+      subjectIds: [subject.id],
+      resultIds: [],
+      description: 'first layer',
+    };
+    const shared = mergeGraphViews(firstLayer, {
+      users: [subject, queryResult],
+      edges: [{
+        followerId: subject.id,
+        followedId: queryResult.id,
+        layers: ['relationship:200:followers'],
+      }],
+      subjectIds: [queryResult.id],
+      resultIds: [],
+      description: 'second layer',
+    });
+    const collapsed = removeGraphLayer(shared, 'relationship:200:followers');
+
+    expect(collapsed.edges).toEqual([{
+      followerId: subject.id,
+      followedId: queryResult.id,
+      layers: ['relationship:100:following'],
+    }]);
+  });
+});
+
+describe('set-result graph pruning', () => {
+  it('keeps results and evidence participants while removing unrelated operands', () => {
+    const subject = {
+      id: '100', username: 'subject', name: 'Subject', metadata: null,
+      firstSeenAt: 1, lastSeenAt: 1, updatedAt: 1,
+    };
+    const unrelatedSubject = {
+      id: '200', username: 'unrelated', name: 'Unrelated', metadata: null,
+      firstSeenAt: 1, lastSeenAt: 1, updatedAt: 1,
+    };
+    const result = {
+      id: '300', username: 'result', name: 'Result', metadata: null,
+      firstSeenAt: 1, lastSeenAt: 1, updatedAt: 1,
+    };
+
+    const view = pruneSetResultView({
+      users: [subject, unrelatedSubject, result],
+      edges: [{ followerId: subject.id, followedId: result.id }],
+      subjectIds: [subject.id, unrelatedSubject.id],
+      resultIds: [result.id],
+      description: 'following(@subject) - following(@unrelated)',
+    });
+
+    expect(view.users.map((user) => user.id)).toEqual([subject.id, result.id]);
+    expect(view.subjectIds).toEqual([subject.id]);
+    expect(view.resultIds).toEqual([result.id]);
   });
 });
 

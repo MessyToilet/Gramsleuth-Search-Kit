@@ -156,6 +156,8 @@ test('repositories query users, directions, history, and graph sets', () => {
     assert.equal(users.findById(alice.id)?.id, alice.id);
     assert.equal(users.findByUsername('BETA')?.id, bob.id);
     assert.deepEqual(ids(users.searchByNamePrefix('Car').items), [carol.id]);
+    assert.deepEqual(ids(users.search('alp').items), [alice.id]);
+    assert.deepEqual(ids(users.search('100000').items), [alice.id]);
     assert.equal(users.findById('99999999999999999999'), null);
 
     const firstPage = relationships.findCurrentFollowing(alice.id, {
@@ -234,6 +236,15 @@ test('repositories query users, directions, history, and graph sets', () => {
       { followerId: alice.id, followedId: bob.id },
       { followerId: eve.id, followedId: bob.id },
     ]);
+    const completeGraph = graph.getAllCurrent();
+    assert.deepEqual(
+      ids(completeGraph.users).sort(),
+      [alice.id, bob.id, carol.id, david.id, eve.id].sort(),
+    );
+    assert.ok(completeGraph.edges.some((edge) =>
+      edge.followerId === alice.id && edge.followedId === bob.id));
+    assert.ok(completeGraph.edges.some((edge) =>
+      edge.followerId === eve.id && edge.followedId === david.id));
 
     importSnapshot(
       database,

@@ -1,6 +1,7 @@
 import type {
   FollowPeriod,
   GraphPage,
+  GraphSnapshot,
   Page,
   PageRequest,
   RelationshipDirection,
@@ -14,6 +15,7 @@ export interface UserQueries {
   findById(id: string): Promise<User | null>;
   findByUsername(username: string): Promise<User | null>;
   searchByNamePrefix(prefix: string, page?: PageRequest): Promise<Page<User>>;
+  search(query: string, page?: PageRequest): Promise<Page<User>>;
 }
 
 export interface RelationshipQueries {
@@ -43,6 +45,7 @@ export interface RelationshipQueries {
 }
 
 export interface GraphQueries {
+  getAllCurrent(): Promise<GraphSnapshot>;
   combineCurrentRelationships(
     subjectIds: readonly string[],
     direction: RelationshipDirection,

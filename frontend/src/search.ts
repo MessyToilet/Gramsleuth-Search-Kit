@@ -32,6 +32,16 @@ export function looksLikeSetExpression(value: string): boolean {
   return /\b(following|outgoing|followers|incoming)\s*\(/i.test(value);
 }
 
+export function moveSuggestionIndex(
+  current: number,
+  count: number,
+  direction: 1 | -1,
+): number {
+  if (count <= 0) return -1;
+  if (direction === 1) return (current + 1 + count) % count;
+  return current <= 0 ? count - 1 : current - 1;
+}
+
 export function parseSetExpression(value: string): SetExpression {
   const source = value.trim();
   if (!source) throw new Error('Enter a user or set equation.');

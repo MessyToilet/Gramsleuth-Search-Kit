@@ -33,6 +33,10 @@ class SqliteUserQueries implements UserQueries {
   async searchByNamePrefix(prefix: string, page: PageRequest = {}) {
     return this.repository.searchByNamePrefix(prefix, page);
   }
+
+  async search(query: string, page: PageRequest = {}) {
+    return this.repository.search(query, page);
+  }
 }
 
 class SqliteRelationshipQueries implements RelationshipQueries {
@@ -73,6 +77,10 @@ class SqliteRelationshipQueries implements RelationshipQueries {
 
 class SqliteGraphQueries implements GraphQueries {
   constructor(private readonly repository: GraphRepository) {}
+
+  async getAllCurrent() {
+    return this.repository.getAllCurrent();
+  }
 
   async combineCurrentRelationships(
     subjectIds: readonly string[],

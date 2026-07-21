@@ -3,18 +3,53 @@ import type { Pool } from 'pg';
 import type {
   DirectedGraphEdge,
   GraphPage,
+  GraphSnapshot,
   PageRequest,
   RelationshipDirection,
   SetOperation,
 } from '../domain/graph.js';
 import type { GraphQueries } from '../services/data-service.js';
 import { queryPostgresUserPage } from './postgres-repository-utils.js';
-import { validateUserId } from './repository-utils.js';
+import { mapUserRow, validateUserId, type UserRow } from './repository-utils.js';
 
 const MAX_SET_SUBJECTS = 20;
 
 export class PostgresGraphRepository implements GraphQueries {
   constructor(private readonly pool: Pool) {}
+
+  async getAllCurrent(): Promise<GraphSnapshot> {
+    const [users, edges] = await Promise.all([
+      this.pool.query<UserRow>(`
+        SELECT
+          id,
+          username,
+          name,
+          metadata,
+          first_seen_at,
+          last_seen_at,
+          updated_at
+        FROM users
+        ORDER BY username IS NULL, lower(username), id
+      `),
+      this.pool.query<{
+        readonly follower_id: string;
+        readonly followed_id: string;
+      }>(`
+        SELECT follower_id, followed_id
+        FROM follow_periods
+        WHERE ended_at IS NULL
+        ORDER BY follower_id, followed_id
+      `),
+    ]);
+
+    return {
+      users: users.rows.map(mapUserRow),
+      edges: edges.rows.map((row) => ({
+        followerId: row.follower_id,
+        followedId: row.followed_id,
+      })),
+    };
+  }
 
   async combineCurrentRelationships(
     subjectIds: readonly string[],

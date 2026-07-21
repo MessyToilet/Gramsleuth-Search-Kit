@@ -3,13 +3,19 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type {
   DirectedGraphEdge,
   GraphPage,
+  GraphSnapshot,
   Page,
   PageRequest,
   RelationshipDirection,
   SetOperation,
   User,
 } from '../domain/graph.js';
-import { queryUserPage, validateUserId } from './repository-utils.js';
+import {
+  mapUserRow,
+  queryUserPage,
+  validateUserId,
+  type UserRow,
+} from './repository-utils.js';
 
 const MAX_SET_SUBJECTS = 20;
 
@@ -36,6 +42,38 @@ function validateSubjects(
 
 export class GraphRepository {
   constructor(private readonly database: DatabaseSync) {}
+
+  getAllCurrent(): GraphSnapshot {
+    const userRows = this.database.prepare(`
+      SELECT
+        id,
+        username,
+        name,
+        metadata,
+        first_seen_at,
+        last_seen_at,
+        updated_at
+      FROM users
+      ORDER BY username IS NULL, username COLLATE NOCASE, id
+    `).all() as unknown as UserRow[];
+    const edgeRows = this.database.prepare(`
+      SELECT follower_id, followed_id
+      FROM follow_periods
+      WHERE ended_at IS NULL
+      ORDER BY follower_id, followed_id
+    `).all() as unknown as Array<{
+      readonly follower_id: string;
+      readonly followed_id: string;
+    }>;
+
+    return {
+      users: userRows.map(mapUserRow),
+      edges: edgeRows.map((row) => ({
+        followerId: row.follower_id,
+        followedId: row.followed_id,
+      })),
+    };
+  }
 
   combineCurrentRelationships(
     subjectIds: readonly string[],

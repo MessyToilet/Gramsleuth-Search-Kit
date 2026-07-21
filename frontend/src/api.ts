@@ -8,7 +8,6 @@ import type {
   SnapshotImportResult,
   User,
 } from './domain';
-import { isInstagramId } from './domain';
 
 interface ErrorEnvelope {
   readonly error?: ApiProblem;
@@ -20,6 +19,11 @@ interface ReadyResponse {
 }
 
 interface GraphPage extends Page<User> {
+  readonly edges: readonly GraphEdge[];
+}
+
+interface GraphSnapshot {
+  readonly users: readonly User[];
   readonly edges: readonly GraphEdge[];
 }
 
@@ -72,6 +76,10 @@ export function getReadiness(signal?: AbortSignal): Promise<ReadyResponse> {
   return request<ReadyResponse>('/health/ready', withSignal(signal));
 }
 
+export function getAllGraph(signal?: AbortSignal): Promise<GraphSnapshot> {
+  return request<GraphSnapshot>('/api/v1/graph/all', withSignal(signal));
+}
+
 export function getUserById(id: string, signal?: AbortSignal): Promise<User> {
   return request<User>(`/api/v1/users/${encodeURIComponent(id)}`, withSignal(signal));
 }
@@ -94,24 +102,11 @@ export function searchByName(
 }
 
 export async function searchUsers(query: string, signal?: AbortSignal): Promise<readonly User[]> {
-  const value = query.trim().replace(/^@/, '');
+  const value = query.trim();
   if (!value) return [];
-
-  const found = new Map<string, User>();
-  const exactRequest = isInstagramId(value)
-    ? getUserById(value, signal)
-    : getUserByUsername(value, signal);
-
-  const [exact, names] = await Promise.allSettled([
-    exactRequest,
-    searchByName(value, 8, signal),
-  ]);
-
-  if (exact.status === 'fulfilled') found.set(exact.value.id, exact.value);
-  if (names.status === 'fulfilled') {
-    for (const user of names.value.items) found.set(user.id, user);
-  }
-  return [...found.values()];
+  const params = new URLSearchParams({ q: value, limit: '12', offset: '0' });
+  const page = await request<Page<User>>(`/api/v1/users/search?${params}`, withSignal(signal));
+  return page.items;
 }
 
 export function getRelationships(
@@ -128,6 +123,29 @@ export function getRelationships(
   );
 }
 
+export async function getAllRelationships(
+  userId: string,
+  label: RelationshipLabel,
+  signal?: AbortSignal,
+): Promise<readonly User[]> {
+  const users = new Map<string, User>();
+  let offset = 0;
+  let hasMore = true;
+
+  while (hasMore) {
+    const page = await getRelationships(userId, label, offset, 200, signal);
+    for (const user of page.items) users.set(user.id, user);
+    hasMore = page.hasMore;
+    if (!hasMore) break;
+    if (page.items.length === 0) {
+      throw new Error(`The server reported more ${label}, but returned an empty page.`);
+    }
+    offset += page.items.length;
+  }
+
+  return [...users.values()];
+}
+
 export function combineGraph(
   subjectIds: readonly string[],
   direction: RelationshipDirection,
@@ -142,6 +160,40 @@ export function combineGraph(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ subjectIds, direction, operation, offset, limit }),
   });
+}
+
+export async function combineAllGraph(
+  subjectIds: readonly string[],
+  direction: RelationshipDirection,
+  operation: SetOperation,
+  signal?: AbortSignal,
+): Promise<GraphPage> {
+  const users = new Map<string, User>();
+  const edges = new Map<string, GraphEdge>();
+  let offset = 0;
+  let hasMore = true;
+
+  while (hasMore) {
+    const page = await combineGraph(subjectIds, direction, operation, offset, 200, signal);
+    for (const user of page.items) users.set(user.id, user);
+    for (const edge of page.edges) {
+      edges.set(`${edge.followerId}->${edge.followedId}`, edge);
+    }
+    hasMore = page.hasMore;
+    if (!hasMore) break;
+    if (page.items.length === 0) {
+      throw new Error('The server reported more set results, but returned an empty page.');
+    }
+    offset += page.items.length;
+  }
+
+  return {
+    items: [...users.values()],
+    edges: [...edges.values()],
+    limit: users.size,
+    offset: 0,
+    hasMore: false,
+  };
 }
 
 export function importSnapshot(input: unknown, signal?: AbortSignal): Promise<SnapshotImportResult> {

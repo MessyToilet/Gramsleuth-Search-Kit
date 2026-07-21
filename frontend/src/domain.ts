@@ -23,6 +23,7 @@ export interface Page<T> {
 export interface GraphEdge {
   readonly followerId: InstagramId;
   readonly followedId: InstagramId;
+  readonly layers?: readonly string[];
 }
 
 export interface GraphView {
@@ -89,6 +90,13 @@ export function isInstagramId(value: string): boolean {
 
 export function userLabel(user: Pick<User, 'id' | 'username' | 'name'>): string {
   return user.username ? `@${user.username}` : user.name || user.id;
+}
+
+export function relationshipLayerKey(
+  subjectId: InstagramId,
+  label: RelationshipLabel,
+): string {
+  return `relationship:${subjectId}:${label}`;
 }
 
 export function formatTimestamp(value: number): string {

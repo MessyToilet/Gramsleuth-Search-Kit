@@ -113,6 +113,24 @@ test('HTTP API exposes health, queries, graph operations, imports, auth, and lim
       [subject.id],
     );
 
+    const usernameSearch = await fetch(
+      `${baseUrl}/api/v1/users/search?q=subj&limit=10`,
+      { headers: authorized },
+    );
+    assert.deepEqual(
+      (await usernameSearch.json() as { items: Array<{ id: string }> }).items.map((item) => item.id),
+      [subject.id],
+    );
+
+    const idSearch = await fetch(
+      `${baseUrl}/api/v1/users/search?q=100000&limit=10`,
+      { headers: authorized },
+    );
+    assert.deepEqual(
+      (await idSearch.json() as { items: Array<{ id: string }> }).items.map((item) => item.id),
+      [subject.id],
+    );
+
     const following = await fetch(
       `${baseUrl}/api/v1/users/${subject.id}/following`,
       { headers: authorized },
@@ -170,6 +188,23 @@ test('HTTP API exposes health, queries, graph operations, imports, auth, and lim
     assert.deepEqual(graphViewBody.items.map((item) => item.id), [followed.id]);
     assert.deepEqual(graphViewBody.edges, [
       { followerId: subject.id, followedId: followed.id },
+    ]);
+
+    const completeGraph = await fetch(`${baseUrl}/api/v1/graph/all`, {
+      headers: authorized,
+    });
+    assert.equal(completeGraph.status, 200);
+    const completeGraphBody = await completeGraph.json() as {
+      users: Array<{ id: string }>;
+      edges: Array<{ followerId: string; followedId: string }>;
+    };
+    assert.deepEqual(
+      completeGraphBody.users.map((item) => item.id).sort(),
+      [subject.id, followed.id, follower.id].sort(),
+    );
+    assert.deepEqual(completeGraphBody.edges, [
+      { followerId: subject.id, followedId: followed.id },
+      { followerId: follower.id, followedId: subject.id },
     ]);
 
     const imported = await fetch(`${baseUrl}/api/v1/snapshots`, {
