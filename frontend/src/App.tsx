@@ -13,10 +13,18 @@ import {
 } from './api';
 import type { GraphCanvasHandle } from './GraphCanvas';
 import { GraphCanvas } from './GraphCanvas';
-import type { GraphView, RelationshipLabel, SnapshotPreview, User } from './domain';
-import { relationshipLayerKey, userLabel } from './domain';
+import type { GraphView, InterconnectionMode, RelationshipLabel, SnapshotPreview, User } from './domain';
+import { INTERCONNECTIONS_LAYER, relationshipEdge, relationshipLayerKey, userLabel } from './domain';
 import { buildSqlExport, downloadTextFile } from './exportSql';
-import { emptyGraphView, mergeGraphViews, normalizeGraphView, pruneSetResultView } from './graphView';
+import {
+  emptyGraphView,
+  addDisplayedInterconnections,
+  mergeGraphViews,
+  normalizeGraphView,
+  pruneGraphOrphans,
+  pruneSetResultView,
+  removeGraphEdgeLayer,
+} from './graphView';
 import {
   looksLikeSetExpression,
   moveSuggestionIndex,
@@ -39,10 +47,18 @@ interface SnapshotCandidate {
 interface GraphHistoryEntry {
   readonly view: GraphView;
   readonly selectedId: string | null;
+  readonly selectedIds: readonly string[];
   readonly expandedLayers: readonly string[];
 }
 
 type CommandMode = 'search' | 'build';
+
+const SEARCH_HISTORY_KEY = 'gramsleuth.searchHistory';
+const INTERCONNECTION_MODE_LABELS: Record<InterconnectionMode, string> = {
+  regular: 'Regular view',
+  only: 'Only interconnections',
+  none: 'No interconnections',
+};
 
 function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (
@@ -84,6 +100,17 @@ function uniqueUsers(users: readonly User[]): readonly User[] {
   return [...new Map(users.map((user) => [user.id, user])).values()];
 }
 
+function loadSearchHistory(): readonly string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) ?? '[]') as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((value): value is string => typeof value === 'string' && value.trim().length > 0).slice(0, 10)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 function relationshipIsVisible(
   subjectId: string,
   label: RelationshipLabel,
@@ -92,14 +119,27 @@ function relationshipIsVisible(
   return expandedLayers.has(relationshipLayerKey(subjectId, label));
 }
 
+function relationshipSelectionState(
+  users: readonly User[],
+  label: RelationshipLabel,
+  expandedLayers: ReadonlySet<string>,
+): 'active' | 'partial' | '' {
+  if (users.length === 0) return '';
+  const visibleCount = users.filter((user) => relationshipIsVisible(user.id, label, expandedLayers)).length;
+  if (visibleCount === users.length) return 'active';
+  return visibleCount > 0 ? 'partial' : '';
+}
+
 export default function App() {
   const graphRef = useRef<GraphCanvasHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<GraphView>(() => emptyGraphView());
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandMode, setCommandMode] = useState<CommandMode>('search');
   const [command, setCommand] = useState('');
+  const [searchHistory, setSearchHistory] = useState<readonly string[]>(loadSearchHistory);
   const [suggestions, setSuggestions] = useState<readonly User[]>([]);
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
@@ -115,42 +155,62 @@ export default function App() {
   const [layoutRunning, setLayoutRunning] = useState(false);
   const [snapshotCandidate, setSnapshotCandidate] = useState<SnapshotCandidate | null>(null);
   const [expandedLayers, setExpandedLayers] = useState<ReadonlySet<string>>(() => new Set());
+  const [interconnectionMode, setInterconnectionMode] = useState<InterconnectionMode>('regular');
+  const [interconnectionMenuOpen, setInterconnectionMenuOpen] = useState(false);
   const [initialGraphLoading, setInitialGraphLoading] = useState(true);
   const [databaseUserCount, setDatabaseUserCount] = useState(0);
   const [renderedNodeCount, setRenderedNodeCount] = useState(0);
   const viewRef = useRef(view);
   const selectedIdRef = useRef(selectedId);
+  const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
   const expandedLayersRef = useRef(expandedLayers);
   const historyRef = useRef<GraphHistoryEntry[]>([]);
   const allGraphRef = useRef<GraphView | null>(null);
+  const ctrlCenterPendingRef = useRef(false);
 
   viewRef.current = view;
   selectedIdRef.current = selectedId;
+  selectedIdsRef.current = selectedIds;
   expandedLayersRef.current = expandedLayers;
 
   const selectedUser = useMemo(
     () => view.users.find((user) => user.id === selectedId) ?? null,
     [selectedId, view.users],
   );
+  const selectedUsers = useMemo(
+    () => view.users.filter((user) => selectedIds.has(user.id)),
+    [selectedIds, view.users],
+  );
 
   const commitGraphView = useCallback((
     nextView: GraphView,
     nextSelectedId?: string | null,
     nextExpandedLayers?: ReadonlySet<string>,
+    nextSelectedIds?: ReadonlySet<string>,
   ): void => {
     historyRef.current = [
       ...historyRef.current.slice(-49),
       {
         view: viewRef.current,
         selectedId: selectedIdRef.current,
+        selectedIds: [...selectedIdsRef.current],
         expandedLayers: [...expandedLayersRef.current],
       },
     ];
-    viewRef.current = nextView;
-    setView(nextView);
-    if (nextSelectedId !== undefined) {
-      selectedIdRef.current = nextSelectedId;
-      setSelectedId(nextSelectedId);
+    const displayView = allGraphRef.current
+      ? addDisplayedInterconnections(nextView, allGraphRef.current)
+      : nextView;
+    viewRef.current = displayView;
+    setView(displayView);
+    if (nextSelectedId !== undefined || nextSelectedIds !== undefined) {
+      const primary = nextSelectedId === undefined ? selectedIdRef.current : nextSelectedId;
+      const ids = nextSelectedIds
+        ? new Set(nextSelectedIds)
+        : new Set(primary ? [primary] : []);
+      selectedIdRef.current = primary;
+      selectedIdsRef.current = ids;
+      setSelectedId(primary);
+      setSelectedIds(ids);
     }
     if (nextExpandedLayers) {
       const layers = new Set(nextExpandedLayers);
@@ -164,10 +224,13 @@ export default function App() {
     if (!previous) return;
     viewRef.current = previous.view;
     selectedIdRef.current = previous.selectedId;
+    const selected = new Set(previous.selectedIds);
+    selectedIdsRef.current = selected;
     const layers = new Set(previous.expandedLayers);
     expandedLayersRef.current = layers;
     setView(previous.view);
     setSelectedId(previous.selectedId);
+    setSelectedIds(selected);
     setExpandedLayers(layers);
     setNotice({ kind: 'info', message: 'Undid the last graph operation.' });
   }, []);
@@ -179,9 +242,34 @@ export default function App() {
     }
     commitGraphView(mergeGraphViews(viewRef.current, addition), undefined, layers);
   }, [commitGraphView]);
-  const selectNode = useCallback((nodeId: string | null): void => {
-    selectedIdRef.current = nodeId;
-    setSelectedId(nodeId);
+  const selectNode = useCallback((nodeId: string | null, additive = false): void => {
+    if (nodeId === null) {
+      const empty = new Set<string>();
+      selectedIdRef.current = null;
+      selectedIdsRef.current = empty;
+      setSelectedId(null);
+      setSelectedIds(empty);
+      return;
+    }
+    if (!additive) {
+      const single = new Set([nodeId]);
+      selectedIdRef.current = nodeId;
+      selectedIdsRef.current = single;
+      setSelectedId(nodeId);
+      setSelectedIds(single);
+      return;
+    }
+    const next = new Set(selectedIdsRef.current);
+    const removing = next.has(nodeId);
+    if (removing) next.delete(nodeId);
+    else next.add(nodeId);
+    const primary = removing && selectedIdRef.current === nodeId
+      ? [...next].at(-1) ?? null
+      : removing ? selectedIdRef.current : nodeId;
+    selectedIdRef.current = primary;
+    selectedIdsRef.current = next;
+    setSelectedId(primary);
+    setSelectedIds(next);
   }, []);
   const onLayoutStateChange = useCallback((running: boolean): void => setLayoutRunning(running), []);
   const onBuildProgress = useCallback((rendered: number): void => setRenderedNodeCount(rendered), []);
@@ -192,6 +280,17 @@ export default function App() {
     setActiveSuggestionIndex(-1);
     setCommandOpen(true);
     setNotice(null);
+  }, []);
+  const rememberSearch = useCallback((value: string): void => {
+    const normalized = value.trim();
+    if (!normalized) return;
+    setSearchHistory((current) => {
+      const next = [normalized, ...current.filter(
+        (candidate) => candidate.toLocaleLowerCase() !== normalized.toLocaleLowerCase(),
+      )].slice(0, 10);
+      localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next));
+      return next;
+    });
   }, []);
 
   const installAllGraph = useCallback((snapshot: {
@@ -212,10 +311,12 @@ export default function App() {
     const initialView = emptyGraphView();
     viewRef.current = initialView;
     selectedIdRef.current = null;
+    selectedIdsRef.current = new Set();
     expandedLayersRef.current = new Set();
     setView(initialView);
     setRenderedNodeCount(0);
     setSelectedId(null);
+    setSelectedIds(new Set());
     setExpandedLayers(new Set());
   }, []);
 
@@ -251,6 +352,17 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Control' && event.ctrlKey) ctrlCenterPendingRef.current = false;
+      if (
+        event.key === 'Control' &&
+        !event.repeat &&
+        !commandOpen &&
+        !snapshotCandidate &&
+        !isEditableTarget(event.target)
+      ) {
+        ctrlCenterPendingRef.current = true;
+        return;
+      }
       if (
         (event.ctrlKey || event.metaKey) &&
         !event.shiftKey &&
@@ -266,16 +378,34 @@ export default function App() {
       if (event.key === 'Escape' && !commandOpen && !snapshotCandidate) {
         event.preventDefault();
         setSettingsOpen(false);
-        graphRef.current?.center();
+        setInterconnectionMenuOpen(false);
+        selectNode(null);
         return;
       }
       if (event.code !== 'Space' || commandOpen || isEditableTarget(event.target)) return;
       event.preventDefault();
       openCommand('search');
     };
+    const onKeyUp = (event: KeyboardEvent): void => {
+      if (event.key !== 'Control') return;
+      if (
+        ctrlCenterPendingRef.current &&
+        !commandOpen &&
+        !snapshotCandidate &&
+        !isEditableTarget(event.target)
+      ) {
+        event.preventDefault();
+        graphRef.current?.center();
+      }
+      ctrlCenterPendingRef.current = false;
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [commandOpen, openCommand, snapshotCandidate, undoGraphOperation]);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [commandOpen, openCommand, selectNode, snapshotCandidate, undoGraphOperation]);
 
   useEffect(() => {
     if (!commandOpen || looksLikeSetExpression(command) || command.trim().length < 2) {
@@ -337,18 +467,10 @@ export default function App() {
       edges: [
         ...followers
           .filter((related) => related.id !== user.id)
-          .map((related) => ({
-            followerId: related.id,
-            followedId: user.id,
-            layers: [followersLayer],
-          })),
+          .map((related) => relationshipEdge(user.id, related.id, 'followers')),
         ...following
           .filter((related) => related.id !== user.id)
-          .map((related) => ({
-            followerId: user.id,
-            followedId: related.id,
-            layers: [followingLayer],
-          })),
+          .map((related) => relationshipEdge(user.id, related.id, 'following')),
       ],
       subjectIds: [user.id],
       resultIds: [],
@@ -379,11 +501,13 @@ export default function App() {
   };
 
   const chooseSuggestedUser = async (user: User): Promise<void> => {
+    const searchText = command.trim() || userLabel(user);
     setBusy(true);
     setNotice(null);
     try {
       if (commandMode === 'build') await buildFromRoot(user);
       else await focusUser(user);
+      rememberSearch(searchText);
     } catch (error) {
       setApiNotice(error, commandMode === 'build'
         ? 'The root network could not be built.'
@@ -425,7 +549,8 @@ export default function App() {
   };
 
   const executeCommand = async (): Promise<void> => {
-    if (!command.trim()) return;
+    const searchText = command.trim();
+    if (!searchText) return;
     setBusy(true);
     setNotice(null);
     try {
@@ -434,6 +559,7 @@ export default function App() {
           throw new Error('Build mode needs one user. Choose a username, Instagram ID, or name.');
         }
         await executeEquation();
+        rememberSearch(searchText);
         return;
       }
       const activeSuggestion = activeSuggestionIndex >= 0
@@ -446,6 +572,7 @@ export default function App() {
       if (!first) throw new Error('No matching user was found. Try an exact @username, Instagram ID, or name prefix.');
       if (commandMode === 'build') await buildFromRoot(first);
       else await focusUser(first);
+      rememberSearch(searchText);
     } catch (error) {
       setApiNotice(error, 'Search could not be completed.');
     } finally {
@@ -454,36 +581,59 @@ export default function App() {
   };
 
   const toggleRelationships = async (label: RelationshipLabel): Promise<void> => {
-    if (!selectedUser) return;
-    const layer = relationshipLayerKey(selectedUser.id, label);
-    if (relationshipIsVisible(selectedUser.id, label, expandedLayersRef.current)) {
+    if (selectedUsers.length === 0) return;
+    const targets = selectedUsers;
+    const allVisible = targets.every((user) =>
+      relationshipIsVisible(user.id, label, expandedLayersRef.current));
+    if (allVisible) {
       const layers = new Set(expandedLayersRef.current);
-      layers.delete(layer);
-      const edges = viewRef.current.edges.filter((edge) => label === 'following'
-        ? edge.followerId !== selectedUser.id
-        : edge.followedId !== selectedUser.id);
-      commitGraphView({ ...viewRef.current, edges }, selectedUser.id, layers);
-      setNotice({ kind: 'info', message: `Collapsed ${label} for ${userLabel(selectedUser)}.` });
+      let nextView = removeGraphEdgeLayer(viewRef.current, INTERCONNECTIONS_LAYER);
+      for (const user of targets) {
+        const layer = relationshipLayerKey(user.id, label);
+        layers.delete(layer);
+        nextView = removeGraphEdgeLayer(nextView, layer);
+      }
+      nextView = pruneGraphOrphans(nextView, selectedIdsRef.current);
+      commitGraphView(nextView, undefined, layers);
+      setNotice({
+        kind: 'info',
+        message: targets.length === 1
+          ? `Collapsed ${label} for ${userLabel(targets[0] as User)}.`
+          : `Collapsed ${label} for ${targets.length} selected users.`,
+      });
       return;
     }
 
     setBusy(true);
     try {
-      const users = await getAllRelationships(selectedUser.id, label);
-      const edges = users.map((user) => label === 'following'
-        ? { followerId: selectedUser.id, followedId: user.id, layers: [layer] }
-        : { followerId: user.id, followedId: selectedUser.id, layers: [layer] });
+      const missing = targets.filter((user) =>
+        !relationshipIsVisible(user.id, label, expandedLayersRef.current));
+      const results = await Promise.all(missing.map(async (user) => ({
+        user,
+        related: await getAllRelationships(user.id, label),
+      })));
+      const users = uniqueUsers(results.flatMap(({ user, related }) => [user, ...related]));
+      const edges = results.flatMap(({ user, related }) => {
+        return related.map((candidate) => relationshipEdge(user.id, candidate.id, label));
+      });
       const layers = new Set(expandedLayersRef.current);
-      layers.add(layer);
+      for (const user of missing) layers.add(relationshipLayerKey(user.id, label));
       commitGraphView(mergeGraphViews(viewRef.current, {
-        users: [selectedUser, ...users],
+        users,
         edges,
-        subjectIds: [selectedUser.id],
+        subjectIds: [],
         resultIds: [],
         hasMore: false,
-        description: `${userLabel(selectedUser)} ${label}`,
-      }), selectedUser.id, layers);
-      setNotice({ kind: 'success', message: `Expanded all ${users.length} ${label}.` });
+        description: targets.length === 1
+          ? `${userLabel(targets[0] as User)} ${label}`
+          : `${label} for ${targets.length} selected users`,
+      }), undefined, layers);
+      setNotice({
+        kind: 'success',
+        message: targets.length === 1
+          ? `Expanded all ${results[0]?.related.length ?? 0} ${label}.`
+          : `Expanded ${label} for ${targets.length} selected users.`,
+      });
     } catch (error) {
       setApiNotice(error, `Unable to load ${label}.`);
     } finally {
@@ -531,17 +681,30 @@ export default function App() {
 
   const showAllGraph = (): void => {
     const completeView = allGraphRef.current;
-    if (!completeView || viewRef.current === completeView) return;
-    const retainedSelection = selectedIdRef.current && completeView.users.some(
-      (user) => user.id === selectedIdRef.current,
-    ) ? selectedIdRef.current : null;
-    commitGraphView(completeView, retainedSelection, new Set());
+    if (!completeView) return;
+    const completeIds = new Set(completeView.users.map((user) => user.id));
+    const retainedSelections = new Set(
+      [...selectedIdsRef.current].filter((id) => completeIds.has(id)),
+    );
+    const retainedSelection = selectedIdRef.current && retainedSelections.has(selectedIdRef.current)
+      ? selectedIdRef.current
+      : [...retainedSelections][0] ?? null;
+    commitGraphView(
+      completeView,
+      retainedSelection,
+      new Set(),
+      retainedSelections,
+    );
     setNotice({ kind: 'info', message: 'Restored all current users and connections.' });
   };
 
   const builtPercentage = databaseUserCount > 0
     ? Math.min(100, Math.round((renderedNodeCount / databaseUserCount) * 100))
     : 0;
+  const showingAllConnections = view.description === 'All current users and connections' &&
+    view.users.length === databaseUserCount;
+  const followersLayerState = relationshipSelectionState(selectedUsers, 'followers', expandedLayers);
+  const followingLayerState = relationshipSelectionState(selectedUsers, 'following', expandedLayers);
 
   const exportSql = (): void => {
     if (view.users.length === 0) return;
@@ -570,7 +733,7 @@ export default function App() {
             className="topbar-button"
             type="button"
             onClick={showAllGraph}
-            disabled={!allGraphRef.current || view === allGraphRef.current}
+            disabled={!allGraphRef.current || showingAllConnections}
           >
             Show all
           </button>
@@ -625,6 +788,8 @@ export default function App() {
             ref={graphRef}
             view={view}
             selectedId={selectedId}
+            selectedIds={selectedIds}
+            interconnectionMode={interconnectionMode}
             dispersion={dispersion}
             nodeScale={nodeScale}
             edgeScale={edgeScale}
@@ -659,39 +824,78 @@ export default function App() {
           <div className="graph-legend">
             <span><i className="legend-dot subject" /> Subject</span>
             <span><i className="legend-dot result" /> Result</span>
+            <span><i className="legend-dot interconnected" /> Connected selection</span>
             <span><i className="legend-arrow">→</i> follows</span>
           </div>
 
           <div className="shortcut-hints" aria-label="Keyboard shortcuts">
             <span className="shortcut-hint">
-              <kbd>Ctrl Z</kbd><span>Undo</span>
+              <kbd>Ctrl+Z</kbd><span>Undo</span>
             </span>
             <span className="shortcut-hint">
-              <kbd>Esc</kbd><span>Center selected</span>
+              <kbd>Esc</kbd><span>Deselect</span>
+            </span>
+            <span className="shortcut-hint">
+              <kbd>Ctrl</kbd><span>Center</span>
             </span>
           </div>
 
-          {selectedUser && (
+          {selectedUsers.length > 0 && (
             <div className="quick-expand">
-              <span>Relationship layers for {userLabel(selectedUser)}</span>
+              <span>{selectedUsers.length === 1 && selectedUser
+                ? `Relationship layers for ${userLabel(selectedUser)}`
+                : `Relationship layers for ${selectedUsers.length} selected users`}</span>
               <button
                 type="button"
-                className={relationshipIsVisible(selectedUser.id, 'followers', expandedLayers) ? 'active' : ''}
-                aria-pressed={relationshipIsVisible(selectedUser.id, 'followers', expandedLayers)}
+                className={`relationship-button followers ${followersLayerState}`}
+                aria-pressed={followersLayerState === 'partial' ? 'mixed' : followersLayerState === 'active'}
                 onClick={() => void toggleRelationships('followers')}
                 disabled={busy}
               >
+                <i className="relationship-dot incoming" aria-hidden="true" />
                 Followers
               </button>
               <button
                 type="button"
-                className={relationshipIsVisible(selectedUser.id, 'following', expandedLayers) ? 'active' : ''}
-                aria-pressed={relationshipIsVisible(selectedUser.id, 'following', expandedLayers)}
+                className={`relationship-button following ${followingLayerState}`}
+                aria-pressed={followingLayerState === 'partial' ? 'mixed' : followingLayerState === 'active'}
                 onClick={() => void toggleRelationships('following')}
                 disabled={busy}
               >
+                <i className="relationship-dot outgoing" aria-hidden="true" />
                 Following
               </button>
+              <div className="interconnection-picker">
+                <button
+                  type="button"
+                  className={`relationship-button interconnections ${interconnectionMode !== 'none' ? 'active' : ''}`}
+                  aria-expanded={interconnectionMenuOpen}
+                  onClick={() => setInterconnectionMenuOpen((open) => !open)}
+                  disabled={busy || view.users.length < 2}
+                >
+                  <i className="relationship-dot interconnections" aria-hidden="true" />
+                  {INTERCONNECTION_MODE_LABELS[interconnectionMode]}
+                </button>
+                {interconnectionMenuOpen && (
+                  <div className="layer-mode-menu" role="menu" aria-label="Interconnection display mode">
+                    {(Object.keys(INTERCONNECTION_MODE_LABELS) as InterconnectionMode[]).map((mode) => (
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={interconnectionMode === mode}
+                        className={interconnectionMode === mode ? 'selected' : ''}
+                        key={mode}
+                        onClick={() => {
+                          setInterconnectionMode(mode);
+                          setInterconnectionMenuOpen(false);
+                        }}
+                      >
+                        {INTERCONNECTION_MODE_LABELS[mode]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </section>
@@ -712,16 +916,8 @@ export default function App() {
         <span>{view.edges.length.toLocaleString()} directed edges</span>
         <span>{layoutRunning ? 'Layout running' : layoutPaused ? 'Layout paused' : 'Layout settled'}</span>
         {view.hasMore && <span className="truncated">Bounded result — more data available</span>}
-        <span className="status-hint">Click a node to select · drag to pan · scroll to zoom · Esc to center</span>
+        <span className="status-hint">Click to select · Shift-click for multiple · drag to pan · Esc deselects · Ctrl centers</span>
       </footer>
-
-      {notice && (
-        <div className={`notice ${notice.kind}`} role="status">
-          <span>{notice.message}</span>
-          {notice.requestId && <small>Request {notice.requestId}</small>}
-          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message">×</button>
-        </div>
-      )}
 
       {commandOpen && (
         <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}>
@@ -749,6 +945,11 @@ export default function App() {
                   if (event.key === 'ArrowUp' && suggestions.length > 0) {
                     event.preventDefault();
                     setActiveSuggestionIndex((current) => moveSuggestionIndex(current, suggestions.length, -1));
+                    return;
+                  }
+                  if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && suggestions.length === 0 && !command.trim() && searchHistory.length > 0) {
+                    event.preventDefault();
+                    setCommand(searchHistory[0] ?? '');
                     return;
                   }
                   if (event.key === 'Enter') {
@@ -786,6 +987,16 @@ export default function App() {
                   </li>
                 ))}
               </ul>
+            )}
+            {!command.trim() && searchHistory.length > 0 && (
+              <div className="search-history" aria-label="Recent searches">
+                <span>Recent searches</span>
+                <div>
+                  {searchHistory.map((entry) => (
+                    <button type="button" key={entry} onClick={() => setCommand(entry)}>{entry}</button>
+                  ))}
+                </div>
+              </div>
             )}
             {commandMode === 'search' && <div className="command-help">
               <div><b>Set equation examples</b></div>

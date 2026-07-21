@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
+import {
+  INTERCONNECTIONS_LAYER,
+  REGULAR_CONNECTIONS_LAYER,
+  relationshipEdge,
+} from './domain';
 import { buildSqlExport } from './exportSql';
-import { mergeGraphViews, normalizeGraphView, pruneSetResultView, removeGraphLayer } from './graphView';
+import {
+  addDisplayedInterconnections,
+  mergeGraphViews,
+  normalizeGraphView,
+  pruneSetResultView,
+  removeGraphEdgeLayer,
+  removeGraphLayer,
+} from './graphView';
 import { moveSuggestionIndex, parseSetExpression } from './search';
 
 describe('set equation parser', () => {
@@ -49,6 +61,55 @@ describe('relationship layers', () => {
     id: '300', username: 'expanded', name: 'Expanded', metadata: null,
     firstSeenAt: 1, lastSeenAt: 1, updatedAt: 1,
   };
+
+  it('keeps following and follower edge directions distinct', () => {
+    expect(relationshipEdge(subject.id, queryResult.id, 'following')).toEqual({
+      followerId: subject.id,
+      followedId: queryResult.id,
+      layers: ['relationship:100:following'],
+    });
+    expect(relationshipEdge(subject.id, queryResult.id, 'followers')).toEqual({
+      followerId: queryResult.id,
+      followedId: subject.id,
+      layers: ['relationship:100:followers'],
+    });
+  });
+
+  it('adds a one-way displayed interconnection with its direction intact', () => {
+    const current = {
+      users: [subject, queryResult],
+      edges: [],
+      subjectIds: [subject.id],
+      resultIds: [],
+      description: 'current view',
+    };
+    const complete = {
+      ...current,
+      edges: [{ followerId: subject.id, followedId: queryResult.id }],
+      description: 'complete view',
+    };
+
+    expect(addDisplayedInterconnections(current, complete).edges).toEqual([{
+      followerId: subject.id,
+      followedId: queryResult.id,
+      layers: [INTERCONNECTIONS_LAYER],
+    }]);
+  });
+
+  it('marks an existing one-way edge as both regular and interconnected', () => {
+    const current = {
+      users: [subject, queryResult],
+      edges: [{ followerId: subject.id, followedId: queryResult.id }],
+      subjectIds: [subject.id],
+      resultIds: [],
+      description: 'current view',
+    };
+
+    expect(addDisplayedInterconnections(current, current).edges[0]?.layers).toEqual([
+      REGULAR_CONNECTIONS_LAYER,
+      INTERCONNECTIONS_LAYER,
+    ]);
+  });
 
   it('removes one toggled layer without removing query evidence', () => {
     const base = {
@@ -105,6 +166,25 @@ describe('relationship layers', () => {
       followedId: queryResult.id,
       layers: ['relationship:100:following'],
     }]);
+  });
+
+  it('hides an edge layer without removing displayed users', () => {
+    const view = {
+      users: [subject, queryResult, expanded],
+      edges: [{
+        followerId: subject.id,
+        followedId: expanded.id,
+        layers: ['relationship:displayed:interconnections'],
+      }],
+      subjectIds: [subject.id],
+      resultIds: [],
+      description: 'built graph',
+    };
+
+    const collapsed = removeGraphEdgeLayer(view, 'relationship:displayed:interconnections');
+
+    expect(collapsed.users.map((user) => user.id)).toEqual([subject.id, queryResult.id, expanded.id]);
+    expect(collapsed.edges).toEqual([]);
   });
 });
 

@@ -222,21 +222,36 @@ provider-specific repositories.
   connected users near one another while unrelated components spread freely.
 - Disables Sigma's automatic extent rescaling so graph footprint grows with
   node count on a pannable coordinate plane. Fit computes the displayed bounds;
-  Escape recenters without altering zoom.
-- Supports node selection, mouse-wheel zoom, animated `+`/`-` zoom, Fit,
-  standard left-drag stage panning, and Escape camera centering while the search
-  dialog is closed. Node dragging and custom right-button behavior were removed.
-- Highlights incoming and outgoing edges around the selected node and dims
-  unrelated graph elements through Sigma reducers.
+  standalone Ctrl recenters without altering zoom.
+- Supports click selection, Shift-click multi-selection, mouse-wheel zoom,
+  animated `+`/`-` zoom, Fit, standard left-drag stage panning, Escape
+  deselection, and standalone Ctrl camera centering while the search dialog is
+  closed. Node dragging and custom right-button behavior were removed.
+- Highlights incoming and outgoing edges around every selected node and dims
+  unrelated graph elements through Sigma reducers. Graph username labels render
+  in black.
 - Opens or updates a right-side user inspector with username, name, permanent
   ID, observation timestamps, and Followers/Following lists that automatically
   consume every backend page.
 - Opens a Rofi-like command palette with Space without stealing input/button
   behavior. Plain search ranks exact and prefix username, permanent ID, and
   name matches. Up/Down moves through results and Enter selects the active row.
+  The ten most recent successful searches persist locally and appear as reusable
+  shortcuts when the palette is empty.
 - Keeps Followers and Following controls visible as independent relationship
-  toggles. They expand or collapse the selected user's complete incoming or
-  outgoing direction without capping backend pages.
+  toggles. Following is always `selected -> followed user`; Followers is always
+  `follower -> selected`. They consume every backend page, operate across the
+  complete Shift-click selection, preserve one-way directed edges, and remove
+  orphaned relationship nodes when collapsed. Followers use the mint incoming
+  marker and Following uses the amber outgoing marker.
+- Adds interconnections among displayed nodes by default and exposes three
+  renderer modes: Regular view, Only interconnections, and No interconnections.
+  Changing modes refreshes edge visibility without rebuilding Graphology or
+  resetting established coordinates. Shift-selected endpoints turn blue when a
+  current directed interconnection exists between them.
+- Reconciles Graphology incrementally on graph-view changes. Existing nodes keep
+  their positions; removed layers drop only affected edges/orphaned nodes, and
+  newly expanded nodes retain progressive one-at-a-time construction.
 - Starts with an empty visible graph and a Build action beside Show all. Build
   opens the centered chooser, selects a root by username, permanent ID, or name,
   and progressively adds the root plus all current direct connections. Clicking
@@ -704,11 +719,12 @@ Additional checks completed:
   verification.
 - Frontend strict TypeScript checking passes.
 - Frontend production bundling succeeds with Vite 8.
-- All 15 frontend unit tests pass for complete paginated relationship/set
+- All 19 frontend unit tests pass for complete paginated relationship/set
   reads, ordered progressive graph construction, force-layout initialization,
   set-view pruning, set-equation
   parsing, arrow-key result navigation, relationship-layer collapse, graph-view
-  normalization, large string ID preservation, and SQL text escaping.
+  normalization, relationship direction, displayed interconnections, edge-layer
+  preservation, large string ID preservation, and SQL text escaping.
 
 ## Known limitations and deferred validation
 

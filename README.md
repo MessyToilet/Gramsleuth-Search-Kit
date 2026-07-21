@@ -158,8 +158,9 @@ shows what percentage of the complete network is currently built.
 
 Press Space while focus is outside an input or dialog for general search.
 Username and ID prefix matches are ranked alongside exact matches. Use Up/Down
-to move through results and Enter to select the highlighted user. If the user
-is not already visible, the app builds outward from that user. Followers and
+to move through results and Enter to select the highlighted user. Successful
+queries are retained as recent-search shortcuts in the palette. If the user is
+not already visible, the app builds outward from that user. Followers and
 Following lists automatically retrieve all backend pages, and **Show all**
 progressively renders the complete cached graph. The same palette accepts
 same-direction set equations:
@@ -173,16 +174,25 @@ following(@alice) - following(@bob)
 Version 1 supports one direction and one operator per equation. Set operations
 execute in the backend. The frontend walks every `/api/v1/graph/view` result
 page, then displays only the result users and nodes participating in their
-current directed evidence edges. Outside the search dialog, Escape recenters
-the camera without changing zoom. The graph uses an unbounded coordinate plane
-whose natural footprint grows with node count; **Fit** deliberately scales the
-whole displayed graph into view. Each graph starts from the selected user or
+current directed evidence edges. Escape clears the current selection; pressing
+and releasing Ctrl by itself centers the selected or search-chosen node without
+changing zoom. Shift-click toggles additional nodes into a multi-selection, and
+Followers or Following can then be expanded or collapsed for the entire group.
+Following always means users the selected account follows; Followers means users
+who follow the selected account. Collapsing either direction also removes nodes
+that are no longer retained by another visible relationship.
+
+Interconnections are shown by default. The relationship bar offers **Regular
+view**, **Only interconnections**, and **No interconnections** without rebuilding
+the graph or resetting established node positions. Shift-selected users turn blue
+when a current directed edge connects them. The graph uses an unbounded coordinate
+plane whose natural footprint grows with node count; **Fit** deliberately scales
+the whole displayed graph into view. Each graph starts from the selected user or
 the alphabetically first user, then reveals one node at a time by walking
-connections before unrelated components. Mouse behavior is limited to clicking
-a node, left-dragging the view, and scrolling to zoom. Layout controls include
-dispersion, node size, and line thickness. `Ctrl+Z`/`Cmd+Z` undo and Escape
-centering hints are shown in the lower-right corner; Escape centers the
-selected or search-chosen node without changing zoom.
+connections before unrelated components. Mouse behavior is limited to node
+selection, left-dragging the view, and scrolling to zoom. Layout controls include
+dispersion, node size, and line thickness. The lower-right hint bar includes
+`Ctrl+Z` undo, Escape deselection, and standalone Ctrl centering.
 
 ## Database deployment modes
 

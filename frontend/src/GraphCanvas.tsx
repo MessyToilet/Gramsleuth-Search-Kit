@@ -3,13 +3,15 @@ import { DirectedGraph } from 'graphology';
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import Sigma from 'sigma';
 import { EdgeArrowProgram } from 'sigma/rendering';
+import type { SigmaNodeEventPayload } from 'sigma/types';
 
 import type {
   GraphEdgeAttributes,
   GraphNodeAttributes,
   GraphView,
+  InterconnectionMode,
 } from './domain';
-import { userLabel } from './domain';
+import { INTERCONNECTIONS_LAYER, userLabel } from './domain';
 import type { GraphForceSettings } from './layout';
 import { forceSettings, graphBuildOrder, growthPosition } from './layout';
 
@@ -21,6 +23,7 @@ const COLORS = {
   edge: '#52625e',
   outgoing: '#f2b84b',
   incoming: '#5ad0b6',
+  interconnected: '#4d9dff',
 };
 
 type AppGraph = DirectedGraph<GraphNodeAttributes, GraphEdgeAttributes>;
@@ -162,11 +165,13 @@ export interface GraphCanvasHandle {
 interface GraphCanvasProps {
   readonly view: GraphView;
   readonly selectedId: string | null;
+  readonly selectedIds: ReadonlySet<string>;
+  readonly interconnectionMode: InterconnectionMode;
   readonly dispersion: number;
   readonly nodeScale: number;
   readonly edgeScale: number;
   readonly layoutPaused: boolean;
-  readonly onSelect: (nodeId: string | null) => void;
+  readonly onSelect: (nodeId: string | null, additive?: boolean) => void;
   readonly onLayoutStateChange: (running: boolean) => void;
   readonly onBuildProgress: (renderedNodeCount: number) => void;
 }
@@ -185,6 +190,19 @@ function baseSize(role: GraphNodeAttributes['role']): number {
 
 function edgeKey(followerId: string, followedId: string): string {
   return `follow:${followerId}:${followedId}`;
+}
+
+function hasSelectedInterconnection(
+  graph: AppGraph,
+  node: string,
+  selectedIds: ReadonlySet<string>,
+): boolean {
+  return graph.edges(node).some((edge) => {
+    const attributes = graph.getEdgeAttributes(edge);
+    if (!attributes.layers.includes(INTERCONNECTIONS_LAYER)) return false;
+    const other = graph.source(edge) === node ? graph.target(edge) : graph.source(edge);
+    return selectedIds.has(other);
+  });
 }
 
 function fitCamera(
@@ -220,6 +238,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   {
     view,
     selectedId,
+    selectedIds,
+    interconnectionMode,
     dispersion,
     nodeScale,
     edgeScale,
@@ -235,6 +255,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   const rendererRef = useRef<Sigma<GraphNodeAttributes, GraphEdgeAttributes> | null>(null);
   const layoutRef = useRef<LayoutController | null>(null);
   const selectedRef = useRef<string | null>(selectedId);
+  const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
+  const interconnectionModeRef = useRef<InterconnectionMode>(interconnectionMode);
   const pausedRef = useRef(layoutPaused);
   const restartLayoutRef = useRef<() => void>(() => undefined);
   const settleTimerRef = useRef<number | undefined>(undefined);
@@ -245,6 +267,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   const edgeScaleRef = useRef(edgeScale);
 
   selectedRef.current = selectedId;
+  selectedIdsRef.current = selectedIds;
+  interconnectionModeRef.current = interconnectionMode;
   pausedRef.current = layoutPaused;
 
   nodeScaleRef.current = nodeScale;
@@ -363,35 +387,60 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       labelFont: 'Inter, ui-sans-serif, system-ui, sans-serif',
       labelWeight: '600',
       labelSize: 12,
-      labelColor: { color: '#dbe8e3' },
+      labelColor: { color: '#000000' },
       labelRenderedSizeThreshold: 8,
       hideLabelsOnMove: true,
       stagePadding: 48,
       autoRescale: false,
       autoCenter: true,
       nodeReducer: (node, data) => {
-        const active = selectedRef.current;
-        if (!active) return data;
-        if (node === active) {
-          return { ...data, color: COLORS.selected, size: data.size * 1.35, highlighted: true, zIndex: 2 };
+        const activeNodes = selectedIdsRef.current;
+        if (activeNodes.size === 0) return data;
+        if (activeNodes.has(node)) {
+          const interconnected = interconnectionModeRef.current !== 'none' &&
+            hasSelectedInterconnection(graph, node, activeNodes);
+          return {
+            ...data,
+            color: interconnected ? COLORS.interconnected : COLORS.selected,
+            size: data.size * 1.35,
+            highlighted: true,
+            zIndex: 2,
+          };
         }
-        if (graph.areNeighbors(node, active)) return { ...data, zIndex: 1 };
+        if ([...activeNodes].some((active) => graph.hasNode(active) && graph.areNeighbors(node, active))) {
+          return { ...data, zIndex: 1 };
+        }
         return { ...data, color: '#45534f', label: '', zIndex: 0 };
       },
       edgeReducer: (edge, data) => {
-        const active = selectedRef.current;
-        if (!active) return data;
+        const layers = data.layers ?? [];
+        const interconnection = layers.includes(INTERCONNECTIONS_LAYER);
+        const regularConnection = layers.length === 0 || layers.some(
+          (layer) => layer !== INTERCONNECTIONS_LAYER,
+        );
+        const mode = interconnectionModeRef.current;
+        if ((mode === 'only' && !interconnection) || (mode === 'none' && !regularConnection)) {
+          return { ...data, hidden: true };
+        }
+        const activeNodes = selectedIdsRef.current;
+        if (activeNodes.size === 0) return data;
         const source = graph.source(edge);
         const target = graph.target(edge);
-        if (source === active) return { ...data, color: COLORS.outgoing, size: data.size * 1.9, zIndex: 2 };
-        if (target === active) return { ...data, color: COLORS.incoming, size: data.size * 1.9, zIndex: 2 };
+        if (interconnection && activeNodes.has(source) && activeNodes.has(target)) {
+          return { ...data, color: COLORS.interconnected, size: data.size * 2.2, zIndex: 3 };
+        }
+        if (activeNodes.has(source)) return { ...data, color: COLORS.outgoing, size: data.size * 1.9, zIndex: 2 };
+        if (activeNodes.has(target)) return { ...data, color: COLORS.incoming, size: data.size * 1.9, zIndex: 2 };
         return { ...data, color: '#26312e', size: data.size * 0.55, zIndex: 0 };
       },
       zIndex: true,
     });
     rendererRef.current = renderer;
 
-    const onClickNode = ({ node }: { node: string }): void => onSelect(node);
+    const onClickNode = ({ node, event }: SigmaNodeEventPayload): void => {
+      const original = event.original;
+      onSelect(node, original instanceof MouseEvent && original.shiftKey);
+    };
     const onClickStage = (): void => onSelect(null);
     const onEnterNode = (): void => { container.style.cursor = 'pointer'; };
     const onLeaveNode = (): void => { container.style.removeProperty('cursor'); };
@@ -420,19 +469,81 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     buildTimerRef.current = undefined;
     window.clearTimeout(settleTimerRef.current);
     settleTimerRef.current = undefined;
-    layoutRef.current?.kill();
-    layoutRef.current = null;
-    graph.clear();
-    onBuildProgress(0);
+    buildingRef.current = false;
 
-    const steps = graphBuildOrder(view, selectedRef.current);
+    const desiredNodeIds = new Set(view.users.map((user) => user.id));
+    const desiredEdges = new Map(view.edges.map((edge) => [
+      edgeKey(edge.followerId, edge.followedId),
+      edge,
+    ]));
+    const nodesToRemove = graph.nodes().filter((node) => !desiredNodeIds.has(node));
+    const edgesToRemove = graph.edges().filter((edge) => !desiredEdges.has(edge));
+    const orderedSteps = graphBuildOrder(view, selectedRef.current);
+    const newNodeIds = new Set(orderedSteps
+      .filter((step) => !graph.hasNode(step.user.id) || nodesToRemove.includes(step.user.id))
+      .map((step) => step.user.id));
+    const hasNewEdges = [...desiredEdges.keys()].some((edge) => !graph.hasEdge(edge));
+    const topologyChanged = nodesToRemove.length > 0 || edgesToRemove.length > 0 ||
+      newNodeIds.size > 0 || hasNewEdges;
+
+    if (topologyChanged) {
+      layoutRef.current?.kill();
+      layoutRef.current = null;
+    }
+    for (const node of nodesToRemove) {
+      if (graph.hasNode(node)) graph.dropNode(node);
+    }
+    for (const edge of edgesToRemove) {
+      if (graph.hasEdge(edge)) graph.dropEdge(edge);
+    }
+
+    for (const user of view.users) {
+      if (!graph.hasNode(user.id)) continue;
+      const role = roleFor(view, user.id);
+      graph.mergeNodeAttributes(user.id, {
+        size: baseSize(role) * nodeScaleRef.current,
+        color: COLORS[role],
+        label: userLabel(user),
+        username: user.username,
+        name: user.name,
+        firstSeenAt: user.firstSeenAt,
+        lastSeenAt: user.lastSeenAt,
+        updatedAt: user.updatedAt,
+        role,
+      });
+    }
+
+    const syncEdge = (edge: GraphView['edges'][number]): void => {
+      if (!graph.hasNode(edge.followerId) || !graph.hasNode(edge.followedId)) return;
+      const key = edgeKey(edge.followerId, edge.followedId);
+      const attributes: GraphEdgeAttributes = {
+        color: COLORS.edge,
+        size: 1.1 * edgeScaleRef.current,
+        followerId: edge.followerId,
+        followedId: edge.followedId,
+        layers: edge.layers ?? [],
+        type: 'arrow',
+      };
+      if (graph.hasEdge(key)) graph.replaceEdgeAttributes(key, attributes);
+      else graph.addDirectedEdgeWithKey(key, edge.followerId, edge.followedId, attributes);
+    };
+    for (const edge of view.edges) syncEdge(edge);
+
+    const steps = orderedSteps.filter((step) => !graph.hasNode(step.user.id));
     const incidentEdges = new Map<string, typeof view.edges>();
     for (const edge of view.edges) {
       incidentEdges.set(edge.followerId, [...(incidentEdges.get(edge.followerId) ?? []), edge]);
       incidentEdges.set(edge.followedId, [...(incidentEdges.get(edge.followedId) ?? []), edge]);
     }
-    buildingRef.current = steps.length > 0;
-    onLayoutStateChange(steps.length > 1 && !pausedRef.current);
+    onBuildProgress(graph.order);
+    if (steps.length === 0) {
+      rendererRef.current?.refresh();
+      if (topologyChanged) rebuildLayout(true);
+      return;
+    }
+
+    buildingRef.current = true;
+    onLayoutStateChange(!pausedRef.current && graph.order + steps.length > 1);
     let stepIndex = 0;
 
     const addNextNode = (): void => {
@@ -466,21 +577,12 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         fixed: false,
       };
       graph.addNode(step.user.id, attributes);
-      for (const edge of incidentEdges.get(step.user.id) ?? []) {
-        if (!graph.hasNode(edge.followerId) || !graph.hasNode(edge.followedId)) continue;
-        const key = edgeKey(edge.followerId, edge.followedId);
-        if (graph.hasEdge(key)) continue;
-        graph.addDirectedEdgeWithKey(key, edge.followerId, edge.followedId, {
-          color: COLORS.edge,
-          size: 1.1 * edgeScaleRef.current,
-          followerId: edge.followerId,
-          followedId: edge.followedId,
-          type: 'arrow',
-        });
+      for (const edge of incidentEdges.get(step.user.id) ?? []) syncEdge(edge);
+      if (graph.order >= 2 && !pausedRef.current && !layoutRef.current?.isRunning()) {
+        rebuildLayout(false);
       }
-      if (graph.order === 2 && !pausedRef.current) rebuildLayout(false);
       stepIndex += 1;
-      onBuildProgress(stepIndex);
+      onBuildProgress(graph.order);
       buildTimerRef.current = window.setTimeout(addNextNode, 24);
     };
 
@@ -514,7 +616,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
   useEffect(() => {
     rendererRef.current?.refresh();
-  }, [selectedId]);
+  }, [interconnectionMode, selectedId, selectedIds]);
 
   useEffect(() => {
     if (layoutPaused) {

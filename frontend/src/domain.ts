@@ -2,6 +2,10 @@ export type InstagramId = string;
 export type RelationshipDirection = 'incoming' | 'outgoing';
 export type RelationshipLabel = 'followers' | 'following';
 export type SetOperation = 'union' | 'intersection' | 'difference';
+export type InterconnectionMode = 'regular' | 'only' | 'none';
+
+export const INTERCONNECTIONS_LAYER = 'relationship:displayed:interconnections';
+export const REGULAR_CONNECTIONS_LAYER = 'relationship:displayed:regular';
 
 export interface User {
   readonly id: InstagramId;
@@ -81,6 +85,7 @@ export interface GraphEdgeAttributes extends Record<string, unknown> {
   size: number;
   followerId: InstagramId;
   followedId: InstagramId;
+  layers: readonly string[];
   type: 'arrow';
 }
 
@@ -97,6 +102,17 @@ export function relationshipLayerKey(
   label: RelationshipLabel,
 ): string {
   return `relationship:${subjectId}:${label}`;
+}
+
+export function relationshipEdge(
+  subjectId: InstagramId,
+  relatedId: InstagramId,
+  label: RelationshipLabel,
+): GraphEdge {
+  const layers = [relationshipLayerKey(subjectId, label)];
+  return label === 'following'
+    ? { followerId: subjectId, followedId: relatedId, layers }
+    : { followerId: relatedId, followedId: subjectId, layers };
 }
 
 export function formatTimestamp(value: number): string {

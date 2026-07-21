@@ -8,7 +8,7 @@ This plan is based on `HANDOFF.md`, `GRAMSLEUTH_PROJECT_BRIEF.md`, and the curre
 
 ### Implementation status — July 21, 2026
 
-The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, a custom motion-monitored attraction/repulsion simulation without center gravity, left-drag stage panning, node selection, scroll and button zoom, selected-node Escape centering, computed Fit, adjustable line thickness, the user inspector, persistent Followers/Following expansion toggles with automatic all-page loading, centered Space-activated username/ID/name and set search with arrow-key result navigation, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
+The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a custom motion-monitored attraction/repulsion simulation without center gravity, left-drag stage panning, click and Shift-click multi-selection, scroll and button zoom, Escape deselection, standalone Ctrl centering, computed Fit, adjustable line thickness, the user inspector, direction-safe group Followers/Following expansion toggles with automatic all-page loading and orphan pruning, default displayed-node interconnections with Regular/Only/None renderer modes and blue connected selections, centered Space-activated username/ID/name and set search with arrow-key result navigation and persistent recent searches, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
 
 The remaining plan items include nested/mixed AST queries, relationship counts, non-mutating snapshot preflight, canonical server-side SQL export, a no-data-loss ForceAtlas2 large-graph fallback, live browser QA, and end-to-end tests.
 
@@ -536,7 +536,8 @@ Keep these distinct:
 - **Server state:** user profiles, relationship pages, graph-query pages, validation results.
 - **Graph state:** nodes, edges, positions, semantic roles, fixed flags.
 - **View state:** camera, selection, hover, layout status, node-size multiplier, dispersion.
-- **UI state:** open dialog, command text, resolved references, inspector accordion state, notifications.
+- **UI state:** open dialog, command text, recent searches, resolved references,
+  inspector accordion state, and interconnection display mode.
 
 Avoid copying full Graphology data into React state. Store IDs and small descriptors in React, then query the controller for graph details.
 
@@ -796,8 +797,16 @@ The frontend is complete for version 1 when all of the following are true:
 - Left-drag pans the view regardless of whether the gesture starts over a node
   or empty canvas.
 - Clicking a node opens or updates a side panel with Username, Name, and Instagram ID.
+- Shift-click toggles multiple selected nodes, and the Followers and Following
+  controls operate on the complete selection.
 - Followers and Following lists are independently expandable and load every page.
+- Following lists users the selected account follows; Followers lists users who
+  follow it. One-way relationships render one directed edge, and collapsing a
+  direction removes nodes no longer owned by another visible layer.
+- Interconnections are shown by default, support Regular/Only/None display modes,
+  and highlight connected Shift-selected users in blue without rebuilding the graph.
 - Space opens a Rofi-like palette without interfering with normal text entry.
+- Successful searches are retained locally and reusable from the empty palette.
 - The palette accepts documented set equations and executes them server-side.
 - The current displayed graph can be downloaded as a standalone SQLite SQL file.
 - The current graph camera view can be saved as PNG.

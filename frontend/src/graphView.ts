@@ -1,3 +1,4 @@
+import { INTERCONNECTIONS_LAYER, REGULAR_CONNECTIONS_LAYER } from './domain';
 import type { GraphEdge, GraphView, User } from './domain';
 
 function edgeKey(edge: GraphEdge): string {
@@ -52,29 +53,64 @@ export function normalizeGraphView(current: GraphView): GraphView {
   };
 }
 
-export function removeGraphLayer(current: GraphView, layer: string): GraphView {
-  const edges = current.edges.flatMap((edge): GraphEdge[] => {
-    if (!edge.layers?.includes(layer)) return [edge];
-    const remainingLayers = edge.layers.filter((candidate) => candidate !== layer);
-    return remainingLayers.length > 0
-      ? [{ ...edge, layers: remainingLayers }]
-      : [];
-  });
+export function addDisplayedInterconnections(current: GraphView, complete: GraphView): GraphView {
+  const displayedIds = new Set(current.users.map((user) => user.id));
+  const edges = new Map<string, GraphEdge>();
+  for (const edge of current.edges) {
+    const layers = edge.layers ?? [REGULAR_CONNECTIONS_LAYER];
+    edges.set(edgeKey(edge), { ...edge, layers });
+  }
+  for (const edge of complete.edges) {
+    if (!displayedIds.has(edge.followerId) || !displayedIds.has(edge.followedId)) continue;
+    const key = edgeKey(edge);
+    const existing = edges.get(key);
+    edges.set(key, existing
+      ? { ...existing, layers: [...new Set([...(existing.layers ?? []), INTERCONNECTIONS_LAYER])] }
+      : { ...edge, layers: [INTERCONNECTIONS_LAYER] });
+  }
+  return { ...current, edges: [...edges.values()] };
+}
+
+export function removeGraphEdgeLayer(current: GraphView, layer: string): GraphView {
+  return {
+    ...current,
+    edges: current.edges.flatMap((edge): GraphEdge[] => {
+      if (!edge.layers?.includes(layer)) return [edge];
+      const remainingLayers = edge.layers.filter((candidate) => candidate !== layer);
+      return remainingLayers.length > 0
+        ? [{ ...edge, layers: remainingLayers }]
+        : [];
+    }),
+  };
+}
+
+export function pruneGraphOrphans(
+  current: GraphView,
+  extraRetainedIds: ReadonlySet<string> = new Set(),
+): GraphView {
   const retainedIds = new Set<string>([
     ...current.subjectIds,
     ...(current.resultIds ?? []),
+    ...extraRetainedIds,
   ]);
-  for (const edge of edges) {
+  for (const edge of current.edges) {
     retainedIds.add(edge.followerId);
     retainedIds.add(edge.followedId);
   }
-
+  const users = current.users.filter((user) => retainedIds.has(user.id));
+  const availableIds = new Set(users.map((user) => user.id));
   return {
     ...current,
-    users: current.users.filter((user) => retainedIds.has(user.id)),
-    edges,
-    description: current.description,
+    users,
+    edges: current.edges.filter((edge) =>
+      availableIds.has(edge.followerId) && availableIds.has(edge.followedId)),
+    subjectIds: current.subjectIds.filter((id) => availableIds.has(id)),
+    resultIds: (current.resultIds ?? []).filter((id) => availableIds.has(id)),
   };
+}
+
+export function removeGraphLayer(current: GraphView, layer: string): GraphView {
+  return pruneGraphOrphans(removeGraphEdgeLayer(current, layer));
 }
 
 export function pruneSetResultView(current: GraphView): GraphView {

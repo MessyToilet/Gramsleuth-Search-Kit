@@ -529,20 +529,26 @@ Basic workflow:
 2. Choose **Build**, enter a username, Instagram ID, or name, and use Up/Down
    and Enter to choose the root. The root and all of its current followers and
    following connections are built one node at a time.
-3. Click a node to select it and update the inspector. Opening Followers or
-   Following loads the complete list automatically; there is no `Load more`
-   cap. Use the persistent Followers and Following toggles to expand or collapse
-   either complete direction for the selected user.
+3. Click a node to select it and update the inspector. Shift-click additional
+   nodes to toggle them into a multi-selection. Opening Followers or Following
+   loads the complete list automatically; there is no `Load more` cap. The
+   persistent Followers and Following toggles expand or collapse each complete
+   direction for every selected user. Following contains users each selected
+   account follows; Followers contains users who follow it. Collapsing a
+   direction removes its edges and any nodes no longer kept by another layer.
+   One-way relationships retain their single directed line.
 4. Press Space for general search. Searching for a user already on the canvas
    selects and centers it; choosing a user outside the current view starts a new
-   root build. Up/Down and Enter work in both search modes.
+   root build. Up/Down and Enter work in both search modes, and successful
+   queries remain available under Recent searches when the palette reopens.
 5. Choose **Show all** to progressively render every current user and active
    connection. The lower-left node count includes the percentage of the total
    network that has been built so far.
 6. Left-drag to pan the view, and scroll or use `+`/`-` to zoom. Nodes are
    positioned by the layout and are not draggable. Press Escape outside the
-   search dialog to center the selected or search-chosen node without changing
-   zoom, or use **Fit** to see the entire displayed graph.
+   search dialog to clear the current selection. Press and release Ctrl by
+   itself to center the selected or search-chosen node without changing zoom,
+   or use **Fit** to see the entire displayed graph.
 7. Use the Layout menu to change dispersion, node size, and line thickness.
 8. Use **Export SQL** for a standalone copy of the currently displayed subset,
    or **Save image** for the current graph camera view.
@@ -550,6 +556,17 @@ Basic workflow:
    outside text fields to undo the most recent graph search, expansion, or
    relationship layer toggle. Snapshot imports are database mutations and are
    not undone.
+
+Interconnections are enabled by default. Open the Interconnections control in
+the relationship bar and choose:
+
+- **Regular view** for expanded relationship edges plus interconnections.
+- **Only interconnections** to isolate current edges between displayed users.
+- **No interconnections** to show only regular expanded or query-evidence edges.
+
+Shift-selected users connected to one another by an interconnection turn blue.
+Changing these modes only filters the existing renderer; it does not rebuild the
+graph or reset node positions.
 
 Set-operation views contain only result nodes and users participating in their
 evidence edges. All graph views use an unbounded coordinate plane, so larger

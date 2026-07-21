@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
 import { getAllRelationships } from './api';
-import type { GraphEdge, GraphView, RelationshipLabel, User } from './domain';
-import { formatTimestamp, relationshipLayerKey, userLabel } from './domain';
+import type { GraphView, RelationshipLabel, User } from './domain';
+import { formatTimestamp, relationshipEdge, userLabel } from './domain';
 
 interface RelationshipState {
   readonly items: readonly User[];
@@ -21,12 +21,6 @@ interface UserInspectorProps {
   readonly onMerge: (view: GraphView) => void;
   readonly onSelect: (userId: string) => void;
   readonly onClose: () => void;
-}
-
-function relationEdge(subjectId: string, relatedId: string, label: RelationshipLabel): GraphEdge {
-  return label === 'following'
-    ? { followerId: subjectId, followedId: relatedId, layers: [relationshipLayerKey(subjectId, label)] }
-    : { followerId: relatedId, followedId: subjectId, layers: [relationshipLayerKey(subjectId, label)] };
 }
 
 export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspectorProps) {
@@ -75,8 +69,8 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
     if (!user) return;
     onMerge({
       users: [user, ...users],
-      edges: users.map((related) => relationEdge(user.id, related.id, label)),
-      subjectIds: [user.id],
+      edges: users.map((related) => relationshipEdge(user.id, related.id, label)),
+      subjectIds: [],
       resultIds: [],
       description: `${userLabel(user)} ${label}`,
     });
@@ -125,10 +119,13 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
       </dl>
 
       <div className="relationship-sections">
-        {(['followers', 'following'] as const).map((label) => {
+        {(['following', 'followers'] as const).map((label) => {
           const relationshipState = stateFor(label);
           const open = openSection === label;
           const title = label === 'followers' ? 'Followers' : 'Following';
+          const description = label === 'followers'
+            ? 'Users who follow this account'
+            : 'Users this account follows';
           return (
             <section className="relationship-section" key={label}>
               <button
@@ -137,7 +134,7 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
                 aria-expanded={open}
                 onClick={() => toggle(label)}
               >
-                <span>{title}</span>
+                <span className="relationship-title"><b>{title}</b><small>{description}</small></span>
                 <span className="loaded-count">
                   {relationshipState.items.length > 0 ? `${relationshipState.items.length} total` : ''}
                   <b>{open ? '−' : '+'}</b>
