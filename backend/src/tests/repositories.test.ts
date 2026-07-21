@@ -224,6 +224,16 @@ test('repositories query users, directions, history, and graph sets', () => {
       ),
       [alice.id, david.id],
     );
+    const graphView = graph.combineCurrentGraph(
+      [alice.id, eve.id],
+      'outgoing',
+      'intersection',
+    );
+    assert.deepEqual(ids(graphView.items), [bob.id]);
+    assert.deepEqual(graphView.edges, [
+      { followerId: alice.id, followedId: bob.id },
+      { followerId: eve.id, followedId: bob.id },
+    ]);
 
     importSnapshot(
       database,

@@ -457,6 +457,7 @@ Health routes are public. API routes include:
 | `GET` | `/api/v1/users/:id/followers` | Optional `at`, `limit`, `offset` |
 | `GET` | `/api/v1/relationships/history` | `followerId`, `followedId`, optional pagination |
 | `POST` | `/api/v1/graph/combine` | JSON set-operation request |
+| `POST` | `/api/v1/graph/view` | Same request plus directed evidence edges in the response |
 | `POST` | `/api/v1/snapshots` | Complete version 1 snapshot JSON |
 
 Example graph request:
@@ -498,6 +499,50 @@ a bearer key containing at least 16 characters and place the server behind an
 HTTPS reverse proxy with appropriate rate limits. Startup rejects a non-loopback
 host when no key is configured. Cross-origin browser access is not enabled yet;
 configure it when the frontend origin is known.
+
+## 14. Run the graph explorer frontend
+
+Keep the backend API running. From a second PowerShell window at the repository
+root:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open:
+
+```text
+http://127.0.0.1:5173
+```
+
+The Vite development server forwards `/api` and `/health` to the backend on
+port 3000. For this initial local workflow, leave `GRAMSLEUTH_API_KEY` unset.
+
+Basic workflow:
+
+1. Press Space or choose **Search graph**.
+2. Enter an exact `@username`, Instagram ID, or name prefix.
+3. Select the user, then add Followers or Following.
+4. Click nodes to update the user inspector and lazy-load relationship lists.
+5. Drag nodes to reposition them; drag empty space with either mouse button to
+   pan; scroll or use `+`/`-` to zoom.
+6. Use the Layout menu to change dispersion and node size.
+7. Use **Export SQL** for a standalone copy of the currently displayed subset,
+   or **Save image** for the current graph camera view.
+
+The Space palette also accepts one-direction, one-operator set equations:
+
+```text
+following(@alice) & following(@bob)
+followers(@alice) | followers(@bob)
+following(@alice) - following(@bob)
+```
+
+The SQL file is a display-subset export with namespaced export tables. It is not
+a full database backup and does not contain complete relationship-period
+history. Use the guarded SQLite backup command for database recovery.
 
 ## Troubleshooting
 

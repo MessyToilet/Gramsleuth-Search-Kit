@@ -154,6 +154,24 @@ test('HTTP API exposes health, queries, graph operations, imports, auth, and lim
       [followed.id],
     );
 
+    const graphView = await fetch(`${baseUrl}/api/v1/graph/view`, {
+      method: 'POST',
+      headers: { ...authorized, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subjectIds: [subject.id],
+        direction: 'outgoing',
+        operation: 'union',
+      }),
+    });
+    const graphViewBody = await graphView.json() as {
+      items: Array<{ id: string }>;
+      edges: Array<{ followerId: string; followedId: string }>;
+    };
+    assert.deepEqual(graphViewBody.items.map((item) => item.id), [followed.id]);
+    assert.deepEqual(graphViewBody.edges, [
+      { followerId: subject.id, followedId: followed.id },
+    ]);
+
     const imported = await fetch(`${baseUrl}/api/v1/snapshots`, {
       method: 'POST',
       headers: { ...authorized, 'Content-Type': 'application/json' },

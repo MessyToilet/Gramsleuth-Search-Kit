@@ -1,6 +1,8 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
 import type {
+  DirectedGraphEdge,
+  GraphPage,
   Page,
   PageRequest,
   RelationshipDirection,
@@ -92,5 +94,45 @@ export class GraphRepository {
       parameters,
       page,
     );
+  }
+
+  combineCurrentGraph(
+    subjectIds: readonly string[],
+    direction: RelationshipDirection,
+    operation: SetOperation,
+    page: PageRequest = {},
+  ): GraphPage {
+    const users = this.combineCurrentRelationships(
+      subjectIds,
+      direction,
+      operation,
+      page,
+    );
+    const resultIds = users.items.map((user) => user.id);
+    if (resultIds.length === 0) {
+      return { ...users, edges: [] };
+    }
+
+    const subjectPlaceholders = subjectIds.map(() => '?').join(', ');
+    const resultPlaceholders = resultIds.map(() => '?').join(', ');
+    const followerColumn = direction === 'outgoing' ? 'follower_id' : 'followed_id';
+    const resultColumn = direction === 'outgoing' ? 'followed_id' : 'follower_id';
+    const rows = this.database.prepare(`
+      SELECT follower_id, followed_id
+      FROM follow_periods
+      WHERE ended_at IS NULL
+        AND ${followerColumn} IN (${subjectPlaceholders})
+        AND ${resultColumn} IN (${resultPlaceholders})
+      ORDER BY follower_id, followed_id
+    `).all(...subjectIds, ...resultIds) as unknown as Array<{
+      readonly follower_id: string;
+      readonly followed_id: string;
+    }>;
+    const edges: DirectedGraphEdge[] = rows.map((row) => ({
+      followerId: row.follower_id,
+      followedId: row.followed_id,
+    }));
+
+    return { ...users, edges };
   }
 }

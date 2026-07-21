@@ -1,0 +1,835 @@
+# Gramsleuth Graph Explorer Frontend Plan
+
+## 1. Goal
+
+Build a local-first TypeScript web application that uses Graphology as the in-memory graph model and Sigma.js as the WebGL renderer. The application will display Instagram users as draggable nodes and directed follow relationships as edges, provide an Obsidian-like force-directed layout, expose bounded relationship and set queries through the existing backend, and support graph import and export workflows.
+
+This plan is based on `HANDOFF.md`, `GRAMSLEUTH_PROJECT_BRIEF.md`, and the current HTTP implementation. The backend, database service, and version 1 snapshot importer are available.
+
+### Implementation status — July 21, 2026
+
+The first usable Version 1 slice is implemented. It includes the Vite/React shell, Sigma/Graphology directed rendering, interactive force layout, node dragging, left/right stage panning, scroll and button zoom, the user inspector, paginated relationship expansion, Space-activated plain and set search, confirmed snapshot import, displayed-subgraph SQLite export, PNG export, and visual controls. The backend now exposes `POST /api/v1/graph/view` for paginated set-result users with canonical directed evidence edges.
+
+The remaining plan items include nested/mixed AST queries, unified autocomplete, relationship counts, non-mutating snapshot preflight, canonical server-side SQL export, the ForceAtlas2 large-graph fallback, measured graph caps, live browser QA, and end-to-end tests.
+
+## 2. Non-negotiable project rules
+
+The frontend must preserve these backend invariants:
+
+- An Instagram ID is always a digit-only **string**. It must never be converted to a JavaScript `number`.
+- A directed edge `A -> B` means that A follows B.
+- Incoming and outgoing relationships are two views of the same edge, not duplicate edges.
+- Current and historical queries have different meanings. Historical membership uses the backend's half-open interval rules.
+- Large graph set operations belong in SQL. The browser must not fetch the whole database and calculate large unions, intersections, or differences locally.
+- The rendered graph is a bounded working set, not a mirror of every stored user and edge.
+- SQLite or PostgreSQL is the deployment's single source of truth. Frontend state is disposable display state.
+- Snapshot imports must continue to use the backend validator and transactional importer. Client-side checks improve feedback but are never authoritative.
+
+## 3. Product decisions for version 1
+
+### 3.1 Frontend stack
+
+- Vite and strict TypeScript.
+- React for the application shell, panels, command palette, and controls.
+- Sigma.js directly, rather than hiding it behind a large React wrapper, so camera, captor, drag, reducer, and image-export behavior remain explicit.
+- A directed, non-multi Graphology graph with self-loops disabled.
+- `graphology-layout-force` for small and medium interactive views because it supports fixed nodes and organic live movement.
+- `graphology-layout-forceatlas2` in a worker, with Barnes-Hut optimization, as the large-view fallback.
+- `@sigma/export-image` when its installed release is compatible with the selected Sigma release. Pin compatible versions in the lockfile and prove image export in the initial compatibility spike.
+- TanStack Query for API requests, pagination, cancellation, and cache invalidation.
+- A small application store, preferably Zustand or an equivalent narrowly scoped store, for selection, graph-view settings, and command-palette state. The Graphology instance itself remains outside React state.
+- Vitest, React Testing Library, Mock Service Worker, and Playwright for unit, component, API-contract, and browser tests.
+
+Do not install the entire aggregated Graphology standard library. Import only the graph, layout, and utility packages actually used so the bundle remains small.
+
+### 3.2 Deployment shape
+
+Use a same-origin deployment:
+
+```text
+Browser
+  |-- /                 frontend static files
+  |-- /api/v1/*         reverse-proxied backend API
+  `-- /health/*         reverse-proxied backend health routes
+```
+
+During development, configure the Vite proxy to forward `/api` and `/health` to `http://127.0.0.1:3000`. This avoids adding permissive CORS behavior to the backend. In production, serve both behind one authenticated HTTPS reverse proxy.
+
+Never compile a bearer API key into the frontend bundle. If direct browser authentication is temporarily needed for local development, keep the key in memory or session storage only. Prefer authentication at the same-origin proxy boundary for a deployed application.
+
+## 4. Primary user experience
+
+### 4.1 Screen layout
+
+```text
++--------------------------------------------------------------------------------+
+| Gramsleuth | Import snapshot | Export SQL | Save image | Layout controls | Help |
++---------------------------------------------------------------+----------------+
+|                                                               | Selected user  |
+|                                                               | Username       |
+|                    Sigma graph canvas                         | Name           |
+|                                                               | Instagram ID   |
+|                                                               |                |
+|                                                               | v Followers    |
+|                                                               | v Following    |
+|                                                               |                |
+|                                                               | panel actions  |
+|                                                               |                |
+|  [ + ]                                                        |                |
+|  [ - ]   [ Fit ]                              nodes / edges    |                |
++---------------------------------------------------------------+----------------+
+|                 Space opens the set-equation palette                           |
++--------------------------------------------------------------------------------+
+```
+
+Desktop uses a persistent right-side inspector. On a narrow screen the inspector becomes a dismissible bottom sheet. The canvas must always retain enough width to be useful.
+
+### 4.2 First-run and empty state
+
+When the graph is empty:
+
+- Show a short prompt explaining that Space opens search.
+- Offer buttons for `Search users` and `Import snapshot`.
+- Check `/health/ready` and show a plain-language backend connection problem if it is unavailable.
+- Do not automatically request or render the whole graph.
+
+### 4.3 Standard navigation flow
+
+1. The user presses Space.
+2. A centered, Rofi-like command palette appears.
+3. The user searches for one user or enters a set equation.
+4. The app validates the expression and shows resolved user chips before execution.
+5. The backend returns a bounded graph result.
+6. Nodes appear near their related subject nodes and disperse automatically.
+7. Clicking a node selects it and opens or updates the inspector.
+8. The user can expand followers or following, drag nodes, pan and zoom, adjust the layout, or export the visible graph.
+
+## 5. Graph data model
+
+Create a directed Graphology instance:
+
+```ts
+type InstagramId = string;
+
+interface GraphNodeAttributes {
+  x: number;
+  y: number;
+  size: number;
+  color: string;
+  label: string;
+  username: string | null;
+  name: string | null;
+  firstSeenAt: number;
+  lastSeenAt: number;
+  updatedAt: number;
+  role: 'subject' | 'result' | 'neighbor';
+  fixed: boolean;
+  highlighted: boolean;
+}
+
+interface GraphEdgeAttributes {
+  followerId: InstagramId;
+  followedId: InstagramId;
+  firstSeenAt?: number;
+  lastSeenAt?: number;
+  historicalAt?: number;
+  color: string;
+  size: number;
+}
+```
+
+Rules:
+
+- Use the permanent Instagram ID as the Graphology node key.
+- Use a deterministic edge key such as `follow:<followerId>:<followedId>`.
+- Merge nodes and edges idempotently so overlapping query results cannot create duplicates.
+- Set `label` to `@username`, then `name`, then the permanent ID as fallbacks.
+- Keep API profile data on node attributes for fast inspector updates, but re-fetch on selection if the cached record may be stale.
+- Use a directed-arrow Sigma edge program. Arrowheads, color, and the inspector legend must make direction understandable without relying on edge order.
+- Selected-node highlighting should distinguish outgoing edges from incoming edges and dim unrelated nodes and edges through Sigma reducers rather than mutating the canonical data.
+- Seed new node coordinates near their connected visible subject. Use a deterministic hash of the ID to add jitter, which prevents all new nodes from starting at the same coordinates and makes repeated loads visually stable.
+
+## 6. Existing backend API usage and required additions
+
+### 6.1 Reuse the current routes
+
+| Existing route | Frontend use |
+|---|---|
+| `GET /health/ready` | Initial connection/readiness indicator |
+| `GET /api/v1/users/:id` | Permanent-ID lookup and inspector refresh |
+| `GET /api/v1/users/by-username/:username` | Exact username resolution |
+| `GET /api/v1/users?namePrefix=...` | Initial name autocomplete |
+| `GET /api/v1/users/:id/following` | Lazy, paginated outgoing list and graph expansion |
+| `GET /api/v1/users/:id/followers` | Lazy, paginated incoming list and graph expansion |
+| `GET /api/v1/relationships/history` | Optional directed-edge history in the inspector |
+| `POST /api/v1/graph/combine` | Simple server-side union, intersection, and difference |
+| `POST /api/v1/snapshots` | Confirmed snapshot import |
+
+Relationship and search pages must respect the existing default limit of 50 and maximum of 200. The frontend should request 100 records per expansion by default and expose `Load more`; it must never loop through all pages without a direct user action and graph-size check.
+
+### 6.2 Add a graph-view response contract
+
+The current relationship and combine routes return pages of users, not a complete renderable subgraph. Add a provider-neutral graph query method and HTTP route that return canonical users plus the directed evidence edges needed to explain the result:
+
+```http
+POST /api/v1/graph/query
+Content-Type: application/json
+```
+
+```ts
+interface GraphQueryRequest {
+  expression: GraphExpressionAst;
+  at?: number;
+  limit?: number;
+  offset?: number;
+}
+
+interface GraphViewResponse {
+  nodes: User[];
+  edges: Array<{
+    followerId: string;
+    followedId: string;
+    firstSeenAt?: number;
+    lastSeenAt?: number;
+  }>;
+  subjectIds: string[];
+  resultNodeIds: string[];
+  page: {
+    limit: number;
+    offset: number;
+    hasMore: boolean;
+  };
+  evaluatedAt: number | null;
+}
+```
+
+The backend must compile the validated AST into parameterized provider-specific SQL. It must not accept raw SQL or interpolate usernames, IDs, or operators into SQL strings. The current maximum of 20 unique subjects remains in force.
+
+Evidence-edge rule: include only relationships that connect an atomic operand's subject to a user that survived the final set expression, plus any subject-to-subject edge present in the result. This keeps the result explainable without returning every edge touched by intermediate calculations.
+
+### 6.3 Add unified autocomplete
+
+Add:
+
+```http
+GET /api/v1/users/search?q=<text>&limit=<1..20>
+```
+
+Resolution order should be digit-only exact ID, exact username, username prefix, then name prefix. Return a small ranked list and never a full scan. Add provider-specific indexes or FTS only after query-plan profiling shows it is necessary.
+
+The first frontend slice can combine the existing exact username, ID, and name-prefix routes. Replace that adapter with the unified endpoint before declaring the command palette complete.
+
+### 6.4 Add relationship counts
+
+Add a bounded, index-backed route for the inspector:
+
+```http
+GET /api/v1/users/:id/relationship-counts?at=<optional timestamp>
+```
+
+Return `{followers, following}`. Until this exists, label lists without claiming a total, for example `Followers (50 loaded)`.
+
+### 6.5 Add non-mutating snapshot validation
+
+Add:
+
+```http
+POST /api/v1/snapshots/validate
+```
+
+It should run the same schema normalization, hash calculation, duplicate handling, and watermark/import-ID conflict checks as the real import, but perform no writes. Return normalized subject details, list counts, `snapshotAt`, `importId`, payload hash, and whether the import would be new, a replay, or a conflict. Keep `POST /api/v1/snapshots` as the only mutation.
+
+Avoid implementing validation rules twice. Extract the existing importer preflight so validation and import call the same code.
+
+### 6.6 Add canonical SQL export
+
+Add:
+
+```http
+POST /api/v1/graph/export/sql
+```
+
+The request contains the currently displayed node IDs, directed edge pairs, the active expression or expansion description, and optional historical timestamp. The backend must validate size limits and IDs, re-query canonical user and edge data, and return a downloadable `text/sql` response.
+
+Version 1 SQL export should be explicitly SQLite-compatible and standalone. It should create namespaced tables such as:
+
+- `gramsleuth_export_metadata`
+- `gramsleuth_export_users`
+- `gramsleuth_export_edges`
+
+This is safer and more truthful than pretending that a displayed current subgraph contains complete `follow_periods` history. Include schema version, export timestamp, source provider, active query, historical timestamp if used, node count, and edge count. Use a transaction, correctly escape text and nulls, and preserve Instagram IDs as `TEXT`. Add PostgreSQL export as a later format option if users need it.
+
+## 7. Set-equation command palette
+
+### 7.1 Keyboard behavior
+
+- Space opens the palette only when focus is on the graph/stage or ordinary application chrome.
+- Space must retain normal typing and button activation behavior inside inputs, text areas, selects, editable content, dialogs, and the palette itself.
+- `Escape` closes the palette and returns focus to the graph.
+- Up/Down moves through suggestions.
+- Tab accepts a completion.
+- Enter executes a valid expression.
+- A clickable search button provides the same feature for discoverability and touch users.
+- Opening the palette must prevent the page from scrolling.
+
+### 7.2 Version 1 grammar
+
+```text
+expression   := union_difference
+union_difference := intersection (("|" | "union" | "-" | "except") intersection)*
+intersection := primary (("&" | "intersect") primary)*
+primary      := relationship | "(" expression ")"
+relationship := direction "(" user_reference ")"
+direction    := "following" | "outgoing" | "followers" | "incoming"
+user_reference := "@" username | digit_only_instagram_id
+```
+
+Aliases:
+
+- `following` and `outgoing` mean users the subject follows.
+- `followers` and `incoming` mean users who follow the subject.
+- `|` means union.
+- `&` means intersection.
+- `-` means ordered set difference.
+
+Examples:
+
+```text
+following(@alice)
+following(@alice) & following(@bob)
+followers(@alice) | followers(@bob)
+(following(@alice) & following(@bob)) - followers(@carol)
+outgoing(12345678901234567890) except incoming(@carol)
+```
+
+The parser runs in the browser for immediate syntax feedback and produces an AST. The backend independently validates the AST before executing it. Do not send the original text as something the backend tries to interpret as SQL.
+
+### 7.3 Validation limits
+
+- Maximum input length: 2,048 characters.
+- Maximum 20 unique subjects, matching the existing backend rule.
+- Maximum AST depth: 8.
+- Maximum 256 tokens.
+- Intersection and difference must have at least two operands after normalization.
+- User references must resolve unambiguously before execution.
+- Surface parser errors inline with the offending token and an example correction.
+- Keep result pagination at a maximum of 200 per request and offer an explicit `Load more results` action.
+
+### 7.4 Simple-search mode
+
+Plain text without operators should act as user search rather than a syntax error. Selecting a user loads that user as the subject and offers `Show followers`, `Show following`, or `Show both`. This preserves a friendly entry point for users who do not yet know the equation language.
+
+## 8. Graph interaction specification
+
+### 8.1 Node selection and dragging
+
+- Primary click on a node selects it and opens or updates the inspector.
+- Primary-button drag on a node moves that node, not the camera.
+- On drag start, set the node's `fixed` attribute and disable camera panning for that pointer gesture.
+- Convert pointer coordinates with Sigma's viewport-to-graph coordinate utility before updating `x` and `y`.
+- Schedule one renderer refresh per animation frame, not per raw pointer event.
+- While the node is fixed, neighboring nodes continue reacting to it in the small/medium force supervisor.
+- On release, keep the node pinned for 300 ms, then release it and allow the layout to settle. Add a modifier behavior later if permanent pinning is useful.
+- Prevent accidental click selection after a drag passes a small movement threshold.
+
+### 8.2 Auto-dispersion and Obsidian-like motion
+
+Use two layout tiers behind one `LayoutController` interface:
+
+1. **Interactive force tier** for the normal bounded view. Use `graphology-layout-force` with `isNodeFixed: 'fixed'`. It offers organic movement and lets other nodes respond while one node is dragged.
+2. **Large graph tier** once profiling shows the interactive tier misses frame targets. Use ForceAtlas2 in a worker with Barnes-Hut optimization and `adjustSizes: true`. Pause worker writes during direct drag, update the dragged node, then restart settling after release.
+
+Layout lifecycle:
+
+- Initialize positions before starting either algorithm; never start every node at `(0, 0)`.
+- Start or reheat when nodes/edges are added, nodes are removed, a drag ends, or dispersion changes.
+- Stop automatically after convergence or a maximum settle window so the application does not continuously consume CPU.
+- Provide a visible `Layout running/settled` indicator and a pause/resume control.
+- Honor `prefers-reduced-motion` by using a short non-animated settle or a deterministic static layout.
+- Dispose supervisors/workers and event listeners on graph replacement and component unmount.
+
+Dispersion control maps to repulsion in the interactive tier and to ForceAtlas2's `scalingRatio` in the large tier. Use a normalized UI range of 0-100 and translate it through a nonlinear curve so the middle of the slider remains useful. Keep gravity and attraction in a tested preset; an `Advanced` disclosure may expose them later.
+
+### 8.3 Camera controls
+
+- Mouse wheel or trackpad scroll zooms around the pointer with bounded minimum and maximum ratios.
+- `+` and `-` buttons call animated camera zoom and unzoom.
+- A `Fit` button animates to a camera state that contains the displayed graph.
+- Primary-button drag on empty canvas pans.
+- Secondary-button drag on empty canvas also pans, as requested.
+- Disable Sigma mouse rotation and suppress the browser context menu only inside the graph stage while supporting secondary-drag panning.
+- Right click without a drag should do nothing in version 1; leave room for a future graph context menu.
+- Do not let background panning start when the initial pointer target is a node.
+- Support one-finger stage pan and pinch zoom on touch screens where Sigma's touch captor permits it.
+
+Interpret “left + right mouse button” as either left-drag or right-drag on the empty stage. Requiring both buttons simultaneously would be inaccessible and inconsistent across operating systems.
+
+### 8.4 Visual language
+
+- Subject nodes: strongest accent and slightly larger.
+- Set-result nodes: secondary accent.
+- Ordinary neighbors: neutral.
+- Selected node: high-contrast outline or halo.
+- Outgoing selected edges: one color; incoming selected edges: a second color.
+- Arrowheads always show follower-to-followed direction.
+- Labels render for selected, hovered, subject, and sufficiently large nodes; do not label every dense node.
+- Show a small legend that explains node roles, edge direction, and incoming/outgoing highlight colors.
+- Node base size may derive gently from visible degree, for example `base + sqrt(degree)`, but the user's node-size slider applies a global multiplier. Clamp final sizes to readable minimum and maximum values.
+
+## 9. User inspector
+
+Clicking any node opens or updates the inspector with:
+
+- Username, displayed as `@username`, or `Unknown` if null.
+- Name, or `Unknown` if null.
+- Permanent Instagram ID with a copy button.
+- First seen, last seen, and last profile update timestamps in a secondary details section.
+- Follower and following counts when the count endpoint is available.
+
+Followers and Following are independent accessible accordion sections, not native select elements. Each accordion:
+
+- Loads its first page only when opened.
+- Shows username/name and ID fallback.
+- Supports `Load more` with `hasMore`.
+- Allows clicking a related user to select it; if it is not in the graph, merge it and its connecting edge first.
+- Offers `Add this page to graph` rather than adding every relationship automatically.
+- Preserves scroll and page state when switching between selected nodes where practical.
+- Shows a clear current/historical timestamp label.
+
+Optional edge selection can later add relationship-period history using the existing history route. It is not required for the first usable graph slice.
+
+## 10. Top bar and graph settings
+
+### 10.1 Import snapshot
+
+Version 1 accepts one local `.json` snapshot file:
+
+1. Select or drag a file into the import dialog.
+2. Reject an obviously wrong extension or file larger than the configured API limit before parsing.
+3. Parse locally to show subject, `schemaVersion`, `importId`, `snapshotAt`, follower count, and following count.
+4. Send it to the non-mutating validation endpoint.
+5. Display whether it is a new import, exact replay, stale/conflicting snapshot, or invalid input.
+6. Require explicit confirmation before calling `POST /api/v1/snapshots`.
+7. On success, invalidate relevant user/relationship queries and offer to load or refresh the imported subject's graph.
+
+Show backend `requestId` values on errors so server logs can be correlated. Never log or persist snapshot contents in browser analytics or local storage.
+
+Structure the dialog around a `SnapshotSource` interface. The only source in version 1 is `LocalFileSnapshotSource`; a later scraper inbox or snapshot manifest can implement the same interface without rewriting preview and confirmation UI.
+
+### 10.2 Export current graph as SQL
+
+- Export exactly the displayed Graphology node and edge set, not hidden database relationships.
+- Disable export when the graph is empty.
+- Show node and edge counts in the confirmation dialog.
+- Request canonical SQL from the backend export route.
+- Download as `gramsleuth-graph-<UTC timestamp>.sql`.
+- Include active expression, historical timestamp, and truncation state in export metadata.
+- If the view has unloaded pages, warn that the export is only the currently displayed subset.
+
+### 10.3 Save current graph as an image
+
+- Export the current Sigma camera view as PNG with the current node/edge styling and a solid background.
+- Default to the current viewport dimensions and offer 1x and 2x resolution.
+- Exclude application chrome and the inspector; include the graph legend only if the user selects `Include legend`.
+- Use the current camera state by default and offer `Fit entire graph` as an option.
+- Download as `gramsleuth-graph-<UTC timestamp>.png`.
+- Ensure temporary renderers/canvases are destroyed after export.
+
+### 10.4 Layout controls
+
+Place compact controls in a top-bar popover:
+
+- Dispersion strength: 0-100, default 50.
+- Node size: 50%-300%, default 100%.
+- Pause/resume layout.
+- Re-run layout.
+- Reset layout and camera.
+- Reset all visual settings.
+
+Persist only non-sensitive visual preferences in local storage. Do not persist graph data, snapshots, or credentials by default.
+
+## 11. Frontend architecture
+
+### 11.1 Proposed directory structure
+
+```text
+frontend/
+  package.json
+  tsconfig.json
+  vite.config.ts
+  index.html
+  src/
+    app/
+      App.tsx
+      router.tsx
+      store.ts
+    api/
+      client.ts
+      errors.ts
+      users.ts
+      relationships.ts
+      graph.ts
+      snapshots.ts
+      exports.ts
+      types.ts
+    graph/
+      createGraph.ts
+      GraphController.ts
+      LayoutController.ts
+      InteractiveForceLayout.ts
+      ForceAtlasLayout.ts
+      mergeGraphView.ts
+      reducers.ts
+      dragNodes.ts
+      cameraControls.ts
+      graphLimits.ts
+    search/
+      grammar.ts
+      tokenizer.ts
+      parser.ts
+      resolveUsers.ts
+      formatExpression.ts
+    components/
+      AppShell/
+      GraphCanvas/
+      CommandPalette/
+      UserInspector/
+      RelationshipList/
+      TopBar/
+      LayoutControls/
+      SnapshotImportDialog/
+      SqlExportDialog/
+      ImageExportDialog/
+      GraphLegend/
+      StatusBar/
+    hooks/
+    styles/
+    test/
+      fixtures/
+      handlers/
+      setup.ts
+  e2e/
+```
+
+### 11.2 Controller boundaries
+
+- `api/*` owns HTTP serialization, bearer handling if enabled, response validation, abort signals, and conversion of error envelopes into user-facing errors.
+- `GraphController` owns the Graphology graph and Sigma renderer lifecycle.
+- `LayoutController` owns the active layout implementation and guarantees only one supervisor/worker is active.
+- React components issue user intents but do not directly mutate Graphology.
+- `mergeGraphView` is the one place that translates API nodes and edges into graph attributes, deduplicates them, seeds coordinates, applies caps, and triggers a layout reheat.
+- Sigma node and edge reducers read selection/hover/filter state without replacing canonical graph attributes.
+- The command parser is a pure module shared by palette tests and request building.
+
+### 11.3 State groups
+
+Keep these distinct:
+
+- **Server state:** user profiles, relationship pages, graph-query pages, validation results.
+- **Graph state:** nodes, edges, positions, semantic roles, fixed flags.
+- **View state:** camera, selection, hover, layout status, node-size multiplier, dispersion.
+- **UI state:** open dialog, command text, resolved references, inspector accordion state, notifications.
+
+Avoid copying full Graphology data into React state. Store IDs and small descriptors in React, then query the controller for graph details.
+
+## 12. Performance and safety limits
+
+Initial targets, to be adjusted after profiling with real data:
+
+- 60 frames per second while panning/zooming a 1,000-node, 5,000-edge settled graph on a typical development machine.
+- No main-thread task longer than 100 ms during a normal graph load.
+- Interactive force layout for views up to a profiled threshold; ForceAtlas2 worker beyond it.
+- Soft warning at 1,500 visible nodes or 7,500 edges.
+- Hard client cap at 3,000 visible nodes or 15,000 edges until larger views pass performance tests.
+- API pages capped at the backend maximum of 200.
+
+When an expansion would cross the soft cap, show the projected size and ask for confirmation. When it would cross the hard cap, explain how to narrow the equation instead of partially mutating the graph.
+
+Additional protections:
+
+- Abort stale search and graph requests.
+- Debounce autocomplete, but execute exact ID lookups immediately.
+- Batch Graphology attribute updates.
+- Use `scheduleRefresh` rather than synchronous refreshes on every interaction.
+- Hide most labels while the camera or layout is moving.
+- Consider hiding edges on camera movement only after usability testing; directional context may be more important than a small frame-rate gain.
+- Validate all API responses at the boundary so malformed numeric IDs cannot enter graph state.
+- Display truncation and `hasMore` clearly in the status bar and exports.
+
+## 13. Accessibility and usability
+
+- Every top-bar icon also has a text label or accessible name and tooltip.
+- Zoom, fit, import, export, and layout actions are keyboard reachable.
+- The command palette traps focus while open and returns focus on close.
+- The inspector and relationship accordions provide a DOM-based alternative to discovering node details on a canvas.
+- Maintain visible focus indicators and WCAG AA contrast for text and meaningful graph colors.
+- Do not rely on color alone for edge direction; use arrowheads and legend text.
+- Respect reduced-motion settings.
+- Announce import, query, layout, and export results through a polite live region.
+- Show shortcuts in a Help dialog, including the exact conditions under which Space opens search.
+
+## 14. Implementation phases
+
+### Phase 0: Compatibility and project skeleton
+
+Deliverables:
+
+- Initialize the Vite React TypeScript application with strict checks, linting, formatting, unit tests, and Playwright.
+- Select and pin mutually compatible Sigma, Graphology, layout, and export-image package versions.
+- Configure the development proxy and typed environment variables.
+- Add a small generated directed graph proving Sigma rendering, arrowheads, camera zoom, image export, Graphology mutation, and layout-worker cleanup.
+- Record baseline bundle size and a simple frame-rate measurement.
+
+Exit criteria:
+
+- Development server starts alongside the existing backend.
+- Type checking and test commands pass.
+- A smoke page renders, moves, and exports a graph without console errors or leaked workers.
+
+### Phase 1: Backend contracts needed by the UI
+
+Deliverables:
+
+- Add unified user autocomplete.
+- Add relationship counts.
+- Add non-mutating snapshot validation by reusing importer preflight logic.
+- Define `GraphExpressionAst` and add the bounded graph-query endpoint.
+- Add canonical standalone SQLite SQL export.
+- Add service, SQLite, PostgreSQL, HTTP, validation, authorization, pagination, and error-envelope tests.
+- Update root API documentation.
+
+Exit criteria:
+
+- Existing 14 backend tests still pass.
+- New routes behave the same under SQLite and the provider-neutral contract.
+- PostgreSQL SQL is covered structurally and remains pending live-service validation if no test database is available.
+- IDs survive every new response and export as exact strings.
+
+### Phase 2: Application shell and API client
+
+Deliverables:
+
+- Build responsive shell, top bar, canvas region, inspector, status bar, dialogs, and empty/error/loading states.
+- Implement the typed API client and consistent request-ID error display.
+- Add readiness polling with bounded retry behavior.
+- Add query cancellation and cache invalidation rules.
+
+Exit criteria:
+
+- The UI presents useful offline/backend-unavailable feedback.
+- No graph request fires automatically beyond readiness.
+- Same-origin development and production URL assumptions are documented.
+
+### Phase 3: Graph rendering and interaction
+
+Deliverables:
+
+- Implement `GraphController`, Graphology schema, Sigma renderer, directed arrow program, reducers, legend, and merge logic.
+- Add selected/hovered states and node-click inspector updates.
+- Implement node dragging with fixed-node behavior.
+- Implement wheel zoom, `+`, `-`, Fit, primary-stage pan, and secondary-stage pan.
+- Add graph clear and bounded page expansion.
+
+Exit criteria:
+
+- Directed relationships are visually correct.
+- Node drag never becomes camera pan.
+- Both left- and right-drag on empty canvas pan without triggering the browser context menu.
+- All renderer, captor, window, and graph listeners are disposed on teardown.
+
+### Phase 4: Force layout and visual controls
+
+Deliverables:
+
+- Implement the interactive force supervisor with fixed nodes.
+- Add the ForceAtlas2 worker fallback and threshold switch.
+- Add convergence/settle lifecycle, reheat triggers, layout status, pause/resume, and reduced-motion behavior.
+- Add dispersion and node-size controls with reset behavior and preference persistence.
+- Profile real sample graphs and tune thresholds/presets.
+
+Exit criteria:
+
+- Nodes disperse without overlap becoming the default state.
+- Neighboring nodes visibly respond when a node is moved in the interactive tier.
+- Layout work stops after settling and does not consume CPU indefinitely.
+- Settings update the current graph without destroying semantic node data or camera state.
+
+### Phase 5: User inspector and relationship expansion
+
+Deliverables:
+
+- Render username, name, permanent ID, copy action, timestamps, and counts.
+- Add lazy paginated Followers and Following accordions.
+- Add related-user selection and `Add this page to graph` actions.
+- Preserve edge direction and avoid duplicates when lists overlap.
+- Add optional current/historical timestamp context.
+
+Exit criteria:
+
+- Clicking any visible node updates one consistent inspector.
+- Opening one relationship list does not fetch the other.
+- Pagination, null usernames/names, failures, empty lists, and `hasMore` all render correctly.
+
+### Phase 6: Rofi-like search and set equations
+
+Deliverables:
+
+- Build the tokenizer, parser, formatter, autocomplete, user-reference resolver, syntax diagnostics, and AST serializer.
+- Add Space/Escape/Enter/arrow/Tab behavior and the clickable search fallback.
+- Add simple user-search mode and advanced equation mode in the same palette.
+- Connect valid AST requests to the graph-query endpoint and merge results atomically.
+- Show query description, result count, truncation, and `Load more results` in the status bar.
+
+Exit criteria:
+
+- Grammar precedence and ordered difference are deterministic and fully unit-tested.
+- Space never steals typing or button activation.
+- Invalid and ambiguous expressions cannot reach graph execution.
+- Nested set operations run in the backend rather than materializing full operand sets in the browser.
+
+### Phase 7: Snapshot import and exports
+
+Deliverables:
+
+- Build local-file snapshot preview, server validation, confirmation, import, cache invalidation, and error flows.
+- Build SQL export confirmation and download.
+- Build current-camera PNG export with resolution and fit options.
+- Add empty, truncated, too-large, replay, stale, conflict, authorization, and network-error handling.
+
+Exit criteria:
+
+- No snapshot changes the database before explicit confirmation.
+- A successful import can immediately refresh the imported subject.
+- SQL contains exactly the canonical currently displayed node/edge subset and retains IDs as text.
+- PNG matches the current camera view and does not include unintended UI chrome.
+
+### Phase 8: Hardening, accessibility, and release documentation
+
+Deliverables:
+
+- Run keyboard, screen-reader smoke, contrast, reduced-motion, touch, and high-DPI checks.
+- Run performance tests against representative small, medium, soft-cap, and hard-cap graphs.
+- Add end-to-end flows for all acceptance criteria.
+- Document installation, concurrent backend/frontend startup, proxying, importing, searching, exporting, shortcuts, limits, and troubleshooting.
+- Update `handoff.md` when the frontend is accepted.
+
+Exit criteria:
+
+- All frontend and backend tests pass.
+- There are no uncaught console errors, dangling workers, or sensitive data in logs/storage.
+- The documented acceptance checklist passes in Chromium and one additional browser engine.
+
+## 15. Test plan
+
+### 15.1 Unit tests
+
+- Digit-only IDs remain strings through API parsing, graph merge, selection, and export requests.
+- Node and edge merges are idempotent.
+- Directed edge keys and source/target mapping are correct.
+- Coordinate seeding is deterministic and never places every node at zero.
+- Node-size and dispersion transforms respect clamps.
+- Equation tokenizer, precedence, parentheses, aliases, malformed tokens, depth, token, and subject limits.
+- SQL export escaping for apostrophes, Unicode, null username/name, and very large IDs.
+- Space shortcut guards for every editable element.
+
+### 15.2 Component tests
+
+- Empty, loading, unavailable, unauthorized, error, and populated application states.
+- Node click updates the inspector.
+- Followers and Following load independently and paginate.
+- Command autocomplete resolves exact ID, username, and name prefix.
+- Import preview requires confirmation and shows replay/conflict states.
+- Export actions disable on an empty graph and warn on a truncated graph.
+- Layout controls update labels/values and reset correctly.
+
+### 15.3 Backend integration tests
+
+- Graph AST validation and parameterized execution for every operator/direction combination.
+- Nested expressions and ordered difference.
+- Current and historical evidence-edge correctness.
+- Duplicate subject normalization and 20-subject maximum.
+- Pagination ordering and `hasMore`.
+- Snapshot validation has zero database side effects.
+- SQL export re-queries canonical data, rejects nonexistent/mismatched edges, and preserves string IDs.
+- API-key protection and request IDs on every new route.
+
+### 15.4 Browser end-to-end tests
+
+1. Open an empty graph, press Space, search for a user, and load following.
+2. Drag a node and observe the graph settle around the new position.
+3. Pan with left drag and right drag; zoom with wheel, `+`, and `-`; then Fit.
+4. Click multiple nodes and verify the one inspector updates correctly.
+5. Open and paginate followers/following, then add a page to the graph.
+6. Execute a nested intersection/difference expression and verify directed evidence edges.
+7. Change dispersion and node size, then reset them.
+8. Validate and import a snapshot, then refresh the subject.
+9. Download SQL and verify its metadata, rows, and string IDs.
+10. Download PNG and compare dimensions/current-camera framing.
+11. Repeat core navigation with keyboard only and reduced motion enabled.
+
+### 15.5 Performance tests
+
+- Measure renderer frame time and memory at 100/500, 1,000/5,000, 1,500/7,500, and 3,000/15,000 node/edge scales.
+- Measure time to first render, layout convergence, graph merge, inspector selection, and export.
+- Confirm search input and UI controls remain responsive while the layout worker runs.
+- Confirm old workers, renderer canvases, request caches, and object URLs are released after graph reset and export.
+
+## 16. Acceptance checklist
+
+The frontend is complete for version 1 when all of the following are true:
+
+- Users render as Sigma nodes backed by a directed Graphology graph.
+- Follow relationships render once as directed follower-to-followed edges.
+- Nodes automatically disperse, react to layout changes, and are draggable.
+- Mouse-wheel/trackpad and `+`/`-` zoom work within sensible limits.
+- Left-drag and right-drag on empty canvas pan the view.
+- Clicking a node opens or updates a side panel with Username, Name, and Instagram ID.
+- Followers and Following lists are independently expandable and paginated.
+- Space opens a Rofi-like palette without interfering with normal text entry.
+- The palette accepts documented set equations and executes them server-side.
+- The current displayed graph can be downloaded as a standalone SQLite SQL file.
+- The current graph camera view can be saved as PNG.
+- A local snapshot can be previewed, validated, confirmed, and imported through the existing transactional backend.
+- Dispersion strength and node-size controls update the live graph.
+- Large or truncated graph views are clearly bounded and never cause an automatic full-database load.
+- Permanent Instagram IDs remain exact strings from database through UI and export.
+- All relevant automated tests and the documented manual browser checks pass.
+
+## 17. Known risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Organic force layout becomes expensive on dense graphs | Bound the displayed graph, profile thresholds, switch to Barnes-Hut ForceAtlas2 worker, and stop after settling |
+| Layout worker overwrites a dragged node | Use fixed-node interactive force for normal views; pause/restart ForceAtlas2 around drag in the large tier |
+| Right-button pan conflicts with browser context menus or Sigma rotation | Disable mouse rotation and scope context-menu suppression to the graph stage |
+| Set-query result users do not explain why they matched | Return bounded directed evidence edges with the graph-query response |
+| Frontend SQL generation produces incorrect escaping or stale data | Generate SQL on the backend after re-querying canonical records |
+| Exported subgraph is mistaken for full relationship history | Use standalone export tables and explicit subset/query/truncation metadata |
+| Snapshot preview diverges from import validation | Extract and reuse the backend import preflight logic |
+| Space shortcut harms text input or accessibility | Guard editable/focused elements, provide a clickable alternative, and test keyboard behavior |
+| API and frontend are served on different origins | Use the Vite development proxy and same-origin production reverse proxy |
+| Browser bundle exposes an API key | Never bake credentials into the bundle; terminate auth at the deployment proxy |
+| Dense labels and edges make the graph unreadable | Render labels selectively, dim unrelated elements, provide a legend, and expose bounded expansion |
+
+## 18. Later enhancements, outside version 1
+
+- Scraper inbox/manifest that lists newly produced snapshots without using a file picker.
+- Saved named graph views and camera/layout state.
+- Historical timeline playback.
+- Edge-click relationship history.
+- Community detection, coloring, and centrality-based sizing.
+- Cursor pagination if offset drift becomes a practical issue.
+- PostgreSQL-targeted SQL export.
+- GEXF, GraphML, CSV, and JSON exports.
+- Permanent node pinning and graph annotations.
+- Shareable read-only query links with a deployment-specific authorization policy.
+
+## 19. Technical references
+
+- Sigma interaction events: <https://www.sigmajs.org/docs/advanced/events/>
+- Sigma camera API: <https://www.sigmajs.org/docs/typedoc/sigma/src/classes/Camera/>
+- Sigma lifecycle and scheduled refreshes: <https://www.sigmajs.org/docs/advanced/lifecycle/>
+- Sigma image export: <https://v4.sigmajs.org/how-to/technical/export-image/>
+- Graphology overview and directed graph model: <https://graphology.github.io/>
+- Graphology interactive force layout: <https://graphology.github.io/standard-library/layout-force.html>
+- Graphology ForceAtlas2 worker and settings: <https://graphology.github.io/standard-library/layout-forceatlas2.html>

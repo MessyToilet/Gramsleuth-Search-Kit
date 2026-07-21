@@ -1,5 +1,6 @@
 import type {
   FollowPeriod,
+  GraphPage,
   Page,
   PageRequest,
   RelationshipDirection,
@@ -48,6 +49,12 @@ export interface GraphQueries {
     operation: SetOperation,
     page?: PageRequest,
   ): Promise<Page<User>>;
+  combineCurrentGraph(
+    subjectIds: readonly string[],
+    direction: RelationshipDirection,
+    operation: SetOperation,
+    page?: PageRequest,
+  ): Promise<GraphPage>;
 }
 
 export interface DataService {

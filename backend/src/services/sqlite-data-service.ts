@@ -87,6 +87,20 @@ class SqliteGraphQueries implements GraphQueries {
       page,
     );
   }
+
+  async combineCurrentGraph(
+    subjectIds: readonly string[],
+    direction: RelationshipDirection,
+    operation: SetOperation,
+    page: PageRequest = {},
+  ) {
+    return this.repository.combineCurrentGraph(
+      subjectIds,
+      direction,
+      operation,
+      page,
+    );
+  }
 }
 
 export class SqliteDataService implements DataService {

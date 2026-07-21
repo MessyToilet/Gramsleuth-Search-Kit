@@ -1,6 +1,8 @@
 import type { Pool } from 'pg';
 
 import type {
+  DirectedGraphEdge,
+  GraphPage,
   PageRequest,
   RelationshipDirection,
   SetOperation,
@@ -85,5 +87,47 @@ export class PostgresGraphRepository implements GraphQueries {
       subjectIds,
       page,
     );
+  }
+
+  async combineCurrentGraph(
+    subjectIds: readonly string[],
+    direction: RelationshipDirection,
+    operation: SetOperation,
+    page: PageRequest = {},
+  ): Promise<GraphPage> {
+    const users = await this.combineCurrentRelationships(
+      subjectIds,
+      direction,
+      operation,
+      page,
+    );
+    const resultIds = users.items.map((user) => user.id);
+    if (resultIds.length === 0) {
+      return { ...users, edges: [] };
+    }
+
+    const subjectPlaceholders = subjectIds.map((_, index) => `$${index + 1}`);
+    const resultPlaceholders = resultIds.map(
+      (_, index) => `$${subjectIds.length + index + 1}`,
+    );
+    const subjectColumn = direction === 'outgoing' ? 'follower_id' : 'followed_id';
+    const resultColumn = direction === 'outgoing' ? 'followed_id' : 'follower_id';
+    const result = await this.pool.query<{
+      readonly follower_id: string;
+      readonly followed_id: string;
+    }>(`
+      SELECT follower_id, followed_id
+      FROM follow_periods
+      WHERE ended_at IS NULL
+        AND ${subjectColumn} IN (${subjectPlaceholders.join(', ')})
+        AND ${resultColumn} IN (${resultPlaceholders.join(', ')})
+      ORDER BY follower_id, followed_id
+    `, [...subjectIds, ...resultIds]);
+    const edges: DirectedGraphEdge[] = result.rows.map((row) => ({
+      followerId: row.follower_id,
+      followedId: row.followed_id,
+    }));
+
+    return { ...users, edges };
   }
 }

@@ -1,11 +1,13 @@
 # Gramsleuth project handoff
 
-**Handoff date:** July 20, 2026
+**Handoff date:** July 21, 2026
 
 **Backend version:** `0.1.0`
-**Status:** Version 1 database architecture, data-access layer, and Python
-snapshot producer complete; API, live collector validation, sample-data
-profiling, crawler work, and frontend remain.
+**Frontend version:** `0.1.0`
+**Status:** Version 1 backend, HTTP API, snapshot producer, and the first usable
+Sigma/Graphology frontend slice are implemented. Live PostgreSQL verification,
+large-graph/browser profiling, nested set expressions, crawler work, and
+production deployment remain.
 
 ## Executive summary
 
@@ -30,6 +32,11 @@ PostgreSQL database without modifying the source.
 The current local development database exists at
 `backend/data/gramsleuth.sqlite`. It has migration `001_initial` applied and
 contains no users, periods, or imported snapshots. It is ready for sample data.
+
+The frontend now renders bounded directed graph views with Sigma.js and
+Graphology. It supports force-directed node movement, drag and camera controls,
+user inspection, paginated relationship expansion, server-side set operations,
+snapshot import, displayed-subgraph SQL export, and current-camera PNG export.
 
 ## Completed work
 
@@ -179,6 +186,8 @@ provider-specific repositories.
 - Exposes version 1 user ID/username lookup, name-prefix search, current and
   historical following/follower queries, directed-pair history, graph set
   operations, and transactional snapshot import routes.
+- Adds `/api/v1/graph/view`, which returns paginated set-operation users and the
+  canonical current directed edges connecting those users to the subjects.
 - Supports bounded `limit`/`offset` pagination and optional historical `at`
   timestamps.
 - Enforces JSON content types and a configurable request-body limit.
@@ -190,6 +199,32 @@ provider-specific repositories.
 - Refuses non-loopback binding without an API key of at least 16 characters.
 - Closes the HTTP listener and data service during `SIGINT`/`SIGTERM` shutdown,
   with a bounded forced-connection close.
+
+### Sigma/Graphology frontend
+
+- Initializes a strict Vite, React, and TypeScript frontend under `frontend/`.
+- Uses permanent Instagram ID strings as Graphology node keys and renders
+  directed arrow edges with Sigma.js.
+- Provides an organic `graphology-layout-force` supervisor with fixed-node
+  dragging, adjustable dispersion, adjustable node size, pause/resume, and
+  automatic convergence.
+- Supports mouse-wheel zoom, animated `+`/`-` zoom, Fit, standard left-drag
+  stage panning, and scoped right-drag stage panning.
+- Highlights incoming and outgoing edges around the selected node and dims
+  unrelated graph elements through Sigma reducers.
+- Opens or updates a right-side user inspector with username, name, permanent
+  ID, observation timestamps, and lazy paginated Followers/Following lists.
+- Opens a Rofi-like command palette with Space without stealing input/button
+  behavior. Plain search supports exact username, permanent ID, and name prefix.
+- Supports bounded same-direction set equations with one operator: union (`|`),
+  intersection (`&`), or ordered difference (`-`). Execution remains in SQL.
+- Uses `/api/v1/graph/view` so displayed set results include only true current
+  evidence edges instead of inferred or fabricated edges.
+- Previews local version 1 JSON files and requires explicit confirmation before
+  calling the transactional snapshot-import endpoint.
+- Exports the current displayed subset into standalone namespaced SQLite tables
+  and exports the current Sigma camera view as PNG.
+- Uses the Vite development proxy for same-origin-style local API access.
 
 ### JSON validation and normalization
 
@@ -515,6 +550,19 @@ The API and database commands load `backend/.env` when it exists. Without
 `.env`, they default to local SQLite and the API binds to localhost without
 bearer authentication.
 
+Run from `frontend/` after starting the backend API:
+
+```powershell
+npm install
+npm run typecheck
+npm test
+npm run build
+npm run dev
+```
+
+The frontend development URL is `http://127.0.0.1:5173`; `/api` and `/health`
+are proxied to the backend at `http://127.0.0.1:3000`.
+
 Run the Python snapshot producer from the repository root after installing
 `requirments.txt` into the local environment:
 
@@ -562,6 +610,13 @@ can be invoked explicitly if the normal `npm` command fails.
 | `backend/src/tests/` | Automated tests |
 | `backend/examples/snapshot.example.json` | Example valid input |
 | `backend/.env.example` | Safe configuration template |
+| `frontend/Plan.md` | Detailed frontend architecture and implementation plan |
+| `frontend/src/App.tsx` | Application shell, search, import/export, and view state |
+| `frontend/src/GraphCanvas.tsx` | Sigma renderer, Graphology graph, force layout, drag, and camera controls |
+| `frontend/src/UserInspector.tsx` | User details and paginated relationship expansion |
+| `frontend/src/search.ts` | Version 1 set-equation parser and subject resolution |
+| `frontend/src/exportSql.ts` | Displayed-subgraph standalone SQLite export |
+| `frontend/src/styles.css` | Responsive application visual system |
 | `bot/scraper/fetch.py` | Instagram pagination and version 1 user normalization |
 | `bot/scraper/scrape.py` | Complete snapshot construction and atomic output |
 | `bot/scraper/__main__.py` | Snapshot producer command-line entry point |
@@ -587,7 +642,8 @@ The final local verification passed all 14 automated backend tests:
 - First follow, unfollow, re-follow, replay, stale input, rollback, and username
   transfer behavior
 - HTTP health/readiness, authentication, user/search, relationship/history,
-  graph, snapshot import, request ID, logging, and body-limit behavior
+  graph, graph-view evidence edges, snapshot import, request ID, logging, and
+  body-limit behavior
 
 Additional checks completed:
 
@@ -612,6 +668,10 @@ Additional checks completed:
 - The guarded SQLite backup command completed against the current development
   database and the resulting copy passed integrity, foreign-key, and row-count
   verification.
+- Frontend strict TypeScript checking passes.
+- Frontend production bundling succeeds with Vite 8.
+- All 4 frontend unit tests pass for set-equation parsing, validation limits,
+  large string ID preservation, and SQL text escaping.
 
 ## Known limitations and deferred validation
 
@@ -634,7 +694,23 @@ Additional checks completed:
 - The HTTP server does not terminate TLS, configure cross-origin access, or
   enforce rate limits. It binds to localhost by default and requires an HTTPS
   reverse proxy plus a deployment security policy before remote exposure.
-- There is no frontend yet.
+- The frontend has not yet been visually exercised against a populated
+  persistent database in the browser. Large-graph thresholds, touch behavior,
+  right-drag direction, PNG output, and force presets need live UI validation.
+- Version 1 set equations accept only one relationship direction and one
+  operator per equation. Parentheses, mixed operators, and nested AST execution
+  remain deferred.
+- The frontend currently assumes a local API without `GRAMSLEUTH_API_KEY`.
+  Production needs a same-origin authentication boundary rather than a key
+  embedded in browser assets.
+- SQL export is generated from the already loaded displayed subset. It uses
+  standalone namespaced tables and is not a canonical database backup or a
+  complete relationship-history export.
+- The interactive layout currently uses `graphology-layout-force` only. The
+  planned ForceAtlas2 worker fallback and measured soft/hard graph caps remain.
+- Snapshot preview performs only safe local summarization; authoritative
+  validation occurs on confirmed import. A non-mutating server preflight route
+  is still deferred.
 - There is no partial/non-authoritative observation importer.
 - There is no dual-write replication or PostgreSQL-to-SQLite transfer command.
 - SQLite has guarded backup and verification commands, but restore remains a
@@ -708,13 +784,26 @@ Additional checks completed:
 
 ### Frontend
 
-Frontend work remains intentionally deferred until the API and sample-data
-behavior are established.
+1. Start the backend and frontend against a populated development database and
+   manually verify search, drag, left/right pan, wheel/button zoom, inspector,
+   import, SQL export, and PNG export.
+2. Add Playwright coverage for the accepted interaction flows after live UI
+   behavior is confirmed.
+3. Profile realistic graphs, establish visible node/edge caps, and add the
+   ForceAtlas2 Barnes-Hut worker fallback.
+4. Add a non-mutating snapshot-validation endpoint before expanding import UX.
+5. Move SQL export to a canonical backend route if it becomes an archival or
+   cross-provider interchange feature.
+6. Add a validated nested set-expression AST and SQL compiler when mixed or
+   nested equations are required.
+7. Design the production same-origin HTTPS and authentication deployment.
 
 ## Handoff acceptance statement
 
 The version 1 database, import, query, and HTTP API layers can be treated as
-complete for local development and frontend integration. The Python snapshot
+complete for local development. The initial version 1 frontend is functional,
+strictly typed, unit-tested, and production-buildable, but still needs live
+browser verification and performance profiling before UI acceptance. The Python snapshot
 producer has completed offline tests, live endpoint probes, one complete
 authenticated scrape, and a disposable SQLite import/replay check; the crawler
 remains deferred. Local SQLite and the HTTP boundary are verified end to end.

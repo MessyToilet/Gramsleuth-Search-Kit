@@ -1,0 +1,31 @@
+{
+  "name": "gramsleuth-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sigma/export-image": "3.0.0",
+    "graphology": "0.26.0",
+    "graphology-layout-force": "0.2.4",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "sigma": "3.0.3"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.0.3",
+    "typescript": "7.0.2",
+    "vite": "8.1.5",
+    "vitest": "4.1.10"
+  }
+}

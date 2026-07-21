@@ -42,10 +42,19 @@ Implemented:
 - HTTP API with health/readiness, user, relationship, graph, and snapshot routes
 - Request IDs, structured request logs, JSON errors, body limits, optional
   bearer authentication, and graceful shutdown
+- Sigma.js and Graphology frontend with directed edges, draggable nodes,
+  force-directed dispersion, camera controls, and a responsive user inspector
+- Space-activated user and set-operation search, paginated relationship
+  expansion, transactional snapshot import, displayed-subgraph SQL export, and
+  current-camera PNG export
+- Graph-view API responses that include the canonical directed evidence edges
+  for each paginated set-operation result
 
 Not implemented yet:
 
-- Frontend
+- Nested or mixed-operator set-expression execution
+- Frontend bearer-key entry and production same-origin authentication proxy
+- Live browser profiling and automated end-to-end interaction tests
 - Redis-backed crawler completion and a true mobile-session scraper transport
 - Live PostgreSQL service verification and production backup/restore procedures
 
@@ -72,7 +81,7 @@ bot/
   scraper/                     Existing Python Instagram collection code
   crawler/                     Existing Python crawling code
 
-frontend/                      Reserved for the future UI
+frontend/                      Vite, React, Sigma.js, and Graphology UI
 GRAMSLEUTH_PROJECT_BRIEF.md     Architecture and implementation brief
 ```
 
@@ -117,6 +126,40 @@ npm run db:init
 
 Generated SQLite files, build output, dependencies, `.env`, and collected data
 are excluded from Git.
+
+## Frontend setup
+
+The frontend is a separate Vite application. Start the backend API first, then
+open a second PowerShell window from the repository root:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. The development server proxies `/api` and
+`/health` to `http://127.0.0.1:3000`, so the backend does not need permissive
+cross-origin settings for local use.
+
+The current local frontend expects the API to run without
+`GRAMSLEUTH_API_KEY`. A production deployment should keep the browser and API
+on one HTTPS origin and enforce authentication at that boundary rather than
+embedding a bearer key in frontend files.
+
+Press Space while focus is outside an input or dialog to search by exact
+username, permanent Instagram ID, or name prefix. The same palette accepts
+bounded same-direction set equations:
+
+```text
+following(@alice) & following(@bob)
+followers(@alice) | followers(@bob)
+following(@alice) - following(@bob)
+```
+
+Version 1 supports one direction and one operator per equation. Set operations
+execute in the backend, and `/api/v1/graph/view` returns the result users plus
+only the current directed edges that prove membership for the displayed page.
 
 ## Database deployment modes
 
@@ -409,6 +452,7 @@ authenticated HTTPS reverse proxy before exposing it outside the machine.
 | `GET` | `/api/v1/users/:id/followers` | Current or historical incoming relationships |
 | `GET` | `/api/v1/relationships/history` | Directed-pair relationship history |
 | `POST` | `/api/v1/graph/combine` | Union, intersection, or difference |
+| `POST` | `/api/v1/graph/view` | Set-operation users plus directed evidence edges |
 | `POST` | `/api/v1/snapshots` | Validate and transactionally import a complete snapshot |
 
 List routes accept `limit` and `offset`; relationship routes additionally accept
@@ -434,6 +478,15 @@ npm run db:verify:sqlite -- C:\path\to\backup.sqlite
 npm run db:transfer:postgresql  # Copy an existing SQLite DB to empty PostgreSQL
 ```
 
+Run these commands from `frontend/`:
+
+```powershell
+npm run dev         # Start the local UI and API proxy
+npm run typecheck   # Check strict frontend TypeScript
+npm test            # Run parser and SQL-export unit tests
+npm run build       # Produce the production frontend bundle
+```
+
 Current automated coverage includes:
 
 - Numeric-ID rejection
@@ -454,6 +507,7 @@ Current automated coverage includes:
 - Current and as-of-time relationship queries
 - Unfollow and re-follow history
 - Union, intersection, and difference operations
+- Paginated graph-view evidence-edge responses
 - Repository input and page-limit validation
 - SQLite provider selection and async service compatibility
 - PostgreSQL configuration validation and row mapping
@@ -502,7 +556,13 @@ account and relationship data and should remain in ignored local data storage.
 5. Establish managed PostgreSQL backup/restore and deployment-wide retention and
    disaster-recovery procedures; local SQLite backup and verification commands
    are implemented.
-6. Build the frontend against the version 1 API.
+6. Profile the Sigma/Graphology frontend with representative large snapshots,
+   add browser end-to-end tests, and tune graph caps and the ForceAtlas2
+   fallback threshold.
+7. Add a validated nested set-expression AST endpoint if mixed or nested
+   equations are required.
+8. Move displayed-subgraph SQL generation to a canonical backend export route
+   before treating it as a cross-provider archival format.
 
 ## Documentation maintenance
 

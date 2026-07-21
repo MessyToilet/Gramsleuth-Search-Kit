@@ -31,5 +31,14 @@ export interface Page<T> {
   readonly hasMore: boolean;
 }
 
+export interface DirectedGraphEdge {
+  readonly followerId: UserId;
+  readonly followedId: UserId;
+}
+
+export interface GraphPage extends Page<User> {
+  readonly edges: readonly DirectedGraphEdge[];
+}
+
 export type RelationshipDirection = 'incoming' | 'outgoing';
 export type SetOperation = 'union' | 'intersection' | 'difference';

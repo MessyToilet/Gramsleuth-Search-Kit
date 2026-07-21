@@ -313,6 +313,22 @@ async function route(
     return;
   }
 
+  if (method === 'POST' && url.pathname === '/api/v1/graph/view') {
+    const body = parseGraphBody(await readJsonBody(request, config.maxBodyBytes));
+    sendJson(
+      response,
+      200,
+      await service.graph.combineCurrentGraph(
+        body.subjectIds,
+        body.direction,
+        body.operation,
+        { ...(body.limit === undefined ? {} : { limit: body.limit }), ...(body.offset === undefined ? {} : { offset: body.offset }) },
+      ),
+      id,
+    );
+    return;
+  }
+
   if (method === 'POST' && url.pathname === '/api/v1/snapshots') {
     const input = await readJsonBody(request, config.maxBodyBytes);
     sendJson(response, 200, await service.importSnapshot(input), id);
