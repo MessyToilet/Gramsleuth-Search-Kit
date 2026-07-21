@@ -1,6 +1,5 @@
 import { downloadAsPNG } from '@sigma/export-image';
 import { DirectedGraph } from 'graphology';
-import ForceSupervisor from 'graphology-layout-force/worker';
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import Sigma from 'sigma';
 import { EdgeArrowProgram } from 'sigma/rendering';
@@ -11,6 +10,7 @@ import type {
   GraphView,
 } from './domain';
 import { userLabel } from './domain';
+import type { GraphForceSettings } from './layout';
 import { forceSettings, graphBuildOrder, growthPosition } from './layout';
 
 const COLORS = {
@@ -24,6 +24,130 @@ const COLORS = {
 };
 
 type AppGraph = DirectedGraph<GraphNodeAttributes, GraphEdgeAttributes>;
+
+interface LayoutController {
+  isRunning(): boolean;
+  start(): void;
+  stop(): void;
+  kill(): void;
+}
+
+interface Velocity {
+  x: number;
+  y: number;
+}
+
+function createLayoutController(
+  graph: AppGraph,
+  settings: GraphForceSettings,
+): LayoutController {
+  const velocities = new Map<string, Velocity>();
+  let frameId: number | null = null;
+  let running = false;
+
+  const runFrame = (): void => {
+    if (!running) return;
+    const nodes = graph.nodes();
+    const forces = new Map<string, Velocity>();
+    for (const node of nodes) forces.set(node, { x: 0, y: 0 });
+
+    for (let leftIndex = 0; leftIndex < nodes.length; leftIndex += 1) {
+      const left = nodes[leftIndex];
+      if (!left) continue;
+      const leftX = graph.getNodeAttribute(left, 'x');
+      const leftY = graph.getNodeAttribute(left, 'y');
+      for (let rightIndex = leftIndex + 1; rightIndex < nodes.length; rightIndex += 1) {
+        const right = nodes[rightIndex];
+        if (!right) continue;
+        let dx = graph.getNodeAttribute(right, 'x') - leftX;
+        let dy = graph.getNodeAttribute(right, 'y') - leftY;
+        let distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared < 1) {
+          const angle = ((leftIndex + 1) * 2.399963 + rightIndex) % (Math.PI * 2);
+          dx = Math.cos(angle);
+          dy = Math.sin(angle);
+          distanceSquared = 1;
+        }
+        const distance = Math.sqrt(distanceSquared);
+        const magnitude = settings.repulsion / Math.max(distanceSquared, 64);
+        const forceX = (dx / distance) * magnitude;
+        const forceY = (dy / distance) * magnitude;
+        const leftForce = forces.get(left);
+        const rightForce = forces.get(right);
+        if (leftForce) {
+          leftForce.x -= forceX;
+          leftForce.y -= forceY;
+        }
+        if (rightForce) {
+          rightForce.x += forceX;
+          rightForce.y += forceY;
+        }
+      }
+    }
+
+    graph.forEachEdge((_edge, _attributes, source, target) => {
+      const dx = graph.getNodeAttribute(target, 'x') - graph.getNodeAttribute(source, 'x');
+      const dy = graph.getNodeAttribute(target, 'y') - graph.getNodeAttribute(source, 'y');
+      const distance = Math.max(1, Math.hypot(dx, dy));
+      const magnitude = (distance - settings.springLength) * settings.springStrength;
+      const forceX = (dx / distance) * magnitude;
+      const forceY = (dy / distance) * magnitude;
+      const sourceForce = forces.get(source);
+      const targetForce = forces.get(target);
+      if (sourceForce) {
+        sourceForce.x += forceX;
+        sourceForce.y += forceY;
+      }
+      if (targetForce) {
+        targetForce.x -= forceX;
+        targetForce.y -= forceY;
+      }
+    });
+
+    graph.updateEachNodeAttributes((node, attributes) => {
+      const previous = velocities.get(node) ?? { x: 0, y: 0 };
+      const force = forces.get(node) ?? { x: 0, y: 0 };
+      let velocityX = (previous.x + force.x) * settings.damping;
+      let velocityY = (previous.y + force.y) * settings.damping;
+      const speed = Math.hypot(velocityX, velocityY);
+      if (speed > settings.maxMove) {
+        velocityX = (velocityX / speed) * settings.maxMove;
+        velocityY = (velocityY / speed) * settings.maxMove;
+      }
+      velocities.set(node, { x: velocityX, y: velocityY });
+      return {
+        ...attributes,
+        x: attributes.x + velocityX,
+        y: attributes.y + velocityY,
+      };
+    }, { attributes: ['x', 'y'] });
+
+    for (const node of velocities.keys()) {
+      if (!graph.hasNode(node)) velocities.delete(node);
+    }
+    frameId = window.requestAnimationFrame(runFrame);
+  };
+
+  return {
+    isRunning: () => running,
+    start: () => {
+      if (running) return;
+      running = true;
+      runFrame();
+    },
+    stop: () => {
+      running = false;
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
+      frameId = null;
+    },
+    kill: () => {
+      running = false;
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
+      frameId = null;
+      velocities.clear();
+    },
+  };
+}
 
 export interface GraphCanvasHandle {
   zoomIn(): void;
@@ -44,6 +168,7 @@ interface GraphCanvasProps {
   readonly layoutPaused: boolean;
   readonly onSelect: (nodeId: string | null) => void;
   readonly onLayoutStateChange: (running: boolean) => void;
+  readonly onBuildProgress: (renderedNodeCount: number) => void;
 }
 
 function roleFor(view: GraphView, id: string): GraphNodeAttributes['role'] {
@@ -101,13 +226,14 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     layoutPaused,
     onSelect,
     onLayoutStateChange,
+    onBuildProgress,
   },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<AppGraph>(new DirectedGraph({ allowSelfLoops: false, multi: false }));
   const rendererRef = useRef<Sigma<GraphNodeAttributes, GraphEdgeAttributes> | null>(null);
-  const layoutRef = useRef<ForceSupervisor<GraphNodeAttributes, GraphEdgeAttributes> | null>(null);
+  const layoutRef = useRef<LayoutController | null>(null);
   const selectedRef = useRef<string | null>(selectedId);
   const pausedRef = useRef(layoutPaused);
   const restartLayoutRef = useRef<() => void>(() => undefined);
@@ -135,10 +261,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       return;
     }
 
-    const layout = new ForceSupervisor<GraphNodeAttributes, GraphEdgeAttributes>(graph, {
-      isNodeFixed: 'fixed',
-      settings: forceSettings(graph.order, dispersion),
-    });
+    const layout = createLayoutController(graph, forceSettings(graph.order, dispersion));
     layoutRef.current = layout;
     onLayoutStateChange(true);
     layout.start();
@@ -189,10 +312,20 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       if (renderer) fitCamera(renderer, graphRef.current);
     },
     center: () => {
-      const camera = rendererRef.current?.getCamera();
-      if (!camera) return;
+      const renderer = rendererRef.current;
+      const camera = renderer?.getCamera();
+      if (!renderer || !camera) return;
+      const selected = selectedRef.current;
+      const position = selected && graphRef.current.hasNode(selected)
+        ? renderer.getNodeDisplayData(selected)
+        : null;
       void camera.animate(
-        { x: 0.5, y: 0.5, angle: 0, ratio: camera.getState().ratio },
+        {
+          x: position?.x ?? 0.5,
+          y: position?.y ?? 0.5,
+          angle: 0,
+          ratio: camera.getState().ratio,
+        },
         { duration: 220 },
       );
     },
@@ -290,6 +423,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     layoutRef.current?.kill();
     layoutRef.current = null;
     graph.clear();
+    onBuildProgress(0);
 
     const steps = graphBuildOrder(view, selectedRef.current);
     const incidentEdges = new Map<string, typeof view.edges>();
@@ -346,6 +480,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       }
       if (graph.order === 2 && !pausedRef.current) rebuildLayout(false);
       stepIndex += 1;
+      onBuildProgress(stepIndex);
       buildTimerRef.current = window.setTimeout(addNextNode, 24);
     };
 

@@ -524,34 +524,39 @@ port 3000. For this initial local workflow, leave `GRAMSLEUTH_API_KEY` unset.
 
 Basic workflow:
 
-1. Wait for the status bar to report the complete current node and edge counts.
-   Every imported user and active connection is displayed by default.
-2. Press Space or choose **Search graph**, then enter a username, Instagram ID,
-   or name prefix. Use Up/Down and Enter to locate a result in the graph.
-3. Select a user, then toggle Followers or Following. The controls stay visible
-   and remove or restore all current relationships in that direction.
-4. Click nodes to update the inspector. Opening Followers or Following loads
-   the complete list automatically; there is no `Load more` cap.
-5. Click a node to select it, left-drag to pan the view, and scroll or use
-   `+`/`-` to zoom. Nodes are positioned by the layout and are not draggable.
-   Press Escape outside the search dialog
-   to return to the graph's center without changing zoom, or use **Fit** to see
-   the entire displayed graph.
-6. Use the Layout menu to change dispersion, node size, and line thickness.
-7. Use **Export SQL** for a standalone copy of the currently displayed subset,
+1. Wait for the empty Build screen to appear. The complete current network is
+   cached for totals and **Show all**, but it is not drawn automatically.
+2. Choose **Build**, enter a username, Instagram ID, or name, and use Up/Down
+   and Enter to choose the root. The root and all of its current followers and
+   following connections are built one node at a time.
+3. Click a node to select it and update the inspector. Opening Followers or
+   Following loads the complete list automatically; there is no `Load more`
+   cap. Use the persistent Followers and Following toggles to expand or collapse
+   either complete direction for the selected user.
+4. Press Space for general search. Searching for a user already on the canvas
+   selects and centers it; choosing a user outside the current view starts a new
+   root build. Up/Down and Enter work in both search modes.
+5. Choose **Show all** to progressively render every current user and active
+   connection. The lower-left node count includes the percentage of the total
+   network that has been built so far.
+6. Left-drag to pan the view, and scroll or use `+`/`-` to zoom. Nodes are
+   positioned by the layout and are not draggable. Press Escape outside the
+   search dialog to center the selected or search-chosen node without changing
+   zoom, or use **Fit** to see the entire displayed graph.
+7. Use the Layout menu to change dispersion, node size, and line thickness.
+8. Use **Export SQL** for a standalone copy of the currently displayed subset,
    or **Save image** for the current graph camera view.
-8. Press `Ctrl+Z` (or `Cmd+Z` on macOS) outside text fields to undo the most
-   recent graph search, expansion, or relationship-layer toggle. Snapshot
-   imports are database mutations and are not undone by this shortcut.
-9. After a set equation replaces the view, choose **Show all** to restore every
-   current user and connection.
+9. The lower-right corner shows the `Ctrl+Z`/`Cmd+Z` hint. Press the shortcut
+   outside text fields to undo the most recent graph search, expansion, or
+   relationship layer toggle. Snapshot imports are database mutations and are
+   not undone.
 
 Set-operation views contain only result nodes and users participating in their
-evidence edges. The default complete graph is laid out on an unbounded plane,
-so larger networks occupy more pannable space instead of being compressed into
-the same fixed footprint. Views reveal one node at a time, beginning with the
-selected user or the alphabetically first user and following connections before
-starting unrelated components.
+evidence edges. All graph views use an unbounded coordinate plane, so larger
+networks occupy more pannable space instead of being compressed into the same
+fixed footprint. Views reveal one node at a time, beginning with the selected
+or root user, or the alphabetically first user when neither exists, and follow
+connections before starting unrelated components.
 
 The Space palette also accepts one-direction, one-operator set equations:
 

@@ -43,9 +43,10 @@ future API handlers do not depend on a database driver.
 - Usernames are case-insensitively unique in the current user state.
 - The selected provider is the persistent source of truth: local SQLite by
   default or managed PostgreSQL for external hosting. Never write to both
-  providers for the same deployment. Version 1 loads every current user and
-  active directed edge into the frontend as its default graph; set operations
-  may then replace that view with a computed result.
+  providers for the same deployment. Version 1 caches every current user and
+  active directed edge for totals and the optional Show all view, while the
+  visible default is a Build workflow rooted at a user chosen by the operator.
+  Set operations may replace the current visible view with a computed result.
 - Select the provider with `GRAMSLEUTH_DATABASE_PROVIDER=sqlite|postgresql`.
   PostgreSQL requires `DATABASE_URL`; credentials must not be logged or
   committed.
@@ -576,14 +577,16 @@ The frontend should:
 
 - Search for users
 - Select one or more users
-- Load every current user and active edge as the default view
+- Cache every current user and active edge for totals and Show all
+- Start the visible graph from a chosen root user and progressively expand that
+  user's complete Followers and Following connections
 - Request current or historical graph results from the backend
 - Display directed edges clearly
 - Offer union, intersection, and difference operations
 - Traverse backend pages until Followers, Following, and set-operation results
   are complete
-- Allow a computed set result to replace the default view and provide a way to
-  restore the complete current graph
+- Allow a computed set result to replace the current view and provide Show all
+  as a way to restore the complete current graph
 
 Sigma.js or Cytoscape.js are appropriate visualization candidates, but the
 database and API should be built before choosing the renderer.

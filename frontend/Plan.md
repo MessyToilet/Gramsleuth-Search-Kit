@@ -1,14 +1,14 @@
-# Gramsleuth Graph Explorer Frontend Plan
+# Gramsleuth Social Network Analyzer Frontend Plan
 
 ## 1. Goal
 
-Build a local-first TypeScript web application that uses Graphology as the in-memory graph model and Sigma.js as the WebGL renderer. The application will progressively display every current Instagram user as a selectable node and every active follow relationship as a directed edge by default, provide an Obsidian-like force-directed layout, apply server-side set queries as alternate views, and support graph import and export workflows.
+Build a local-first TypeScript web application that uses Graphology as the in-memory graph model and Sigma.js as the WebGL renderer. The application starts with an operator-chosen root user, progressively builds relationship neighborhoods, optionally displays the complete current Instagram network through Show all, provides an Obsidian-like force-directed layout, applies server-side set queries as alternate views, and supports graph import and export workflows.
 
 This plan is based on `HANDOFF.md`, `GRAMSLEUTH_PROJECT_BRIEF.md`, and the current HTTP implementation. The backend, database service, and version 1 snapshot importer are available.
 
 ### Implementation status — July 21, 2026
 
-The first usable Version 1 slice is implemented. It includes the Vite/React shell, complete default graph loading through `GET /api/v1/graph/all`, one-at-a-time connection-first rendering on an unbounded coordinate plane, a motion-monitored attraction/repulsion layout without center gravity, left-drag stage panning, node selection, scroll and button zoom, Escape camera centering, computed Fit, adjustable line thickness, the user inspector, persistent Followers/Following toggles with automatic all-page loading, Space-activated username/ID/name and set search with arrow-key result navigation, complete and pruned set-result views, Show all restoration, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
+The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, a custom motion-monitored attraction/repulsion simulation without center gravity, left-drag stage panning, node selection, scroll and button zoom, selected-node Escape centering, computed Fit, adjustable line thickness, the user inspector, persistent Followers/Following expansion toggles with automatic all-page loading, centered Space-activated username/ID/name and set search with arrow-key result navigation, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
 
 The remaining plan items include nested/mixed AST queries, relationship counts, non-mutating snapshot preflight, canonical server-side SQL export, a no-data-loss ForceAtlas2 large-graph fallback, live browser QA, and end-to-end tests.
 
@@ -21,7 +21,10 @@ The frontend must preserve these backend invariants:
 - Incoming and outgoing relationships are two views of the same edge, not duplicate edges.
 - Current and historical queries have different meanings. Historical membership uses the backend's half-open interval rules.
 - Large graph set operations belong in SQL. The browser must not fetch the whole database and calculate large unions, intersections, or differences locally.
-- The default rendered graph mirrors every stored user and active edge. A set operation may replace it with a computed view, and Show all restores the complete current graph.
+- The client caches every stored user and active edge for totals and Show all,
+  but the default rendered graph is empty until the operator chooses a Build
+  root. A set operation may replace the current view, and Show all renders the
+  complete current graph.
 - SQLite or PostgreSQL is the deployment's single source of truth. Frontend state is disposable display state.
 - Snapshot imports must continue to use the backend validator and transactional importer. Client-side checks improve feedback but are never authoritative.
 
@@ -33,7 +36,7 @@ The frontend must preserve these backend invariants:
 - React for the application shell, panels, command palette, and controls.
 - Sigma.js directly, rather than hiding it behind a large React wrapper, so camera, pointer, reducer, and image-export behavior remain explicit.
 - A directed, non-multi Graphology graph with self-loops disabled.
-- `graphology-layout-force` for small and medium interactive views because it supports organic attraction and repulsion during progressive construction.
+- A small custom animation-frame force controller for progressive interactive views, using edge springs, global node repulsion, damping, and no center gravity.
 - `graphology-layout-forceatlas2` in a worker, with Barnes-Hut optimization, as the large-view fallback.
 - `@sigma/export-image` when its installed release is compatible with the selected Sigma release. Pin compatible versions in the lockfile and prove image export in the initial compatibility spike.
 - TanStack Query for API requests, pagination, cancellation, and cache invalidation.
@@ -88,20 +91,22 @@ Desktop uses a persistent right-side inspector. On a narrow screen the inspector
 
 When the graph is empty:
 
-- While the initial request is running, explain that the complete graph is loading.
+- While the initial request is running, explain that the network is being prepared.
+- After readiness, present **Build** as the primary action and **Show all** as
+  the complete-network alternative.
 - If the database is genuinely empty, offer `Import snapshot`.
 - Check `/health/ready` and show a plain-language backend connection problem if it is unavailable.
-- Automatically request and render the whole current graph after readiness succeeds.
+- Cache the whole current graph after readiness succeeds without drawing it.
 
 ### 4.3 Standard navigation flow
 
-1. Readiness succeeds and the complete current graph loads and disperses.
-2. The user presses Space and a centered, Rofi-like command palette appears.
-3. Plain search locates a user; a set equation is validated and resolved before execution.
-4. The backend returns page-bounded results and the client retrieves all pages.
-5. The complete set result replaces the view; **Show all** restores the default graph.
-6. Clicking a node selects it and opens or updates the inspector.
-7. The user can toggle followers or following, select nodes, pan and zoom, adjust the layout, or export the visible graph.
+1. Readiness succeeds, the complete graph is cached, and an empty Build state appears.
+2. The user chooses **Build** and selects a root by username, permanent ID, or name in the centered palette.
+3. The client retrieves every Followers and Following page, then builds the root and its direct connections progressively.
+4. Clicking a node selects and centers it, updates the inspector, and makes its persistent direction-expansion toggles available.
+5. Space opens general search; plain search selects or starts from a user, while a set equation is validated and resolved before execution.
+6. A complete set result replaces the view; **Show all** progressively renders the complete cached graph and reports its completion percentage.
+7. The user can select nodes, expand or collapse directions, pan and zoom, adjust the layout, undo view changes, or export the visible graph.
 
 ## 5. Graph data model
 
@@ -155,7 +160,7 @@ Rules:
 | Existing route | Frontend use |
 |---|---|
 | `GET /health/ready` | Initial connection/readiness indicator |
-| `GET /api/v1/graph/all` | Complete default graph of current users and active edges |
+| `GET /api/v1/graph/all` | Cached complete graph for totals and the optional Show all view |
 | `GET /api/v1/users/:id` | Permanent-ID lookup and inspector refresh |
 | `GET /api/v1/users/by-username/:username` | Exact username resolution |
 | `GET /api/v1/users?namePrefix=...` | Initial name autocomplete |
@@ -337,7 +342,7 @@ Plain text without operators should act as user search rather than a syntax erro
 
 Use two layout tiers behind one `LayoutController` interface:
 
-1. **Interactive force tier** for complete graphs below a profiled complexity threshold. Use `graphology-layout-force` with edge attraction, global node repulsion, and no center gravity so connected nodes cluster while unrelated components spread.
+1. **Interactive force tier** for graphs below a profiled complexity threshold. Use the custom animation-frame controller with spring attraction on edges, inverse-square global node repulsion, damping, bounded per-frame movement, and no center gravity so connected nodes cluster while unrelated components spread.
 2. **Large graph tier** once profiling shows the interactive tier misses frame targets. Use ForceAtlas2 in a worker with Barnes-Hut optimization and `adjustSizes: true` while preserving the same attraction/repulsion behavior.
 
 Layout lifecycle:
@@ -545,7 +550,9 @@ Initial targets, to be adjusted after profiling with real data:
 - Soft warning at 1,500 visible nodes or 7,500 edges.
 - API pages capped at the backend maximum of 200.
 
-Soft thresholds may trigger warnings or a more scalable layout, but they must not silently omit users or active edges from the complete default graph.
+Soft thresholds may trigger warnings or a more scalable layout, but they must
+not silently omit users or active edges from Build expansions, set results, or
+the complete Show all graph.
 
 Additional protections:
 
@@ -643,7 +650,7 @@ Exit criteria:
 
 Deliverables:
 
-- Implement the interactive attraction/repulsion force supervisor.
+- Implement the interactive attraction/repulsion force controller.
 - Add the ForceAtlas2 worker fallback and threshold switch.
 - Add convergence/settle lifecycle, reheat triggers, layout status, pause/resume, and reduced-motion behavior.
 - Add dispersion and node-size controls with reset behavior and preference persistence.
@@ -651,8 +658,9 @@ Deliverables:
 
 Exit criteria:
 
-- Nodes disperse without overlap becoming the default state.
-- Neighboring nodes visibly respond when a node is moved in the interactive tier.
+- Nodes disperse continuously while a view is being built, avoiding pie-shaped
+  crowding as newly revealed connections arrive.
+- Neighboring nodes visibly respond when the topology changes in the interactive tier.
 - Layout work stops after settling and does not consume CPU indefinitely.
 - Settings update the current graph without destroying semantic node data or camera state.
 
@@ -795,7 +803,9 @@ The frontend is complete for version 1 when all of the following are true:
 - The current graph camera view can be saved as PNG.
 - A local snapshot can be previewed, validated, confirmed, and imported through the existing transactional backend.
 - Dispersion strength and node-size controls update the live graph.
-- The default state automatically loads every current user and active edge; set equations may display a smaller computed graph and Show all restores the default.
+- The default state offers a Build root chooser; the root and its complete direct
+  connections render first, selected users can be expanded in either direction,
+  and Show all renders every current user and active edge with a completion percentage.
 - Permanent Instagram IDs remain exact strings from database through UI and export.
 - All relevant automated tests and the documented manual browser checks pass.
 

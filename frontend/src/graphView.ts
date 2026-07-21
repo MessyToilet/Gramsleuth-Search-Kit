@@ -34,6 +34,24 @@ export function mergeGraphViews(current: GraphView, addition: GraphView): GraphV
   };
 }
 
+export function normalizeGraphView(current: GraphView): GraphView {
+  const users = new Map<string, User>();
+  for (const user of current.users) users.set(user.id, user);
+  const edges = new Map<string, GraphEdge>();
+  for (const edge of current.edges) {
+    if (!users.has(edge.followerId) || !users.has(edge.followedId)) continue;
+    edges.set(edgeKey(edge), edge);
+  }
+  const availableIds = new Set(users.keys());
+  return {
+    ...current,
+    users: [...users.values()],
+    edges: [...edges.values()],
+    subjectIds: [...new Set(current.subjectIds)].filter((id) => availableIds.has(id)),
+    resultIds: [...new Set(current.resultIds ?? [])].filter((id) => availableIds.has(id)),
+  };
+}
+
 export function removeGraphLayer(current: GraphView, layer: string): GraphView {
   const edges = current.edges.flatMap((edge): GraphEdge[] => {
     if (!edge.layers?.includes(layer)) return [edge];

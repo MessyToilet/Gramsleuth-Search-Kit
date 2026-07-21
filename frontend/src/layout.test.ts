@@ -43,8 +43,8 @@ describe('force layout setup', () => {
     const small = forceSettings(10, 52);
     const large = forceSettings(1000, 52);
     expect(large.repulsion).toBe(small.repulsion);
-    expect(large.gravity).toBe(0);
-    expect(large.inertia).toBeLessThan(0.5);
+    expect(large.springLength).toBeGreaterThan(100);
+    expect(large.damping).toBeLessThan(0.8);
     expect(large.maxMove).toBeLessThan(20);
   });
 

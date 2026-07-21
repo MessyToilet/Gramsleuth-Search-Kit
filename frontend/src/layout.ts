@@ -1,5 +1,3 @@
-import type { ForceLayoutSettings } from 'graphology-layout-force';
-
 import type { GraphView, User } from './domain';
 
 export interface Position {
@@ -11,6 +9,14 @@ export interface GraphBuildStep {
   readonly user: User;
   readonly parentId: string | null;
   readonly componentIndex: number;
+}
+
+export interface GraphForceSettings {
+  readonly springLength: number;
+  readonly springStrength: number;
+  readonly repulsion: number;
+  readonly damping: number;
+  readonly maxMove: number;
 }
 
 function mix(value: number): number {
@@ -114,14 +120,14 @@ export function growthPosition(
   };
 }
 
-export function forceSettings(_nodeCount: number, dispersion: number): ForceLayoutSettings {
+export function forceSettings(_nodeCount: number, dispersion: number): GraphForceSettings {
   const normalized = Math.max(0, Math.min(100, dispersion)) / 100;
 
   return {
-    attraction: 0.00005,
-    repulsion: 0.002 + Math.pow(normalized, 2) * 0.02,
-    gravity: 0,
-    inertia: 0.32,
+    springLength: 135,
+    springStrength: 0.0045,
+    repulsion: 1800 + Math.pow(normalized, 2) * 11_000,
+    damping: 0.72,
     maxMove: 10,
   };
 }

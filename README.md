@@ -148,13 +148,20 @@ The current local frontend expects the API to run without
 on one HTTPS origin and enforce authentication at that boundary rather than
 embedding a bearer key in frontend files.
 
-Press Space while focus is outside an input or dialog to search by username,
-permanent Instagram ID, or name prefix. Username and ID prefix matches are
-ranked alongside exact matches. Use Up/Down to move through results and Enter
-to select and locate the highlighted user in the complete graph. On startup,
-the explorer loads every current user and active connection. Followers and
+On startup, the explorer caches the complete current network for totals and
+**Show all**, but opens with an empty canvas. Choose **Build**, search by
+username, permanent Instagram ID, or name, and select a root user. That user
+and every current follower and following connection are built progressively.
+Select another node to inspect it, view its complete relationship lists, or
+expand either direction into the graph. The node count in the lower-left corner
+shows what percentage of the complete network is currently built.
+
+Press Space while focus is outside an input or dialog for general search.
+Username and ID prefix matches are ranked alongside exact matches. Use Up/Down
+to move through results and Enter to select the highlighted user. If the user
+is not already visible, the app builds outward from that user. Followers and
 Following lists automatically retrieve all backend pages, and **Show all**
-restores the complete graph after a set equation. The same palette accepts
+progressively renders the complete cached graph. The same palette accepts
 same-direction set equations:
 
 ```text
@@ -171,9 +178,11 @@ the camera without changing zoom. The graph uses an unbounded coordinate plane
 whose natural footprint grows with node count; **Fit** deliberately scales the
 whole displayed graph into view. Each graph starts from the selected user or
 the alphabetically first user, then reveals one node at a time by walking
-connections before unrelated components. Mouse behavior is limited to click a
-node, left-drag the view, and scroll to zoom. Layout controls include dispersion,
-node size, and line thickness.
+connections before unrelated components. Mouse behavior is limited to clicking
+a node, left-dragging the view, and scrolling to zoom. Layout controls include
+dispersion, node size, and line thickness. `Ctrl+Z`/`Cmd+Z` undo and Escape
+centering hints are shown in the lower-right corner; Escape centers the
+selected or search-chosen node without changing zoom.
 
 ## Database deployment modes
 

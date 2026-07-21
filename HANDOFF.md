@@ -33,11 +33,13 @@ The current local development database exists at
 `backend/data/gramsleuth.sqlite`. It has migration `001_initial` applied and
 contains no users, periods, or imported snapshots. It is ready for sample data.
 
-The frontend now loads and renders every current user and active directed edge
-by default with Sigma.js and Graphology. It supports force-directed movement,
-simple camera controls, node selection, complete relationship-list loading,
-server-side set operations, Show all restoration, snapshot import,
-displayed-graph SQL export, and current-camera PNG export.
+The frontend now caches every current user and active directed edge for totals
+and Show all, but opens in a Build-first state. The operator chooses a root user,
+then progressively expands complete relationship directions through Sigma.js
+and Graphology. It also supports force-directed movement, simple camera
+controls, node selection, complete relationship-list loading, server-side set
+operations, snapshot import, displayed-graph SQL export, and current-camera PNG
+export.
 
 ## Completed work
 
@@ -190,7 +192,7 @@ provider-specific repositories.
 - Adds `/api/v1/graph/view`, which returns paginated set-operation users and the
   canonical current directed edges connecting those users to the subjects.
 - Adds `/api/v1/graph/all`, which intentionally returns every current user and
-  active directed edge for the frontend's default state.
+  active directed edge for the frontend's cached totals and Show all state.
 - Supports bounded `limit`/`offset` pagination and optional historical `at`
   timestamps.
 - Enforces JSON content types and a configurable request-body limit.
@@ -208,11 +210,11 @@ provider-specific repositories.
 - Initializes a strict Vite, React, and TypeScript frontend under `frontend/`.
 - Uses permanent Instagram ID strings as Graphology node keys and renders
   directed arrow edges with Sigma.js.
-- Provides an organic `graphology-layout-force` supervisor with adjustable
-  dispersion, node size, line thickness, pause/resume, and
-  motion-based settlement plus a five-second safety stop. The wrapper is
-  necessary because the installed supervisor currently forces its own
-  convergence result to false on every animation frame.
+- Provides a custom animation-frame force simulation with inverse-square global
+  repulsion, edge springs, damping, bounded movement, adjustable dispersion,
+  node size, line thickness, pause/resume, motion-based settlement, and a
+  five-second safety stop. It has no center gravity, so the graph can grow to
+  the footprint its topology needs.
 - Reveals nodes sequentially at 24 ms intervals. Traversal starts from the
   selected user or alphabetically first user, follows connected neighbors, and
   places unrelated components progressively farther away.
@@ -233,9 +235,16 @@ provider-specific repositories.
   behavior. Plain search ranks exact and prefix username, permanent ID, and
   name matches. Up/Down moves through results and Enter selects the active row.
 - Keeps Followers and Following controls visible as independent relationship
-  toggles. In the full default graph they reflect whether that selected user's
-  incoming or outgoing edges are visible and can remove or restore the entire
-  direction without removing user nodes.
+  toggles. They expand or collapse the selected user's complete incoming or
+  outgoing direction without capping backend pages.
+- Starts with an empty visible graph and a Build action beside Show all. Build
+  opens the centered chooser, selects a root by username, permanent ID, or name,
+  and progressively adds the root plus all current direct connections. Clicking
+  later nodes supports inspection and additional directional expansion.
+- Normalizes every view by permanent ID and directed endpoint pair before
+  rendering, preventing a chosen root or search result from appearing twice.
+- Reports the progressively rendered node count and its percentage of the
+  complete cached network in the lower-left status bar.
 - Supports `Ctrl+Z`/`Cmd+Z` graph-view undo for searches, expansions, and layer
   toggles while preserving native text undo and never rolling back snapshot
   database imports.
@@ -695,11 +704,11 @@ Additional checks completed:
   verification.
 - Frontend strict TypeScript checking passes.
 - Frontend production bundling succeeds with Vite 8.
-- All 14 frontend unit tests pass for complete paginated relationship/set
+- All 15 frontend unit tests pass for complete paginated relationship/set
   reads, ordered progressive graph construction, force-layout initialization,
   set-view pruning, set-equation
-  parsing, arrow-key result navigation, relationship-layer collapse, large
-  string ID preservation, and SQL text escaping.
+  parsing, arrow-key result navigation, relationship-layer collapse, graph-view
+  normalization, large string ID preservation, and SQL text escaping.
 
 ## Known limitations and deferred validation
 
@@ -738,9 +747,9 @@ Additional checks completed:
 - SQL export is generated from the already loaded displayed subset. It uses
   standalone namespaced tables and is not a canonical database backup or a
   complete relationship-history export.
-- The interactive layout currently uses `graphology-layout-force` only. A
-  ForceAtlas2 worker or progressive no-data-loss fallback remains to be added
-  after profiling complete graphs.
+- The custom interactive force simulation uses pairwise repulsion and therefore
+  has quadratic work per frame. A Barnes-Hut ForceAtlas2 worker or equivalent
+  no-data-loss fallback remains to be added after profiling complete graphs.
 - Snapshot preview performs only safe local summarization; authoritative
   validation occurs on confirmed import. A non-mutating server preflight route
   is still deferred.

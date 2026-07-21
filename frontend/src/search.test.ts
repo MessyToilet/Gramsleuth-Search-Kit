@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildSqlExport } from './exportSql';
-import { mergeGraphViews, pruneSetResultView, removeGraphLayer } from './graphView';
+import { mergeGraphViews, normalizeGraphView, pruneSetResultView, removeGraphLayer } from './graphView';
 import { moveSuggestionIndex, parseSetExpression } from './search';
 
 describe('set equation parser', () => {
@@ -134,6 +134,32 @@ describe('set-result graph pruning', () => {
     expect(view.users.map((user) => user.id)).toEqual([subject.id, result.id]);
     expect(view.subjectIds).toEqual([subject.id]);
     expect(view.resultIds).toEqual([result.id]);
+  });
+});
+
+describe('graph identity normalization', () => {
+  it('renders a chosen user and each directed connection only once', () => {
+    const root = {
+      id: '100', username: 'root', name: 'Root', metadata: null,
+      firstSeenAt: 1, lastSeenAt: 1, updatedAt: 1,
+    };
+    const neighbor = {
+      id: '200', username: 'neighbor', name: 'Neighbor', metadata: null,
+      firstSeenAt: 1, lastSeenAt: 1, updatedAt: 1,
+    };
+    const view = normalizeGraphView({
+      users: [root, neighbor, root],
+      edges: [
+        { followerId: root.id, followedId: neighbor.id },
+        { followerId: root.id, followedId: neighbor.id },
+      ],
+      subjectIds: [root.id, root.id],
+      description: 'duplicate input',
+    });
+
+    expect(view.users.map((user) => user.id)).toEqual([root.id, neighbor.id]);
+    expect(view.edges).toHaveLength(1);
+    expect(view.subjectIds).toEqual([root.id]);
   });
 });
 
