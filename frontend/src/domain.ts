@@ -1,6 +1,7 @@
 export type InstagramId = string;
 export type RelationshipDirection = 'incoming' | 'outgoing';
 export type RelationshipLabel = 'followers' | 'following';
+export type RelationshipLayerLabel = RelationshipLabel | 'mutual';
 export type SetOperation = 'union' | 'intersection' | 'difference';
 export type InterconnectionMode = 'regular' | 'only' | 'none';
 
@@ -106,7 +107,7 @@ export function userLabel(user: Pick<User, 'id' | 'username' | 'name'>): string 
 
 export function relationshipLayerKey(
   subjectId: InstagramId,
-  label: RelationshipLabel,
+  label: RelationshipLayerLabel,
 ): string {
   return `relationship:${subjectId}:${label}`;
 }

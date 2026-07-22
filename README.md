@@ -178,14 +178,14 @@ following(@alice) - following(@bob)
 Version 1 supports one direction and one operator per equation. Set operations
 execute in the backend. The frontend walks every `/api/v1/graph/view` result
 page, then displays only the result users and nodes participating in their
-current directed evidence edges. Escape clears the current selection; pressing
-and releasing Ctrl by itself centers the selected or search-chosen node without
-changing zoom. Shift-click toggles additional nodes into a multi-selection, and
-Followers or Following can then be expanded or collapsed for the entire group.
-Following always means users the selected account follows; Followers means users
-who follow the selected account. Collapsing either direction also removes nodes
-that are no longer retained by another visible relationship. Any user with an
-active Followers or Following layer is rendered in yellow as a Subject.
+current directed evidence edges. Escape clears the current selection and Ctrl+A
+selects every displayed Subject. Shift-click toggles additional nodes into a
+multi-selection. The header relationship layer applies to that selection, or to
+all displayed nodes when nothing is selected. Following means users the subject
+follows; Followers means users who follow the subject; Mutual filters the canvas
+to pairs with edges in both directions. Collapsing a layer also removes nodes
+that are no longer retained by another visible relationship. Any user owning an
+active relationship layer is rendered in yellow as a Subject.
 
 Interconnections are shown by default. The empty inspector offers **Regular
 view**, **Only interconnections**, and **No interconnections** without rebuilding the graph or resetting established node
@@ -210,12 +210,14 @@ visible username has a persistent white background rather than a hover-only
 background. The centered footer key uses matching
 colored dots for Subject, Result, and Connected Selection and labels edge
 direction as `→ Follows`; its shortcut tips include Shift-click multi-select,
-`Ctrl+Z` undo, Escape deselection, standalone Ctrl centering, and Tab panel
+Ctrl+A Subject selection, `Ctrl+Z` undo, Escape deselection, and Tab panel
 toggle. The inspector keeps Username, Name, and Instagram ID together in one
 identity box and anchors its observation timestamps at the bottom.
 
 Show all, Build, and Import snapshot sit immediately to the right of the
-Gramsleuth title; Clear, Clean, and Save image occupy the right side of the header.
+Gramsleuth title. The relationship-layer scope and Followers, Following, and
+Mutual buttons sit immediately left of Clear; Clear, Clean, and Save image
+occupy the right side of the header.
 Clear empties the displayed graph without changing stored data and participates
 in graph undo. Clean retains the selected nodes and every qualifying reciprocal
 group containing them while temporarily hiding everything else; it can be

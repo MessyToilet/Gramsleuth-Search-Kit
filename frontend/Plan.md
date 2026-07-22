@@ -8,7 +8,7 @@ This plan is based on `HANDOFF.md`, `GRAMSLEUTH_PROJECT_BRIEF.md`, and the curre
 
 ### Implementation status — July 22, 2026
 
-The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a hybrid motion-monitored layout with exact repulsion for small views and a Barnes-Hut ForceAtlas2 worker for large views, view-specific reflow with per-mode position caching, WebGL edge level of detail, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, standalone Ctrl centering, Backspace Fit, adjustable line thickness, a Tab-toggleable user inspector with a single identity box and bottom-anchored observation data, direction-safe group Followers/Following expansion toggles with automatic all-page loading, orphan pruning, and yellow active-layer subjects, distinctly colored maximal reciprocal Connected Selections with configurable minimum strength and overlapping membership, Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and refresh-cleared immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–200 dispersion, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
+The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a hybrid motion-monitored layout with exact repulsion for small views and a Barnes-Hut ForceAtlas2 worker for large views, view-specific reflow with per-mode position caching, WebGL edge level of detail, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, Ctrl+A Subject selection, Backspace Fit, adjustable line thickness, a Tab-toggleable user inspector with a single identity box and bottom-anchored observation data, a header relationship-layer toolbar with direction-safe Followers/Following expansion, reciprocal-only Mutual filtering, all-node fallback scope, orphan pruning, and yellow active-layer subjects, distinctly colored maximal reciprocal Connected Selections with configurable minimum strength and overlapping membership, Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and refresh-cleared immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–200 dispersion, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
 
 The current refinement keeps view and layout controls out of the header, applies
 one adjustable zoom-aware username threshold to connected neighbors and
@@ -372,8 +372,8 @@ Dispersion control maps to repulsion in the interactive tier and to ForceAtlas2'
 - Mouse wheel or trackpad scroll zooms around the pointer with bounded minimum and maximum ratios.
 - `+` and `-` keys call animated camera zoom and unzoom outside editable fields.
 - Backspace animates to a camera state that contains the displayed graph.
-- Escape, while the command palette is closed, clears the current selection;
-  standalone Ctrl centers the selected node or graph while preserving zoom.
+- Escape, while the command palette is closed, clears the current selection.
+- Ctrl+A selects every displayed Subject outside editable controls.
 - Disable automatic extent fitting during ordinary layout updates. The initial
   footprint and repulsion maintain roughly stable density as the node count
   grows, leaving the surrounding plane available for panning.
@@ -461,8 +461,8 @@ Structure the dialog around a `SnapshotSource` interface. The only source in ver
 
 ### 10.4 Layout controls
 
-Place compact controls under Layout in the no-selection inspector; the header
-contains only primary data actions and the centered search action:
+Place compact controls under Layout in the no-selection inspector. The header
+contains primary data actions, the centered search action, and the relationship-layer toolbar:
 
 - Dispersion strength: 0–200, default 52.
 - Node size: 50%-300%, default 100%.
@@ -820,10 +820,11 @@ The frontend is complete for version 1 when all of the following are true:
   ID together in one identity box, with observation data always visible at the
   bottom. Tab toggles the panel and returns its space to the graph; selecting a
   user reopens it. No close button is shown.
-- Shift-click toggles multiple selected nodes, and the Followers and Following
-  controls operate on the complete selection.
+- Shift-click toggles multiple selected nodes, and the Followers, Following,
+  and Mutual controls operate on the complete selection or all displayed nodes
+  when the selection is empty.
 - Followers and Following lists are independently expandable and load every page.
-- A user with Followers or Following active renders yellow as a Subject.
+- A user with Followers, Following, or Mutual active renders yellow as a Subject.
 - Following lists users the selected account follows; Followers lists users who
   follow it. One-way relationships render one directed edge, and collapsing a
   direction removes nodes no longer owned by another visible layer.
@@ -854,7 +855,8 @@ The frontend is complete for version 1 when all of the following are true:
   can be expanded in either direction,
   and Show all renders every current user and active edge with a completion percentage.
 - Show all, Build, and Import snapshot are grouped after the Gramsleuth title;
-  Clear, Clean, and Save image align to the right side of the header, and the graph
+  the relationship-layer toolbar sits left of Clear, Clear/Clean/Save image
+  align to the right side of the header, and the graph
   background contains no grid pattern.
 - Clear creates an undoable empty displayed view without mutating stored data.
   Clean is a renderer-only toggle that retains selected nodes and their

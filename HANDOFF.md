@@ -223,12 +223,11 @@ provider-specific repositories.
 - Uses edge attraction with global node repulsion and no center gravity, keeping
   connected users near one another while unrelated components spread freely.
 - Disables Sigma's automatic extent rescaling so graph footprint grows with
-  node count on a pannable coordinate plane. Fit computes the displayed bounds;
-  standalone Ctrl recenters without altering zoom.
+  node count on a pannable coordinate plane. Fit computes the displayed bounds.
 - Supports click selection, Shift-click multi-selection, mouse-wheel zoom,
   keyboard `+`/`-` zoom, Backspace Fit, standard left-drag stage panning,
-  Escape deselection, and standalone Ctrl camera centering while the search
-  dialog is closed. The old on-canvas `+`, `-`, and Fit controls were removed.
+  Escape deselection, and Ctrl+A selection of every displayed Subject while the
+  search dialog is closed. The old on-canvas `+`, `-`, and Fit controls were removed.
   Node dragging and custom right-button behavior remain disabled.
 - Highlights incoming and outgoing edges around every selected node and dims
   unrelated graph elements through Sigma reducers. Graph username labels render
@@ -250,14 +249,17 @@ provider-specific repositories.
   shortcuts. Choosing one immediately focuses that user instead of copying its
   text into the input. Set equations remain directly executable history items,
   and all history clears on refresh.
-- Keeps Followers and Following controls visible as independent relationship
-  toggles. Following is always `selected -> followed user`; Followers is always
-  `follower -> selected`. They consume every backend page, operate across the
-  complete Shift-click selection, preserve one-way directed edges, and remove
-  orphaned relationship nodes when collapsed. Followers use the mint incoming
-  marker and Following uses the amber outgoing marker.
-- Renders every user owning at least one active Followers or Following layer in
-  yellow as a Subject, including while that user is selected.
+- Keeps Followers, Following, and Mutual controls in the header as independent
+  relationship-layer toggles immediately left of Clear. They operate across the
+  complete Shift-click selection, or all displayed nodes when no selection is
+  present. Following is `subject -> followed user`; Followers is
+  `follower -> subject`; Mutual displays only pairs whose two directed edges are
+  both present. They use the cached complete graph, preserve one-way directed
+  evidence outside Mutual mode, and remove orphaned relationship nodes when
+  collapsed. Followers use the mint incoming marker, Following uses amber, and
+  Mutual uses blue.
+- Renders every user owning at least one active Followers, Following, or Mutual
+  layer in yellow as a Subject, including while that user is selected.
 - Adds interconnections among displayed nodes by default with Regular view, Only
   interconnections, and No interconnections modes. Connected Selections are
   maximal fully reciprocal groups. Interconnection Strength defaults to 3 and
@@ -270,8 +272,8 @@ provider-specific repositories.
   positions so returning to a previous mode is immediate.
 - Moves the Subject, Result, Connected Selection, and `→ Follows` key into the
   centered footer, with matching colored dots for the three node roles. The
-  footer shortcut text includes Shift-click multi-select, Tab panel toggle, and
-  `Ctrl+Z` undo; the
+  footer shortcut text includes Shift-click multi-select, Ctrl+A Subject
+  selection, Tab panel toggle, and `Ctrl+Z` undo; the
   former floating shortcut boxes and graph legend were removed.
 - Reconciles Graphology incrementally on graph-view changes. Existing nodes keep
   their positions; removed layers drop only affected edges/orphaned nodes, and
@@ -281,8 +283,9 @@ provider-specific repositories.
   root by username, permanent ID, or name,
   and progressively adds the root plus all current direct connections. Clicking
   later nodes supports inspection and additional directional expansion.
-- Groups Show all, Build, and Import snapshot after the Gramsleuth title, while
-  Clear, Clean, and Save image align to the right side of the header. Clear is
+- Groups Show all, Build, and Import snapshot after the Gramsleuth title. The
+  relationship-layer toolbar sits left of Clear, while Clear, Clean, and Save
+  image align to the right side of the header. Clear is
   an undoable display reset; Clean toggles a renderer-only view containing the
   selection plus all reciprocal groups that contain selected nodes. Its visible
   bounds drive Fit and center. SQL export support remains in the

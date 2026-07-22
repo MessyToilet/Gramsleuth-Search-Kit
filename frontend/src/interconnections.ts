@@ -1,5 +1,20 @@
 import type { GraphEdge } from './domain';
 
+export const CONNECTED_SELECTION_COLORS = [
+  '#4d9dff',
+  '#b47cff',
+  '#ff6f91',
+  '#37cdb5',
+  '#ff9f43',
+  '#8bcf4d',
+  '#5f7cff',
+  '#d8c34d',
+] as const;
+
+export function connectedSelectionColor(index: number): string {
+  return CONNECTED_SELECTION_COLORS[index % CONNECTED_SELECTION_COLORS.length] ?? '#4d9dff';
+}
+
 export interface ConnectedSelection {
   readonly id: string;
   readonly nodeIds: readonly string[];

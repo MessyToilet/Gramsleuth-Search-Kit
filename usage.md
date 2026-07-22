@@ -533,12 +533,14 @@ Basic workflow:
 3. Click a node to select it and update the inspector. Shift-click additional
    nodes to toggle them into a multi-selection. Opening Followers or Following
    loads the complete list automatically; there is no `Load more` cap. The
-   persistent Followers and Following toggles expand or collapse each complete
-   direction for every selected user. Following contains users each selected
-   account follows; Followers contains users who follow it. Collapsing a
+   header Followers and Following toggles expand or collapse each complete
+   direction for every selected user; with no selection, they manage all
+   displayed nodes. Following contains users each subject follows; Followers
+   contains users who follow it. Mutual displays only users connected by edges
+   in both directions. Collapsing a
    direction removes its edges and any nodes no longer kept by another layer.
-   One-way relationships retain their single directed line. A user with either
-   relationship toggle active is marked yellow as a Subject.
+   One-way relationships retain their single directed line outside Mutual. A
+   user with any relationship toggle active is marked yellow as a Subject.
 4. Press Space for general search. Searching for a user already on the canvas
    selects and centers it; choosing a user outside the current view starts a new
    root build. Up/Down and Enter work in both search modes, and successful
@@ -551,15 +553,15 @@ Basic workflow:
 6. Left-drag to pan the view, and scroll or use `+`/`-` to zoom. Press
    Backspace to fit all displayed nodes. Nodes are
    positioned by the layout and are not draggable. Press Escape outside the
-   search dialog to clear the current selection. Press and release Ctrl by
-   itself to center the selected or search-chosen node without changing zoom.
+   search dialog to clear the current selection. Press Ctrl+A to select every
+   displayed Subject.
 7. Deselect the current user, open Layout in the inspector, and adjust dispersion
    from 0–200, node size, line thickness, or Username Tolerance. Lower username
    tolerance values retain labels farther out; zero disables the size threshold.
 8. Use **Clear** to remove all displayed nodes without deleting stored data.
    Use **Clean** to temporarily show selected nodes and every reciprocal group
-   containing them; click it again to restore the loaded graph. Fit and center
-   follow the cleaned bounds. Use
+   containing them; click it again to restore the loaded graph. Fit follows the
+   cleaned bounds. Use
    **Save image** for the current graph camera view.
 9. The footer shows the `Ctrl+Z`/`Cmd+Z` hint. Press the shortcut
    outside text fields to undo the most recent graph search, expansion, or
@@ -569,8 +571,9 @@ Basic workflow:
 The command-palette search input is left-aligned. Press Tab outside editable
 controls to hide or show the inspector and return its width to the graph; the
 panel has no close button. Show all, Build, and Import snapshot are grouped
-after the Gramsleuth title; Clear, Clean, and Save image are on the right side of
-the header. Visible graph usernames always have a white background for contrast.
+after the Gramsleuth title. The relationship-layer scope and Followers,
+Following, and Mutual buttons sit left of Clear; Clear, Clean, and Save image
+remain on the right side of the header. Visible graph usernames always have a white background for contrast.
 The SQL export implementation remains available without a header button.
 The graph canvas no longer uses a
 grid-pattern background.
@@ -596,8 +599,8 @@ mode is immediate. Active Subjects remain yellow.
 
 The centered footer relationship key uses matching colored dots for Subject,
 Result, and Connected Selection and labels edge direction as `→ Follows`. The
-footer tips also identify Shift-click multi-select and Tab panel toggle alongside
-the other keyboard controls.
+footer tips also identify Shift-click multi-select, Ctrl+A Subject selection,
+and Tab panel toggle alongside the other keyboard controls.
 
 The inspector presents Username, Name, and Instagram ID together in one identity
 box. First Seen, Last Seen, and Profile Updated remain visible at the bottom of

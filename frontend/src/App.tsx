@@ -4,7 +4,6 @@ import {
   ApiError,
   combineAllGraph,
   getAllGraph,
-  getAllRelationships,
   getReadiness,
   getUserById,
   getUserByUsername,
@@ -13,8 +12,8 @@ import {
 } from './api';
 import type { GraphCanvasHandle } from './GraphCanvas';
 import { GraphCanvas } from './GraphCanvas';
-import type { GraphView, InterconnectionMode, RelationshipLabel, SnapshotPreview, User } from './domain';
-import { INTERCONNECTIONS_LAYER, relationshipEdge, relationshipLayerKey, userLabel } from './domain';
+import type { GraphView, InterconnectionMode, RelationshipLayerLabel, SnapshotPreview, User } from './domain';
+import { INTERCONNECTIONS_LAYER, relationshipLayerKey, userLabel } from './domain';
 import {
   emptyGraphView,
   addDisplayedInterconnections,
@@ -22,6 +21,8 @@ import {
   normalizeGraphView,
   pruneGraphOrphans,
   pruneSetResultView,
+  recursiveBuildView,
+  relationshipLayerView,
   removeGraphEdgeLayer,
 } from './graphView';
 import {
@@ -30,6 +31,11 @@ import {
   parseSetExpression,
   resolveReferences,
 } from './search';
+import {
+  analyzeInterconnections,
+  connectedSelectionColor,
+  connectedSelectionsFor,
+} from './interconnections';
 import { UserInspector } from './UserInspector';
 
 interface Notice {
@@ -48,6 +54,12 @@ interface GraphHistoryEntry {
   readonly selectedId: string | null;
   readonly selectedIds: readonly string[];
   readonly expandedLayers: readonly string[];
+  readonly cleanNodeIds: readonly string[] | null;
+  readonly plainInterconnectionIds: readonly string[];
+  readonly colorRegularInterconnections: boolean;
+  readonly interconnectionMode: InterconnectionMode;
+  readonly interconnectionStrength: number;
+  readonly recursionDepth: number;
 }
 
 type CommandMode = 'search' | 'build';
@@ -90,7 +102,7 @@ function uniqueUsers(users: readonly User[]): readonly User[] {
 
 function relationshipIsVisible(
   subjectId: string,
-  label: RelationshipLabel,
+  label: RelationshipLayerLabel,
   expandedLayers: ReadonlySet<string>,
 ): boolean {
   return expandedLayers.has(relationshipLayerKey(subjectId, label));
@@ -98,13 +110,31 @@ function relationshipIsVisible(
 
 function relationshipSelectionState(
   users: readonly User[],
-  label: RelationshipLabel,
+  label: RelationshipLayerLabel,
   expandedLayers: ReadonlySet<string>,
 ): 'active' | 'partial' | '' {
   if (users.length === 0) return '';
   const visibleCount = users.filter((user) => relationshipIsVisible(user.id, label, expandedLayers)).length;
   if (visibleCount === users.length) return 'active';
   return visibleCount > 0 ? 'partial' : '';
+}
+
+function cleanScopeForSelection(
+  view: GraphView,
+  selectedIds: ReadonlySet<string>,
+  interconnectionStrength: number,
+  currentScope: ReadonlySet<string> | null,
+): ReadonlySet<string> {
+  const availableIds = currentScope ?? new Set(view.users.map((user) => user.id));
+  const scopedSelection = new Set([...selectedIds].filter((id) => availableIds.has(id)));
+  const scopedEdges = view.edges.filter((edge) =>
+    availableIds.has(edge.followerId) && availableIds.has(edge.followedId));
+  const analysis = analyzeInterconnections(scopedEdges, interconnectionStrength);
+  const cleanedIds = new Set(scopedSelection);
+  for (const selection of connectedSelectionsFor(analysis, scopedSelection)) {
+    for (const nodeId of selection.nodeIds) cleanedIds.add(nodeId);
+  }
+  return cleanedIds;
 }
 
 export default function App() {
@@ -134,23 +164,37 @@ export default function App() {
   const [expandedLayers, setExpandedLayers] = useState<ReadonlySet<string>>(() => new Set());
   const [interconnectionMode, setInterconnectionMode] = useState<InterconnectionMode>('regular');
   const [interconnectionStrength, setInterconnectionStrength] = useState(3);
+  const [recursionDepth, setRecursionDepth] = useState(1);
   const [initialGraphLoading, setInitialGraphLoading] = useState(true);
   const [databaseUserCount, setDatabaseUserCount] = useState(0);
   const [renderedNodeCount, setRenderedNodeCount] = useState(0);
   const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [cleanMode, setCleanMode] = useState(false);
+  const [cleanNodeIds, setCleanNodeIds] = useState<ReadonlySet<string> | null>(null);
+  const [plainInterconnectionIds, setPlainInterconnectionIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [colorRegularInterconnections, setColorRegularInterconnections] = useState(false);
   const viewRef = useRef(view);
   const selectedIdRef = useRef(selectedId);
   const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
   const expandedLayersRef = useRef(expandedLayers);
   const historyRef = useRef<GraphHistoryEntry[]>([]);
   const allGraphRef = useRef<GraphView | null>(null);
-  const ctrlCenterPendingRef = useRef(false);
+  const cleanNodeIdsRef = useRef<ReadonlySet<string> | null>(cleanNodeIds);
+  const plainInterconnectionIdsRef = useRef<ReadonlySet<string>>(plainInterconnectionIds);
+  const colorRegularInterconnectionsRef = useRef(colorRegularInterconnections);
+  const interconnectionModeRef = useRef(interconnectionMode);
+  const interconnectionStrengthRef = useRef(interconnectionStrength);
+  const recursionDepthRef = useRef(recursionDepth);
 
   viewRef.current = view;
   selectedIdRef.current = selectedId;
   selectedIdsRef.current = selectedIds;
   expandedLayersRef.current = expandedLayers;
+  cleanNodeIdsRef.current = cleanNodeIds;
+  plainInterconnectionIdsRef.current = plainInterconnectionIds;
+  colorRegularInterconnectionsRef.current = colorRegularInterconnections;
+  interconnectionModeRef.current = interconnectionMode;
+  interconnectionStrengthRef.current = interconnectionStrength;
+  recursionDepthRef.current = recursionDepth;
 
   const selectedUser = useMemo(
     () => view.users.find((user) => user.id === selectedId) ?? null,
@@ -164,17 +208,40 @@ export default function App() {
     () => new Set(view.users
       .filter((user) =>
         relationshipIsVisible(user.id, 'followers', expandedLayers) ||
-        relationshipIsVisible(user.id, 'following', expandedLayers))
+        relationshipIsVisible(user.id, 'following', expandedLayers) ||
+        relationshipIsVisible(user.id, 'mutual', expandedLayers))
       .map((user) => user.id)),
     [expandedLayers, view.users],
   );
+  const activeMutualSubjectIds = useMemo(
+    () => new Set(view.users
+      .filter((user) => relationshipIsVisible(user.id, 'mutual', expandedLayers))
+      .map((user) => user.id)),
+    [expandedLayers, view.users],
+  );
+  const interconnectionAnalysis = useMemo(
+    () => analyzeInterconnections(view.edges, interconnectionStrength),
+    [interconnectionStrength, view.edges],
+  );
+  const reciprocalGroups = useMemo(() => {
+    if (!selectedUser) return [];
+    const usersById = new Map(view.users.map((user) => [user.id, user]));
+    return interconnectionAnalysis.selections
+      .filter((selection) => selection.nodeIds.includes(selectedUser.id))
+      .map((selection) => ({
+        id: selection.id,
+        label: selection.nodeIds
+          .map((id) => usersById.get(id))
+          .filter((user): user is User => Boolean(user))
+          .map(userLabel)
+          .join(', '),
+        memberCount: selection.nodeIds.length,
+        color: connectedSelectionColor(selection.colorIndex),
+        colored: !plainInterconnectionIds.has(selection.id),
+      }));
+  }, [interconnectionAnalysis.selections, plainInterconnectionIds, selectedUser, view.users]);
 
-  const commitGraphView = useCallback((
-    nextView: GraphView,
-    nextSelectedId?: string | null,
-    nextExpandedLayers?: ReadonlySet<string>,
-    nextSelectedIds?: ReadonlySet<string>,
-  ): void => {
+  const pushHistory = useCallback((): void => {
     historyRef.current = [
       ...historyRef.current.slice(-49),
       {
@@ -182,8 +249,23 @@ export default function App() {
         selectedId: selectedIdRef.current,
         selectedIds: [...selectedIdsRef.current],
         expandedLayers: [...expandedLayersRef.current],
+        cleanNodeIds: cleanNodeIdsRef.current ? [...cleanNodeIdsRef.current] : null,
+        plainInterconnectionIds: [...plainInterconnectionIdsRef.current],
+        colorRegularInterconnections: colorRegularInterconnectionsRef.current,
+        interconnectionMode: interconnectionModeRef.current,
+        interconnectionStrength: interconnectionStrengthRef.current,
+        recursionDepth: recursionDepthRef.current,
       },
     ];
+  }, []);
+
+  const commitGraphView = useCallback((
+    nextView: GraphView,
+    nextSelectedId?: string | null,
+    nextExpandedLayers?: ReadonlySet<string>,
+    nextSelectedIds?: ReadonlySet<string>,
+  ): void => {
+    pushHistory();
     const displayView = allGraphRef.current
       ? addDisplayedInterconnections(nextView, allGraphRef.current)
       : nextView;
@@ -204,7 +286,7 @@ export default function App() {
       expandedLayersRef.current = layers;
       setExpandedLayers(layers);
     }
-  }, []);
+  }, [pushHistory]);
 
   const undoGraphOperation = useCallback((): void => {
     const previous = historyRef.current.pop();
@@ -215,10 +297,24 @@ export default function App() {
     selectedIdsRef.current = selected;
     const layers = new Set(previous.expandedLayers);
     expandedLayersRef.current = layers;
+    const previousClean = previous.cleanNodeIds ? new Set(previous.cleanNodeIds) : null;
+    cleanNodeIdsRef.current = previousClean;
+    const previousPlain = new Set(previous.plainInterconnectionIds);
+    plainInterconnectionIdsRef.current = previousPlain;
+    colorRegularInterconnectionsRef.current = previous.colorRegularInterconnections;
+    interconnectionModeRef.current = previous.interconnectionMode;
+    interconnectionStrengthRef.current = previous.interconnectionStrength;
+    recursionDepthRef.current = previous.recursionDepth;
     setView(previous.view);
     setSelectedId(previous.selectedId);
     setSelectedIds(selected);
     setExpandedLayers(layers);
+    setCleanNodeIds(previousClean);
+    setPlainInterconnectionIds(previousPlain);
+    setColorRegularInterconnections(previous.colorRegularInterconnections);
+    setInterconnectionMode(previous.interconnectionMode);
+    setInterconnectionStrength(previous.interconnectionStrength);
+    setRecursionDepth(previous.recursionDepth);
     setNotice({ kind: 'info', message: 'Undid the last graph operation.' });
   }, []);
 
@@ -228,8 +324,15 @@ export default function App() {
       for (const layer of edge.layers ?? []) layers.add(layer);
     }
     commitGraphView(mergeGraphViews(viewRef.current, addition), undefined, layers);
+    if (cleanNodeIdsRef.current) {
+      const expandedClean = new Set(cleanNodeIdsRef.current);
+      for (const user of addition.users) expandedClean.add(user.id);
+      cleanNodeIdsRef.current = expandedClean;
+      setCleanNodeIds(expandedClean);
+    }
   }, [commitGraphView]);
   const selectNode = useCallback((nodeId: string | null, additive = false): void => {
+    pushHistory();
     if (nodeId === null) {
       const empty = new Set<string>();
       selectedIdRef.current = null;
@@ -245,6 +348,16 @@ export default function App() {
       selectedIdsRef.current = single;
       setSelectedId(nodeId);
       setSelectedIds(single);
+      if (cleanNodeIdsRef.current) {
+        const nextClean = cleanScopeForSelection(
+          viewRef.current,
+          single,
+          interconnectionStrengthRef.current,
+          cleanNodeIdsRef.current,
+        );
+        cleanNodeIdsRef.current = nextClean;
+        setCleanNodeIds(nextClean);
+      }
       return;
     }
     const next = new Set(selectedIdsRef.current);
@@ -258,12 +371,81 @@ export default function App() {
     selectedIdsRef.current = next;
     setSelectedId(primary);
     setSelectedIds(next);
-  }, []);
+    if (cleanNodeIdsRef.current && next.size > 0) {
+      const nextClean = cleanScopeForSelection(
+        viewRef.current,
+        next,
+        interconnectionStrengthRef.current,
+        cleanNodeIdsRef.current,
+      );
+      cleanNodeIdsRef.current = nextClean;
+      setCleanNodeIds(nextClean);
+    }
+  }, [pushHistory]);
+  const selectAllSubjects = useCallback((): void => {
+    const subjectIds = new Set(viewRef.current.subjectIds);
+    for (const user of viewRef.current.users) {
+      if (
+        relationshipIsVisible(user.id, 'followers', expandedLayersRef.current) ||
+        relationshipIsVisible(user.id, 'following', expandedLayersRef.current) ||
+        relationshipIsVisible(user.id, 'mutual', expandedLayersRef.current)
+      ) {
+        subjectIds.add(user.id);
+      }
+    }
+    const orderedSubjectIds = viewRef.current.users
+      .filter((user) => subjectIds.has(user.id))
+      .map((user) => user.id);
+    const next = new Set(orderedSubjectIds);
+    const primary = orderedSubjectIds[0] ?? null;
+    pushHistory();
+    selectedIdRef.current = primary;
+    selectedIdsRef.current = next;
+    setSelectedId(primary);
+    setSelectedIds(next);
+    if (primary) setInspectorOpen(true);
+  }, [pushHistory]);
+  const toggleReciprocalGroupColor = useCallback((selectionId: string): void => {
+    pushHistory();
+    const next = new Set(plainInterconnectionIdsRef.current);
+    if (next.has(selectionId)) next.delete(selectionId);
+    else next.add(selectionId);
+    plainInterconnectionIdsRef.current = next;
+    setPlainInterconnectionIds(next);
+  }, [pushHistory]);
+  const toggleRegularInterconnectionColors = useCallback((): void => {
+    pushHistory();
+    const next = !colorRegularInterconnectionsRef.current;
+    colorRegularInterconnectionsRef.current = next;
+    setColorRegularInterconnections(next);
+  }, [pushHistory]);
+  const changeInterconnectionMode = useCallback((mode: InterconnectionMode): void => {
+    if (mode === interconnectionModeRef.current) return;
+    pushHistory();
+    interconnectionModeRef.current = mode;
+    setInterconnectionMode(mode);
+  }, [pushHistory]);
+  const changeInterconnectionStrength = useCallback((value: number): void => {
+    const next = Number.isFinite(value) ? Math.max(3, Math.floor(value)) : 3;
+    if (next === interconnectionStrengthRef.current) return;
+    pushHistory();
+    interconnectionStrengthRef.current = next;
+    setInterconnectionStrength(next);
+  }, [pushHistory]);
+  const changeRecursionDepth = useCallback((value: number): void => {
+    const next = Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 1;
+    if (next === recursionDepthRef.current) return;
+    pushHistory();
+    recursionDepthRef.current = next;
+    setRecursionDepth(next);
+  }, [pushHistory]);
   const onLayoutStateChange = useCallback((running: boolean): void => setLayoutRunning(running), []);
   const onBuildProgress = useCallback((rendered: number): void => setRenderedNodeCount(rendered), []);
   const openCommand = useCallback((mode: CommandMode): void => {
     if (mode === 'build' && viewRef.current.users.length > 0) {
       commitGraphView(emptyGraphView(), null, new Set(), new Set());
+      cleanNodeIdsRef.current = null;
+      setCleanNodeIds(null);
       setRenderedNodeCount(0);
     }
     setCommandMode(mode);
@@ -303,11 +485,13 @@ export default function App() {
     selectedIdRef.current = null;
     selectedIdsRef.current = new Set();
     expandedLayersRef.current = new Set();
+    cleanNodeIdsRef.current = null;
     setView(initialView);
     setRenderedNodeCount(0);
     setSelectedId(null);
     setSelectedIds(new Set());
     setExpandedLayers(new Set());
+    setCleanNodeIds(null);
   }, []);
 
   useEffect(() => {
@@ -344,20 +528,17 @@ export default function App() {
   }, [usernameTolerance]);
 
   useEffect(() => {
-    if (cleanMode && selectedIds.size === 0) setCleanMode(false);
-  }, [cleanMode, selectedIds]);
-
-  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Control' && event.ctrlKey) ctrlCenterPendingRef.current = false;
       if (
-        event.key === 'Control' &&
-        !event.repeat &&
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'a' &&
         !commandOpen &&
         !snapshotCandidate &&
         !isEditableTarget(event.target)
       ) {
-        ctrlCenterPendingRef.current = true;
+        event.preventDefault();
+        selectAllSubjects();
         return;
       }
       if (
@@ -412,26 +593,11 @@ export default function App() {
       event.preventDefault();
       openCommand('search');
     };
-    const onKeyUp = (event: KeyboardEvent): void => {
-      if (event.key !== 'Control') return;
-      if (
-        ctrlCenterPendingRef.current &&
-        !commandOpen &&
-        !snapshotCandidate &&
-        !isEditableTarget(event.target)
-      ) {
-        event.preventDefault();
-        graphRef.current?.center();
-      }
-      ctrlCenterPendingRef.current = false;
-    };
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
     };
-  }, [commandOpen, openCommand, selectNode, snapshotCandidate, undoGraphOperation]);
+  }, [commandOpen, openCommand, selectAllSubjects, selectNode, snapshotCandidate, undoGraphOperation]);
 
   useEffect(() => {
     if (!commandOpen || looksLikeSetExpression(command) || command.trim().length < 2) {
@@ -482,37 +648,20 @@ export default function App() {
   };
 
   const buildFromRoot = async (user: User): Promise<void> => {
-    const [followers, following] = await Promise.all([
-      getAllRelationships(user.id, 'followers'),
-      getAllRelationships(user.id, 'following'),
-    ]);
-    const followersLayer = relationshipLayerKey(user.id, 'followers');
-    const followingLayer = relationshipLayerKey(user.id, 'following');
-    const nextView = normalizeGraphView({
-      users: uniqueUsers([user, ...followers, ...following]),
-      edges: [
-        ...followers
-          .filter((related) => related.id !== user.id)
-          .map((related) => relationshipEdge(user.id, related.id, 'followers')),
-        ...following
-          .filter((related) => related.id !== user.id)
-          .map((related) => relationshipEdge(user.id, related.id, 'following')),
-      ],
-      subjectIds: [user.id],
-      resultIds: [],
-      hasMore: false,
-      description: `Built from ${userLabel(user)}`,
-    });
+    const completeView = allGraphRef.current;
+    if (!completeView) throw new Error('The complete graph is not available yet.');
+    const build = recursiveBuildView(completeView, user, recursionDepth);
+    const nextView = normalizeGraphView(build.view);
     commitGraphView(
       nextView,
       user.id,
-      new Set([followersLayer, followingLayer]),
+      build.expandedLayers,
     );
     setInspectorOpen(true);
     finishCommand();
     setNotice({
       kind: 'success',
-      message: `Building from ${userLabel(user)} with ${nextView.users.length - 1} connected users.`,
+      message: `Building from ${userLabel(user)} to depth ${recursionDepth} with ${nextView.users.length - 1} connected users.`,
     });
     window.setTimeout(() => graphRef.current?.focusNode(user.id), 80);
   };
@@ -565,6 +714,8 @@ export default function App() {
       nextView.subjectIds[0] ?? nextView.resultIds?.[0] ?? null,
       new Set(),
     );
+    cleanNodeIdsRef.current = null;
+    setCleanNodeIds(null);
     setInspectorOpen(true);
     setCommandOpen(false);
     setCommand('');
@@ -613,9 +764,9 @@ export default function App() {
     }
   };
 
-  const toggleRelationships = async (label: RelationshipLabel): Promise<void> => {
-    if (selectedUsers.length === 0) return;
-    const targets = selectedUsers;
+  const toggleRelationships = (label: RelationshipLayerLabel): void => {
+    const targets = selectedUsers.length > 0 ? selectedUsers : viewRef.current.users;
+    if (targets.length === 0) return;
     const allVisible = targets.every((user) =>
       relationshipIsVisible(user.id, label, expandedLayersRef.current));
     if (allVisible) {
@@ -626,52 +777,61 @@ export default function App() {
         layers.delete(layer);
         nextView = removeGraphEdgeLayer(nextView, layer);
       }
-      nextView = pruneGraphOrphans(nextView, selectedIdsRef.current);
+      const retainedIds = selectedUsers.length > 0
+        ? selectedIdsRef.current
+        : new Set(targets.map((user) => user.id));
+      nextView = pruneGraphOrphans(nextView, retainedIds);
       commitGraphView(nextView, undefined, layers);
       setNotice({
         kind: 'info',
-        message: targets.length === 1
-          ? `Collapsed ${label} for ${userLabel(targets[0] as User)}.`
-          : `Collapsed ${label} for ${targets.length} selected users.`,
+        message: selectedUsers.length === 0
+          ? `Collapsed ${label} for all displayed users.`
+          : targets.length === 1
+            ? `Collapsed ${label} for ${userLabel(targets[0] as User)}.`
+            : `Collapsed ${label} for ${targets.length} selected users.`,
       });
       return;
     }
 
-    setBusy(true);
-    try {
-      const missing = targets.filter((user) =>
-        !relationshipIsVisible(user.id, label, expandedLayersRef.current));
-      const results = await Promise.all(missing.map(async (user) => ({
-        user,
-        related: await getAllRelationships(user.id, label),
-      })));
-      const users = uniqueUsers(results.flatMap(({ user, related }) => [user, ...related]));
-      const edges = results.flatMap(({ user, related }) => {
-        return related.map((candidate) => relationshipEdge(user.id, candidate.id, label));
-      });
-      const layers = new Set(expandedLayersRef.current);
-      for (const user of missing) layers.add(relationshipLayerKey(user.id, label));
-      commitGraphView(mergeGraphViews(viewRef.current, {
-        users,
-        edges,
-        subjectIds: [],
-        resultIds: [],
-        hasMore: false,
-        description: targets.length === 1
-          ? `${userLabel(targets[0] as User)} ${label}`
-          : `${label} for ${targets.length} selected users`,
-      }), undefined, layers);
-      setNotice({
-        kind: 'success',
-        message: targets.length === 1
-          ? `Expanded all ${results[0]?.related.length ?? 0} ${label}.`
-          : `Expanded ${label} for ${targets.length} selected users.`,
-      });
-    } catch (error) {
-      setApiNotice(error, `Unable to load ${label}.`);
-    } finally {
-      setBusy(false);
+    const completeView = allGraphRef.current;
+    if (!completeView) {
+      setNotice({ kind: 'error', message: 'The complete graph is not available yet.' });
+      return;
     }
+    const missing = targets.filter((user) =>
+      !relationshipIsVisible(user.id, label, expandedLayersRef.current));
+    const addition = relationshipLayerView(completeView, missing, label);
+    const layers = new Set(expandedLayersRef.current);
+    let baseView = viewRef.current;
+    if (label === 'mutual') {
+      baseView = removeGraphEdgeLayer(baseView, INTERCONNECTIONS_LAYER);
+      for (const user of targets) {
+        for (const direction of ['followers', 'following'] as const) {
+          const directionLayer = relationshipLayerKey(user.id, direction);
+          layers.delete(directionLayer);
+          baseView = removeGraphEdgeLayer(baseView, directionLayer);
+        }
+      }
+      baseView = pruneGraphOrphans(baseView, selectedIdsRef.current);
+    }
+    for (const user of missing) layers.add(relationshipLayerKey(user.id, label));
+    commitGraphView(mergeGraphViews(baseView, addition), undefined, layers);
+    if (cleanNodeIdsRef.current) {
+      const expandedClean = new Set(cleanNodeIdsRef.current);
+      for (const user of addition.users) expandedClean.add(user.id);
+      cleanNodeIdsRef.current = expandedClean;
+      setCleanNodeIds(expandedClean);
+    }
+    const targetIds = new Set(missing.map((user) => user.id));
+    const relatedCount = addition.users.filter((user) => !targetIds.has(user.id)).length;
+    setNotice({
+      kind: 'success',
+      message: selectedUsers.length === 0
+        ? `Expanded ${label} for all displayed users.`
+        : targets.length === 1
+          ? `Expanded ${relatedCount} ${label} connection${relatedCount === 1 ? '' : 's'} for ${userLabel(targets[0] as User)}.`
+          : `Expanded ${label} for ${targets.length} selected users.`,
+    });
   };
 
   const handleSnapshotFile = async (file: File | undefined): Promise<void> => {
@@ -728,19 +888,30 @@ export default function App() {
       new Set(),
       retainedSelections,
     );
+    cleanNodeIdsRef.current = null;
+    setCleanNodeIds(null);
     setNotice({ kind: 'info', message: 'Restored all current users and connections.' });
   };
 
   const clearDisplayedGraph = (): void => {
     if (viewRef.current.users.length === 0) return;
     commitGraphView(emptyGraphView(), null, new Set(), new Set());
-    setCleanMode(false);
+    cleanNodeIdsRef.current = null;
+    setCleanNodeIds(null);
     setRenderedNodeCount(0);
   };
 
-  const toggleCleanMode = (): void => {
+  const cleanDisplayedGraph = (): void => {
     if (selectedIdsRef.current.size === 0) return;
-    setCleanMode((current) => !current);
+    pushHistory();
+    const nextClean = cleanScopeForSelection(
+      viewRef.current,
+      selectedIdsRef.current,
+      interconnectionStrengthRef.current,
+      cleanNodeIdsRef.current,
+    );
+    cleanNodeIdsRef.current = nextClean;
+    setCleanNodeIds(nextClean);
     window.requestAnimationFrame(() => graphRef.current?.fit());
   };
 
@@ -749,8 +920,15 @@ export default function App() {
     : 0;
   const showingAllConnections = view.description === 'All current users and connections' &&
     view.users.length === databaseUserCount;
-  const followersLayerState = relationshipSelectionState(selectedUsers, 'followers', expandedLayers);
-  const followingLayerState = relationshipSelectionState(selectedUsers, 'following', expandedLayers);
+  const relationshipTargets = selectedUsers.length > 0 ? selectedUsers : view.users;
+  const followersLayerState = relationshipSelectionState(relationshipTargets, 'followers', expandedLayers);
+  const followingLayerState = relationshipSelectionState(relationshipTargets, 'following', expandedLayers);
+  const mutualLayerState = relationshipSelectionState(relationshipTargets, 'mutual', expandedLayers);
+  const relationshipScope = selectedUsers.length === 0
+    ? 'All nodes'
+    : selectedUsers.length === 1 && selectedUser
+      ? userLabel(selectedUser)
+      : `${selectedUsers.length} selected`;
 
   return (
     <div className="app-shell">
@@ -763,14 +941,6 @@ export default function App() {
             </div>
           </div>
           <div className="topbar-primary-actions">
-            <button
-              className="topbar-button"
-              type="button"
-              onClick={showAllGraph}
-              disabled={!allGraphRef.current || showingAllConnections}
-            >
-              Show all
-            </button>
             <button
               className="topbar-button"
               type="button"
@@ -789,19 +959,76 @@ export default function App() {
             <button className="topbar-button" type="button" onClick={() => fileInputRef.current?.click()}>Import snapshot</button>
           </div>
         </div>
+        <div className="topbar-show-all">
+          <button
+            className="topbar-button"
+            type="button"
+            onClick={showAllGraph}
+            disabled={!allGraphRef.current || showingAllConnections}
+          >
+            Show all
+          </button>
+        </div>
         <div className="topbar-search-center">
           <button className="topbar-button search-action" type="button" onClick={() => openCommand('search')}>
             <span>Search graph</span><kbd>Space</kbd>
           </button>
         </div>
+        <div className="header-layout-actions" aria-label="Layout actions">
+          <button className="topbar-button" type="button" onClick={() => setLayoutPaused((paused) => !paused)}>
+            {layoutPaused ? 'Resume' : 'Pause'}
+          </button>
+          <button className="topbar-button" type="button" onClick={() => graphRef.current?.restartLayout()}>Re-run</button>
+          <button
+            className="topbar-button"
+            type="button"
+            onClick={() => { setDispersion(52); setNodeScale(1); setEdgeScale(1); setUsernameTolerance(8); }}
+          >
+            Reset
+          </button>
+        </div>
         <div className="topbar-right-actions">
+          <div className="relationship-layer-toolbar" aria-label={`Relationship layer for ${relationshipScope}`}>
+            <span className="relationship-layer-scope"><b>Relationship layer</b>{relationshipScope}</span>
+            <button
+              type="button"
+              className={`topbar-button relationship-button followers ${followersLayerState}`}
+              aria-pressed={followersLayerState === 'partial' ? 'mixed' : followersLayerState === 'active'}
+              onClick={() => toggleRelationships('followers')}
+              disabled={busy || relationshipTargets.length === 0}
+            >
+              <i className="relationship-dot incoming" aria-hidden="true" />
+              Followers
+            </button>
+            <button
+              type="button"
+              className={`topbar-button relationship-button following ${followingLayerState}`}
+              aria-pressed={followingLayerState === 'partial' ? 'mixed' : followingLayerState === 'active'}
+              onClick={() => toggleRelationships('following')}
+              disabled={busy || relationshipTargets.length === 0}
+            >
+              <i className="relationship-dot outgoing" aria-hidden="true" />
+              Following
+            </button>
+            <button
+              type="button"
+              className={`topbar-button relationship-button mutual ${mutualLayerState}`}
+              aria-pressed={mutualLayerState === 'partial' ? 'mixed' : mutualLayerState === 'active'}
+              title="Show only relationships where both users follow each other"
+              onClick={() => toggleRelationships('mutual')}
+              disabled={busy || relationshipTargets.length === 0}
+            >
+              <i className="relationship-dot mutual" aria-hidden="true" />
+              Mutual
+            </button>
+          </div>
           <button className="topbar-button" type="button" onClick={clearDisplayedGraph} disabled={view.users.length === 0}>Clear</button>
           <button
-            className={`topbar-button ${cleanMode ? 'active' : ''}`}
+            className={`topbar-button ${cleanNodeIds ? 'active' : ''}`}
             type="button"
-            aria-pressed={cleanMode}
-            title={cleanMode ? 'Restore all loaded nodes' : 'Temporarily show only selected nodes'}
-            onClick={toggleCleanMode}
+            aria-pressed={Boolean(cleanNodeIds)}
+            title={cleanNodeIds ? 'Clean the current graph again using the selection' : 'Show only the selection and its reciprocal groups'}
+            onClick={cleanDisplayedGraph}
             disabled={view.users.length === 0 || selectedIds.size === 0}
           >
             Clean
@@ -818,13 +1045,16 @@ export default function App() {
             selectedId={selectedId}
             selectedIds={selectedIds}
             activeSubjectIds={activeRelationshipSubjectIds}
+            mutualSubjectIds={activeMutualSubjectIds}
             interconnectionMode={interconnectionMode}
             interconnectionStrength={interconnectionStrength}
+            plainInterconnectionIds={plainInterconnectionIds}
+            colorRegularInterconnections={colorRegularInterconnections}
             dispersion={dispersion}
             nodeScale={nodeScale}
             edgeScale={edgeScale}
             usernameTolerance={usernameTolerance}
-            cleanMode={cleanMode}
+            cleanNodeIds={cleanNodeIds}
             layoutPaused={layoutPaused}
             onSelect={selectNode}
             onLayoutStateChange={onLayoutStateChange}
@@ -848,33 +1078,6 @@ export default function App() {
             </div>
           )}
 
-          {selectedUsers.length > 0 && (
-            <div className="quick-expand">
-              <span>{selectedUsers.length === 1 && selectedUser
-                ? `Relationship layers for ${userLabel(selectedUser)}`
-                : `Relationship layers for ${selectedUsers.length} selected users`}</span>
-              <button
-                type="button"
-                className={`relationship-button followers ${followersLayerState}`}
-                aria-pressed={followersLayerState === 'partial' ? 'mixed' : followersLayerState === 'active'}
-                onClick={() => void toggleRelationships('followers')}
-                disabled={busy}
-              >
-                <i className="relationship-dot incoming" aria-hidden="true" />
-                Followers
-              </button>
-              <button
-                type="button"
-                className={`relationship-button following ${followingLayerState}`}
-                aria-pressed={followingLayerState === 'partial' ? 'mixed' : followingLayerState === 'active'}
-                onClick={() => void toggleRelationships('following')}
-                disabled={busy}
-              >
-                <i className="relationship-dot outgoing" aria-hidden="true" />
-                Following
-              </button>
-            </div>
-          )}
         </section>
 
         {inspectorOpen && (
@@ -884,21 +1087,22 @@ export default function App() {
             onSelect={selectNode}
             interconnectionMode={interconnectionMode}
             interconnectionStrength={interconnectionStrength}
+            recursionDepth={recursionDepth}
+            colorRegularInterconnections={colorRegularInterconnections}
+            reciprocalGroups={reciprocalGroups}
             dispersion={dispersion}
             nodeScale={nodeScale}
             edgeScale={edgeScale}
             usernameTolerance={usernameTolerance}
-            layoutPaused={layoutPaused}
-            onSetInterconnectionMode={setInterconnectionMode}
-            onSetInterconnectionStrength={(value) => setInterconnectionStrength(
-              Number.isFinite(value) ? Math.max(3, Math.floor(value)) : 3)}
+            onSetInterconnectionMode={changeInterconnectionMode}
+            onSetInterconnectionStrength={changeInterconnectionStrength}
+            onSetRecursionDepth={changeRecursionDepth}
+            onToggleRegularInterconnectionColors={toggleRegularInterconnectionColors}
+            onToggleReciprocalGroupColor={toggleReciprocalGroupColor}
             onSetDispersion={setDispersion}
             onSetNodeScale={setNodeScale}
             onSetEdgeScale={setEdgeScale}
             onSetUsernameTolerance={setUsernameTolerance}
-            onToggleLayoutPaused={() => setLayoutPaused((paused) => !paused)}
-            onRestartLayout={() => graphRef.current?.restartLayout()}
-            onResetLayout={() => { setDispersion(52); setNodeScale(1); setEdgeScale(1); setUsernameTolerance(8); }}
           />
         )}
       </main>
@@ -920,7 +1124,7 @@ export default function App() {
           <span>·</span>
           <span className="follows-text">→ Follows</span>
         </div>
-        <span className="status-hint">+ − zoom · Backspace fit · Shift-click multi-select · Ctrl+Z undo · Esc deselect · Ctrl center · Tab panel</span>
+        <span className="status-hint">+ − zoom · Backspace fit · Shift-click multi-select · Ctrl+A select Subjects · Ctrl+Z undo · Esc deselect · Tab panel</span>
       </footer>
 
       {commandOpen && (

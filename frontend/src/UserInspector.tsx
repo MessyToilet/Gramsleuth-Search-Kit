@@ -22,6 +22,14 @@ interface ChangesState {
   readonly error: string | null;
 }
 
+export interface ReciprocalGroupOption {
+  readonly id: string;
+  readonly label: string;
+  readonly memberCount: number;
+  readonly color: string;
+  readonly colored: boolean;
+}
+
 const EMPTY_CHANGES: ChangesState = { value: null, loading: false, error: null };
 
 function ChangeList({
@@ -58,20 +66,22 @@ interface UserInspectorProps {
   readonly onSelect: (userId: string) => void;
   readonly interconnectionMode: InterconnectionMode;
   readonly interconnectionStrength: number;
+  readonly recursionDepth: number;
+  readonly colorRegularInterconnections: boolean;
+  readonly reciprocalGroups: readonly ReciprocalGroupOption[];
   readonly dispersion: number;
   readonly nodeScale: number;
   readonly edgeScale: number;
   readonly usernameTolerance: number;
-  readonly layoutPaused: boolean;
   readonly onSetInterconnectionMode: (mode: InterconnectionMode) => void;
   readonly onSetInterconnectionStrength: (value: number) => void;
+  readonly onSetRecursionDepth: (value: number) => void;
+  readonly onToggleRegularInterconnectionColors: () => void;
+  readonly onToggleReciprocalGroupColor: (selectionId: string) => void;
   readonly onSetDispersion: (value: number) => void;
   readonly onSetNodeScale: (value: number) => void;
   readonly onSetEdgeScale: (value: number) => void;
   readonly onSetUsernameTolerance: (value: number) => void;
-  readonly onToggleLayoutPaused: () => void;
-  readonly onRestartLayout: () => void;
-  readonly onResetLayout: () => void;
 }
 
 export function UserInspector({
@@ -80,22 +90,24 @@ export function UserInspector({
   onSelect,
   interconnectionMode,
   interconnectionStrength,
+  recursionDepth,
+  colorRegularInterconnections,
+  reciprocalGroups,
   dispersion,
   nodeScale,
   edgeScale,
   usernameTolerance,
-  layoutPaused,
   onSetInterconnectionMode,
   onSetInterconnectionStrength,
+  onSetRecursionDepth,
+  onToggleRegularInterconnectionColors,
+  onToggleReciprocalGroupColor,
   onSetDispersion,
   onSetNodeScale,
   onSetEdgeScale,
   onSetUsernameTolerance,
-  onToggleLayoutPaused,
-  onRestartLayout,
-  onResetLayout,
 }: UserInspectorProps) {
-  const [openSection, setOpenSection] = useState<RelationshipLabel | 'changes' | null>(null);
+  const [openSection, setOpenSection] = useState<RelationshipLabel | 'changes' | 'reciprocal' | null>(null);
   const [emptyLayoutOpen, setEmptyLayoutOpen] = useState(false);
   const [following, setFollowing] = useState<RelationshipState>(EMPTY_RELATIONSHIPS);
   const [followers, setFollowers] = useState<RelationshipState>(EMPTY_RELATIONSHIPS);
@@ -168,6 +180,26 @@ export function UserInspector({
     });
   };
 
+  const exportUsers = (label: RelationshipLabel, users: readonly User[]): void => {
+    if (!user) return;
+    const rows = [
+      'Username\tName\tInstagram ID',
+      ...users.map((related) => [
+        related.username ? `@${related.username}` : '',
+        related.name ?? '',
+        related.id,
+      ].join('\t')),
+    ];
+    const blob = new Blob([`${rows.join('\n')}\n`], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    const subject = (user.username || user.id).replace(/[^a-zA-Z0-9._-]+/g, '-');
+    anchor.href = url;
+    anchor.download = `${subject}-${label}.txt`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (!user) {
     return (
       <aside className="inspector inspector-empty" aria-label="User inspector">
@@ -203,11 +235,6 @@ export function UserInspector({
                 <input type="range" min="0" max="30" value={usernameTolerance} onChange={(event) => onSetUsernameTolerance(Number(event.target.value))} />
                 <small>Lower values keep usernames visible farther out.</small>
               </label>
-              <div className="inspector-layout-actions">
-                <button type="button" className="secondary-button" onClick={onToggleLayoutPaused}>{layoutPaused ? 'Resume' : 'Pause'}</button>
-                <button type="button" className="secondary-button" onClick={onRestartLayout}>Re-run</button>
-                <button type="button" className="secondary-button" onClick={onResetLayout}>Reset</button>
-              </div>
             </div>
           )}
           <div className="inspector-mode-buttons" aria-label="Interconnection display mode">
@@ -227,6 +254,14 @@ export function UserInspector({
               </button>
             ))}
           </div>
+          <label className="regular-color-control">
+            <input
+              type="checkbox"
+              checked={colorRegularInterconnections}
+              onChange={onToggleRegularInterconnectionColors}
+            />
+            <span>Color reciprocal groups in Regular View</span>
+          </label>
           <label className="interconnection-strength-control">
             <span>Interconnection Strength</span>
             <input
@@ -237,6 +272,17 @@ export function UserInspector({
               onChange={(event) => onSetInterconnectionStrength(Number(event.target.value))}
             />
             <small>Minimum size of a fully reciprocal group. Default: 3.</small>
+          </label>
+          <label className="interconnection-strength-control">
+            <span>Depth of Recursion</span>
+            <input
+              type="number"
+              min="1"
+              step="1"
+              value={recursionDepth}
+              onChange={(event) => onSetRecursionDepth(Number(event.target.value))}
+            />
+            <small>How many relationship levels Build follows. Default: 1.</small>
           </label>
         </div>
         <div className="direction-key">
@@ -260,6 +306,44 @@ export function UserInspector({
       </div>
 
       <div className="relationship-sections">
+        <section className="relationship-section">
+          <button
+            type="button"
+            className="relationship-toggle"
+            aria-expanded={openSection === 'reciprocal'}
+            onClick={() => setOpenSection((current) => current === 'reciprocal' ? null : 'reciprocal')}
+          >
+            <span className="relationship-title"><b>Reciprocal Groups</b><small>Triangle groups containing this user</small></span>
+            <span className="loaded-count">
+              {reciprocalGroups.length} total
+              <b>{openSection === 'reciprocal' ? '−' : '+'}</b>
+            </span>
+          </button>
+          {openSection === 'reciprocal' && (
+            <div className="relationship-content reciprocal-groups-content">
+              {reciprocalGroups.length === 0 ? (
+                <p className="muted">This user is not in a reciprocal group at the current strength.</p>
+              ) : (
+                <ul className="reciprocal-group-list">
+                  {reciprocalGroups.map((group) => (
+                    <li key={group.id}>
+                      <button
+                        type="button"
+                        className={group.colored ? 'colored' : 'plain'}
+                        aria-pressed={group.colored}
+                        onClick={() => onToggleReciprocalGroupColor(group.id)}
+                      >
+                        <i style={{ background: group.colored ? group.color : '#52625e' }} aria-hidden="true" />
+                        <span><b>{group.memberCount} users</b><small>{group.label}</small></span>
+                        <em>{group.colored ? 'Color on' : 'Plain'}</em>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </section>
         {(['following', 'followers'] as const).map((label) => {
           const relationshipState = stateFor(label);
           const open = openSection === label;
@@ -286,9 +370,14 @@ export function UserInspector({
                   {relationshipState.error && <p className="inline-error">{relationshipState.error}</p>}
                   {relationshipState.items.length > 0 && (
                     <>
-                      <button className="secondary-button full-button" type="button" onClick={() => addUsers(label, relationshipState.items)}>
-                        Add all users to graph
-                      </button>
+                      <div className="relationship-content-actions">
+                        <button className="secondary-button" type="button" onClick={() => addUsers(label, relationshipState.items)}>
+                          Add all users to graph
+                        </button>
+                        <button className="secondary-button" type="button" onClick={() => exportUsers(label, relationshipState.items)}>
+                          Export .txt
+                        </button>
+                      </div>
                       <ul className="relationship-list">
                         {relationshipState.items.map((related) => (
                           <li key={related.id}>
