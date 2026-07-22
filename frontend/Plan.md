@@ -8,7 +8,7 @@ This plan is based on `HANDOFF.md`, `GRAMSLEUTH_PROJECT_BRIEF.md`, and the curre
 
 ### Implementation status — July 22, 2026
 
-The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a custom motion-monitored attraction/repulsion simulation without center gravity, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, standalone Ctrl centering, Backspace Fit, adjustable line thickness, a fully closable user inspector with a single identity box and always-visible observation data, direction-safe group Followers/Following expansion toggles with automatic all-page loading, orphan pruning, and yellow active-layer subjects, reciprocal-triangle Connected Selections with overlapping membership and Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–200 dispersion, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
+The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a custom motion-monitored attraction/repulsion simulation without center gravity, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, standalone Ctrl centering, Backspace Fit, adjustable line thickness, a Tab-toggleable user inspector with a single identity box and bottom-anchored observation data, direction-safe group Followers/Following expansion toggles with automatic all-page loading, orphan pruning, and yellow active-layer subjects, distinctly colored maximal reciprocal Connected Selections with configurable minimum strength and overlapping membership, Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and refresh-cleared immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–200 dispersion, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
 
 The remaining plan items include nested/mixed AST queries, relationship counts, non-mutating snapshot preflight, canonical server-side SQL export, a no-data-loss ForceAtlas2 large-graph fallback, live browser QA, and end-to-end tests.
 
@@ -273,7 +273,7 @@ This is safer and more truthful than pretending that a displayed current subgrap
 - Space must retain normal typing and button activation behavior inside inputs, text areas, selects, editable content, dialogs, and the palette itself.
 - `Escape` closes the palette and returns focus to the graph.
 - Up/Down moves through suggestions.
-- Tab accepts a completion.
+- Tab toggles the inspector outside editable controls and dialogs.
 - Enter executes a valid expression.
 - A clickable search button provides the same feature for discoverability and touch users.
 - Opening the palette must prevent the page from scrolling.
@@ -392,7 +392,7 @@ Clicking any node opens or updates the inspector with:
 - Username, displayed as `@username`, or `Unknown` if null.
 - Name, or `Unknown` if null.
 - Permanent Instagram ID with a copy button.
-- First seen, last seen, and last profile update timestamps in a secondary details section.
+- First seen, last seen, and last profile update timestamps anchored at the panel bottom.
 - Follower and following counts when the count endpoint is available.
 
 Followers and Following are independent accessible accordion sections, not native select elements. Each accordion:
@@ -406,6 +406,10 @@ Followers and Following are independent accessible accordion sections, not nativ
 - Shows a clear current/historical timestamp label.
 
 Optional edge selection can later add relationship-period history using the existing history route. It is not required for the first usable graph slice.
+
+When no user is selected, the inspector shows an inline Layout control, adjacent
+Regular/No/Only interconnection buttons, and a numeric Interconnection Strength
+input with a default of 3.
 
 ## 10. Top bar and graph settings
 
@@ -800,8 +804,9 @@ The frontend is complete for version 1 when all of the following are true:
 - Left-drag pans the view regardless of whether the gesture starts over a node
   or empty canvas.
 - Clicking a node opens or updates a side panel with Username, Name, and Instagram
-  ID together in one identity box, with observation data always visible. Closing
-  the panel returns its space to the graph and selecting a user reopens it.
+  ID together in one identity box, with observation data always visible at the
+  bottom. Tab toggles the panel and returns its space to the graph; selecting a
+  user reopens it. No close button is shown.
 - Shift-click toggles multiple selected nodes, and the Followers and Following
   controls operate on the complete selection.
 - Followers and Following lists are independently expandable and load every page.
@@ -809,14 +814,16 @@ The frontend is complete for version 1 when all of the following are true:
 - Following lists users the selected account follows; Followers lists users who
   follow it. One-way relationships render one directed edge, and collapsing a
   direction removes nodes no longer owned by another visible layer.
-- Interconnections are reciprocal triangles of at least three users, with every
-  pair following one another. Regular/Only/None modes work without rebuilding
-  the graph; Only renders just triangle participants and triangle edges. Clicking
-  a user highlights every triangle containing that user as a blue Connected
-  Selection, and overlapping triangles allow multiple memberships.
+- Connected Selections are maximal fully reciprocal groups, with every pair
+  following one another. Interconnection Strength defaults to 3 and filters for
+  groups of at least 4, 5, or more when raised. Regular/Only/None modes work
+  without rebuilding the graph; Only renders just qualifying participants and
+  edges. Selections use distinct colors, may overlap, and clicking a user
+  highlights every qualifying selection containing that user.
 - Space opens a Rofi-like palette without interfering with normal text entry.
 - Palette input text is left-aligned.
-- Successful searches are retained locally and reusable from the empty palette.
+- Successful searches remain reusable during the current page session and clear
+  on refresh.
 - Choosing a recent-user shortcut immediately focuses that user without filling
   the command input first.
 - The palette accepts documented set equations and executes them server-side.

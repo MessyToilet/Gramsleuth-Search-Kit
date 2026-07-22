@@ -12,10 +12,10 @@ import type {
   InterconnectionMode,
 } from './domain';
 import { INTERCONNECTIONS_LAYER, userLabel } from './domain';
+import type { ConnectedSelection } from './interconnections';
 import {
   analyzeInterconnections,
-  connectedSelectionEdgeKeysFor,
-  connectedSelectionFor,
+  connectedSelectionsFor,
   followEdgeKey,
 } from './interconnections';
 import type { GraphForceSettings } from './layout';
@@ -29,8 +29,41 @@ const COLORS = {
   edge: '#52625e',
   outgoing: '#f2b84b',
   incoming: '#5ad0b6',
-  interconnected: '#4d9dff',
 };
+
+const CONNECTED_SELECTION_COLORS = [
+  '#4d9dff',
+  '#b47cff',
+  '#ff6f91',
+  '#37cdb5',
+  '#ff9f43',
+  '#8bcf4d',
+  '#5f7cff',
+  '#d8c34d',
+] as const;
+
+interface SelectionColorIndexes {
+  readonly nodes: ReadonlyMap<string, number>;
+  readonly edges: ReadonlyMap<string, number>;
+}
+
+function selectionColorIndexes(selections: readonly ConnectedSelection[]): SelectionColorIndexes {
+  const nodes = new Map<string, number>();
+  const edges = new Map<string, number>();
+  for (const selection of selections) {
+    for (const node of selection.nodeIds) {
+      if (!nodes.has(node)) nodes.set(node, selection.colorIndex);
+    }
+    for (const edge of selection.edgeKeys) {
+      if (!edges.has(edge)) edges.set(edge, selection.colorIndex);
+    }
+  }
+  return { nodes, edges };
+}
+
+function connectedSelectionColor(index: number): string {
+  return CONNECTED_SELECTION_COLORS[index % CONNECTED_SELECTION_COLORS.length] ?? '#4d9dff';
+}
 
 type AppGraph = DirectedGraph<GraphNodeAttributes, GraphEdgeAttributes>;
 
@@ -174,6 +207,7 @@ interface GraphCanvasProps {
   readonly selectedIds: ReadonlySet<string>;
   readonly activeSubjectIds: ReadonlySet<string>;
   readonly interconnectionMode: InterconnectionMode;
+  readonly interconnectionStrength: number;
   readonly dispersion: number;
   readonly nodeScale: number;
   readonly edgeScale: number;
@@ -235,6 +269,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     selectedIds,
     activeSubjectIds,
     interconnectionMode,
+    interconnectionStrength,
     dispersion,
     nodeScale,
     edgeScale,
@@ -261,28 +296,32 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   const nodeScaleRef = useRef(nodeScale);
   const edgeScaleRef = useRef(edgeScale);
   const interconnectionAnalysis = useMemo(
-    () => analyzeInterconnections(view.edges),
-    [view.edges],
+    () => analyzeInterconnections(view.edges, interconnectionStrength),
+    [interconnectionStrength, view.edges],
   );
-  const connectedSelectionIds = useMemo(
-    () => connectedSelectionFor(interconnectionAnalysis, selectedIds),
+  const allSelectionColors = useMemo(
+    () => selectionColorIndexes(interconnectionAnalysis.selections),
+    [interconnectionAnalysis],
+  );
+  const highlightedSelections = useMemo(
+    () => connectedSelectionsFor(interconnectionAnalysis, selectedIds),
     [interconnectionAnalysis, selectedIds],
   );
-  const connectedSelectionEdgeKeys = useMemo(
-    () => connectedSelectionEdgeKeysFor(interconnectionAnalysis, selectedIds),
-    [interconnectionAnalysis, selectedIds],
+  const highlightedSelectionColors = useMemo(
+    () => selectionColorIndexes(highlightedSelections),
+    [highlightedSelections],
   );
   const interconnectionAnalysisRef = useRef(interconnectionAnalysis);
-  const connectedSelectionIdsRef = useRef(connectedSelectionIds);
-  const connectedSelectionEdgeKeysRef = useRef(connectedSelectionEdgeKeys);
+  const allSelectionColorsRef = useRef(allSelectionColors);
+  const highlightedSelectionColorsRef = useRef(highlightedSelectionColors);
 
   selectedRef.current = selectedId;
   selectedIdsRef.current = selectedIds;
   interconnectionModeRef.current = interconnectionMode;
   pausedRef.current = layoutPaused;
   interconnectionAnalysisRef.current = interconnectionAnalysis;
-  connectedSelectionIdsRef.current = connectedSelectionIds;
-  connectedSelectionEdgeKeysRef.current = connectedSelectionEdgeKeys;
+  allSelectionColorsRef.current = allSelectionColors;
+  highlightedSelectionColorsRef.current = highlightedSelectionColors;
 
   nodeScaleRef.current = nodeScale;
   edgeScaleRef.current = edgeScale;
@@ -412,26 +451,31 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         if (mode === 'only' && !analysis.nodeIds.has(node)) {
           return { ...data, hidden: true };
         }
-        if (mode !== 'none' && connectedSelectionIdsRef.current.has(node)) {
+        const highlightedColorIndex = highlightedSelectionColorsRef.current.nodes.get(node);
+        if (mode !== 'none' && highlightedColorIndex !== undefined) {
           return {
             ...data,
-            color: data.role === 'subject' ? COLORS.subject : COLORS.interconnected,
+            color: data.role === 'subject'
+              ? COLORS.subject
+              : connectedSelectionColor(highlightedColorIndex),
             size: data.size * 1.35,
             highlighted: true,
             zIndex: 3,
           };
         }
-        const activeNodes = selectedIdsRef.current;
-        if (activeNodes.size === 0) {
-          return mode === 'only'
-            ? {
-                ...data,
-                color: data.role === 'subject' ? COLORS.subject : COLORS.interconnected,
-                highlighted: true,
-                zIndex: 2,
-              }
-            : data;
+        if (mode === 'only') {
+          const colorIndex = allSelectionColorsRef.current.nodes.get(node) ?? 0;
+          return {
+            ...data,
+            color: data.role === 'subject'
+              ? COLORS.subject
+              : connectedSelectionColor(colorIndex),
+            highlighted: true,
+            zIndex: 2,
+          };
         }
+        const activeNodes = selectedIdsRef.current;
+        if (activeNodes.size === 0) return data;
         if (activeNodes.has(node)) {
           return {
             ...data,
@@ -459,11 +503,23 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         const activeNodes = selectedIdsRef.current;
         const source = graph.source(edge);
         const target = graph.target(edge);
-        if (mode !== 'none' && connectedSelectionEdgeKeysRef.current.has(edge)) {
-          return { ...data, color: COLORS.interconnected, size: data.size * 2.2, zIndex: 3 };
+        const highlightedColorIndex = highlightedSelectionColorsRef.current.edges.get(edge);
+        if (mode !== 'none' && highlightedColorIndex !== undefined) {
+          return {
+            ...data,
+            color: connectedSelectionColor(highlightedColorIndex),
+            size: data.size * 2.2,
+            zIndex: 3,
+          };
         }
         if (mode === 'only') {
-          return { ...data, color: COLORS.interconnected, size: data.size * 1.7, zIndex: 2 };
+          const colorIndex = allSelectionColorsRef.current.edges.get(edge) ?? 0;
+          return {
+            ...data,
+            color: connectedSelectionColor(colorIndex),
+            size: data.size * 1.7,
+            zIndex: 2,
+          };
         }
         if (activeNodes.size === 0) return data;
         if (activeNodes.has(source)) return { ...data, color: COLORS.outgoing, size: data.size * 1.9, zIndex: 2 };
@@ -653,7 +709,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
   useEffect(() => {
     rendererRef.current?.refresh();
-  }, [connectedSelectionEdgeKeys, connectedSelectionIds, interconnectionMode, selectedId, selectedIds]);
+  }, [allSelectionColors, highlightedSelectionColors, interconnectionMode, selectedId, selectedIds]);
 
   useEffect(() => {
     if (layoutPaused) {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { getAllRelationships } from './api';
-import type { GraphView, RelationshipLabel, User } from './domain';
+import type { GraphView, InterconnectionMode, RelationshipLabel, User } from './domain';
 import { formatTimestamp, relationshipEdge, userLabel } from './domain';
 
 interface RelationshipState {
@@ -20,11 +20,43 @@ interface UserInspectorProps {
   readonly user: User | null;
   readonly onMerge: (view: GraphView) => void;
   readonly onSelect: (userId: string) => void;
-  readonly onClose: () => void;
+  readonly interconnectionMode: InterconnectionMode;
+  readonly interconnectionStrength: number;
+  readonly dispersion: number;
+  readonly nodeScale: number;
+  readonly edgeScale: number;
+  readonly layoutPaused: boolean;
+  readonly onSetInterconnectionMode: (mode: InterconnectionMode) => void;
+  readonly onSetInterconnectionStrength: (value: number) => void;
+  readonly onSetDispersion: (value: number) => void;
+  readonly onSetNodeScale: (value: number) => void;
+  readonly onSetEdgeScale: (value: number) => void;
+  readonly onToggleLayoutPaused: () => void;
+  readonly onRestartLayout: () => void;
+  readonly onResetLayout: () => void;
 }
 
-export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspectorProps) {
+export function UserInspector({
+  user,
+  onMerge,
+  onSelect,
+  interconnectionMode,
+  interconnectionStrength,
+  dispersion,
+  nodeScale,
+  edgeScale,
+  layoutPaused,
+  onSetInterconnectionMode,
+  onSetInterconnectionStrength,
+  onSetDispersion,
+  onSetNodeScale,
+  onSetEdgeScale,
+  onToggleLayoutPaused,
+  onRestartLayout,
+  onResetLayout,
+}: UserInspectorProps) {
   const [openSection, setOpenSection] = useState<RelationshipLabel | null>(null);
+  const [emptyLayoutOpen, setEmptyLayoutOpen] = useState(false);
   const [following, setFollowing] = useState<RelationshipState>(EMPTY_RELATIONSHIPS);
   const [followers, setFollowers] = useState<RelationshipState>(EMPTY_RELATIONSHIPS);
   const stateFor = (label: RelationshipLabel): RelationshipState => label === 'following' ? following : followers;
@@ -81,9 +113,67 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
       <aside className="inspector inspector-empty" aria-label="User inspector">
         <div className="inspector-heading">
           <h2>Select User</h2>
-          <button className="icon-button" type="button" onClick={onClose} aria-label="Close inspector">×</button>
         </div>
         <p>Click any user in the graph to inspect identity details and expand their relationships.</p>
+        <div className="empty-inspector-controls">
+          <button
+            className="secondary-button full-button"
+            type="button"
+            aria-expanded={emptyLayoutOpen}
+            onClick={() => setEmptyLayoutOpen((open) => !open)}
+          >
+            Layout
+          </button>
+          {emptyLayoutOpen && (
+            <div className="inspector-layout-controls">
+              <label>
+                <span>Dispersion <b>{dispersion}</b></span>
+                <input type="range" min="0" max="200" value={dispersion} onChange={(event) => onSetDispersion(Number(event.target.value))} />
+              </label>
+              <label>
+                <span>Node size <b>{Math.round(nodeScale * 100)}%</b></span>
+                <input type="range" min="50" max="300" value={nodeScale * 100} onChange={(event) => onSetNodeScale(Number(event.target.value) / 100)} />
+              </label>
+              <label>
+                <span>Line thickness <b>{Math.round(edgeScale * 100)}%</b></span>
+                <input type="range" min="25" max="400" value={edgeScale * 100} onChange={(event) => onSetEdgeScale(Number(event.target.value) / 100)} />
+              </label>
+              <div className="inspector-layout-actions">
+                <button type="button" className="secondary-button" onClick={onToggleLayoutPaused}>{layoutPaused ? 'Resume' : 'Pause'}</button>
+                <button type="button" className="secondary-button" onClick={onRestartLayout}>Re-run</button>
+                <button type="button" className="secondary-button" onClick={onResetLayout}>Reset</button>
+              </div>
+            </div>
+          )}
+          <div className="inspector-mode-buttons" aria-label="Interconnection display mode">
+            {([
+              ['regular', 'Regular View'],
+              ['none', 'No Interconnections'],
+              ['only', 'Only Interconnections'],
+            ] as const).map(([mode, label]) => (
+              <button
+                type="button"
+                key={mode}
+                className={interconnectionMode === mode ? 'selected' : ''}
+                aria-pressed={interconnectionMode === mode}
+                onClick={() => onSetInterconnectionMode(mode)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="interconnection-strength-control">
+            <span>Interconnection Strength</span>
+            <input
+              type="number"
+              min="3"
+              step="1"
+              value={interconnectionStrength}
+              onChange={(event) => onSetInterconnectionStrength(Number(event.target.value))}
+            />
+            <small>Minimum size of a fully reciprocal group. Default: 3.</small>
+          </label>
+        </div>
         <div className="direction-key">
           <span><i className="key-line outgoing" /> Selected user follows</span>
           <span><i className="key-line incoming" /> Follows selected user</span>
@@ -93,10 +183,9 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
   }
 
   return (
-    <aside className="inspector" aria-label={`User inspector for ${userLabel(user)}`}>
+    <aside className="inspector inspector-selected" aria-label={`User inspector for ${userLabel(user)}`}>
       <div className="inspector-heading">
         <div className="eyebrow">Selected User</div>
-        <button className="icon-button" type="button" onClick={onClose} aria-label="Close inspector">×</button>
       </div>
 
       <div className="identity-card">

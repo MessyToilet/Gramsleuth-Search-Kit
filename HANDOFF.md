@@ -232,16 +232,18 @@ provider-specific repositories.
   unrelated graph elements through Sigma reducers. Graph username labels render
   in black.
 - Opens or updates a right-side user inspector with username, name, and permanent
-  ID in one identity box, always-visible observation timestamps, and
-  Followers/Following lists that automatically consume every backend page. The
-  empty inspector prompts the operator to Select User.
+  ID in one identity box, bottom-anchored observation timestamps, and
+  Followers/Following lists that automatically consume every backend page. Tab
+  toggles the panel; the old close button was removed. With no selection, the
+  panel exposes Layout, all three renderer modes, and Interconnection Strength.
 - Opens a Rofi-like command palette with Space without stealing input/button
   behavior. Plain search ranks exact and prefix username, permanent ID, and
   name matches. Its text is left-aligned; Up/Down moves through results and Enter
   selects the active row.
-  The ten most recent successful user choices persist locally as stable username
-  or ID shortcuts. Choosing one immediately focuses that user instead of copying
-  its text into the input. Set equations remain directly executable history items.
+  Up to ten successful user choices remain as session-only username or ID
+  shortcuts. Choosing one immediately focuses that user instead of copying its
+  text into the input. Set equations remain directly executable history items,
+  and all history clears on refresh.
 - Keeps Followers and Following controls visible as independent relationship
   toggles. Following is always `selected -> followed user`; Followers is always
   `follower -> selected`. They consume every backend page, operate across the
@@ -252,15 +254,16 @@ provider-specific repositories.
   yellow as a Subject, including while that user is selected.
 - Adds interconnections among displayed nodes by default with Regular view, Only
   interconnections, and No interconnections modes. Connected Selections are
-  reciprocal triangles: three users whose three pairs each follow one another.
-  Only mode renders only nodes and directed edges participating in at least one
-  reciprocal triangle. Clicking a user highlights the union of every triangle
-  containing that user in blue. Triangles may overlap, allowing one user to
-  participate in several selections. Renderer filtering does not rebuild
-  Graphology or reset established coordinates.
+  maximal fully reciprocal groups. Interconnection Strength defaults to 3 and
+  filters for cliques of at least that size, so 4, 5, and higher isolate stronger
+  groups. Each selection receives a deterministic palette color; overlapping
+  selections may share users. Clicking a user highlights every qualifying group
+  containing that user. Renderer filtering does not rebuild Graphology or reset
+  established coordinates.
 - Moves the Subject, Result, Connected Selection, and `→ Follows` key into the
   centered footer, with matching colored dots for the three node roles. The
-  footer shortcut text includes Shift-click multi-select and `Ctrl+Z` undo; the
+  footer shortcut text includes Shift-click multi-select, Tab panel toggle, and
+  `Ctrl+Z` undo; the
   former floating shortcut boxes and graph legend were removed.
 - Reconciles Graphology incrementally on graph-view changes. Existing nodes keep
   their positions; removed layers drop only affected edges/orphaned nodes, and

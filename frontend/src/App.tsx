@@ -53,7 +53,6 @@ interface GraphHistoryEntry {
 
 type CommandMode = 'search' | 'build';
 
-const SEARCH_HISTORY_KEY = 'gramsleuth.searchHistory';
 const INTERCONNECTION_MODE_LABELS: Record<InterconnectionMode, string> = {
   regular: 'Regular view',
   only: 'Only interconnections',
@@ -100,17 +99,6 @@ function uniqueUsers(users: readonly User[]): readonly User[] {
   return [...new Map(users.map((user) => [user.id, user])).values()];
 }
 
-function loadSearchHistory(): readonly string[] {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) ?? '[]') as unknown;
-    return Array.isArray(parsed)
-      ? parsed.filter((value): value is string => typeof value === 'string' && value.trim().length > 0).slice(0, 10)
-      : [];
-  } catch {
-    return [];
-  }
-}
-
 function relationshipIsVisible(
   subjectId: string,
   label: RelationshipLabel,
@@ -139,7 +127,7 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandMode, setCommandMode] = useState<CommandMode>('search');
   const [command, setCommand] = useState('');
-  const [searchHistory, setSearchHistory] = useState<readonly string[]>(loadSearchHistory);
+  const [searchHistory, setSearchHistory] = useState<readonly string[]>([]);
   const [suggestions, setSuggestions] = useState<readonly User[]>([]);
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
@@ -156,6 +144,7 @@ export default function App() {
   const [snapshotCandidate, setSnapshotCandidate] = useState<SnapshotCandidate | null>(null);
   const [expandedLayers, setExpandedLayers] = useState<ReadonlySet<string>>(() => new Set());
   const [interconnectionMode, setInterconnectionMode] = useState<InterconnectionMode>('regular');
+  const [interconnectionStrength, setInterconnectionStrength] = useState(3);
   const [interconnectionMenuOpen, setInterconnectionMenuOpen] = useState(false);
   const [initialGraphLoading, setInitialGraphLoading] = useState(true);
   const [databaseUserCount, setDatabaseUserCount] = useState(0);
@@ -299,11 +288,9 @@ export default function App() {
     const normalized = value.trim();
     if (!normalized) return;
     setSearchHistory((current) => {
-      const next = [normalized, ...current.filter(
+      return [normalized, ...current.filter(
         (candidate) => candidate.toLocaleLowerCase() !== normalized.toLocaleLowerCase(),
       )].slice(0, 10);
-      localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next));
-      return next;
     });
   }, []);
 
@@ -387,6 +374,20 @@ export default function App() {
       ) {
         event.preventDefault();
         undoGraphOperation();
+        return;
+      }
+      if (
+        event.key === 'Tab' &&
+        !event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !commandOpen &&
+        !snapshotCandidate &&
+        !isEditableTarget(event.target)
+      ) {
+        event.preventDefault();
+        setInspectorOpen((open) => !open);
         return;
       }
       if (event.key === 'Escape' && !commandOpen && !snapshotCandidate) {
@@ -866,6 +867,7 @@ export default function App() {
             selectedIds={selectedIds}
             activeSubjectIds={activeRelationshipSubjectIds}
             interconnectionMode={interconnectionMode}
+            interconnectionStrength={interconnectionStrength}
             dispersion={dispersion}
             nodeScale={nodeScale}
             edgeScale={edgeScale}
@@ -926,7 +928,24 @@ export default function App() {
             user={selectedUser}
             onMerge={mergeView}
             onSelect={selectNode}
-            onClose={() => setInspectorOpen(false)}
+            interconnectionMode={interconnectionMode}
+            interconnectionStrength={interconnectionStrength}
+            dispersion={dispersion}
+            nodeScale={nodeScale}
+            edgeScale={edgeScale}
+            layoutPaused={layoutPaused}
+            onSetInterconnectionMode={(mode) => {
+              setInterconnectionMode(mode);
+              setInterconnectionMenuOpen(false);
+            }}
+            onSetInterconnectionStrength={(value) => setInterconnectionStrength(
+              Number.isFinite(value) ? Math.max(3, Math.floor(value)) : 3)}
+            onSetDispersion={setDispersion}
+            onSetNodeScale={setNodeScale}
+            onSetEdgeScale={setEdgeScale}
+            onToggleLayoutPaused={() => setLayoutPaused((paused) => !paused)}
+            onRestartLayout={() => graphRef.current?.restartLayout()}
+            onResetLayout={() => { setDispersion(52); setNodeScale(1); setEdgeScale(1); }}
           />
         )}
       </main>
@@ -948,7 +967,7 @@ export default function App() {
           <span>·</span>
           <span className="follows-text">→ Follows</span>
         </div>
-        <span className="status-hint">+ − zoom · Backspace fit · Shift-click multi-select · Ctrl+Z undo · Esc deselect · Ctrl center</span>
+        <span className="status-hint">+ − zoom · Backspace fit · Shift-click multi-select · Ctrl+Z undo · Esc deselect · Ctrl center · Tab panel</span>
       </footer>
 
       {commandOpen && (

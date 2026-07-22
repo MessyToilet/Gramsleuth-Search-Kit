@@ -542,7 +542,8 @@ Basic workflow:
    selects and centers it; choosing a user outside the current view starts a new
    root build. Up/Down and Enter work in both search modes, and successful
    user choices remain available under Recent searches when the palette reopens.
-   Choosing one opens that user immediately rather than filling the input.
+   Choosing one opens that user immediately rather than filling the input. The
+   list clears when the page is refreshed.
 5. Choose **Show all** to progressively render every current user and active
    connection. The lower-left node count includes the percentage of the total
    network that has been built so far.
@@ -559,9 +560,9 @@ Basic workflow:
    relationship layer toggle. Snapshot imports are database mutations and are
    not undone.
 
-The command-palette search input is left-aligned. The inspector close button
-hides the complete panel and gives its width back to the graph; selecting a user
-opens it again. Show all, Build, Import snapshot, Export SQL, and Save image are
+The command-palette search input is left-aligned. Press Tab outside editable
+controls to hide or show the inspector and return its width to the graph; the
+panel has no close button. Show all, Build, Import snapshot, Export SQL, and Save image are
 grouped directly after the Gramsleuth title. The graph canvas no longer uses a
 grid-pattern background.
 
@@ -569,26 +570,27 @@ Interconnections are enabled by default. Open the Interconnections control and
 choose:
 
 - **Regular view** for expanded relationship edges plus interconnections.
-- **Only interconnections** to display only reciprocal triangles: groups of at
-  least three users where every pair follows one another.
+- **Only interconnections** to display only fully reciprocal groups meeting the
+  current Interconnection Strength.
 - **No interconnections** to show only regular expanded or query-evidence edges.
 
-Clicking a user highlights in blue every reciprocal triangle containing that
-user as a Connected Selection. A user may belong to multiple overlapping
-triangles. A user connected to only one member of a triangle is excluded; it
-qualifies only after reciprocal connections form a triangle with two mutually
-connected members. Changing modes only filters the existing renderer; it does
-not rebuild the graph or reset node positions. Active Subjects remain yellow
-inside a Connected Selection.
+With no selected user, the inspector provides Layout, Regular View, No
+Interconnections, and Only Interconnections controls. Interconnection Strength
+defaults to 3; raise it to 4, 5, or higher to isolate larger groups where every
+pair follows one another. Each maximal Connected Selection receives a different
+color. Clicking a user highlights every qualifying selection containing that
+user, and overlapping groups may share users. Changing modes only filters the
+renderer; it does not rebuild the graph or reset positions. Active Subjects
+remain yellow.
 
 The centered footer relationship key uses matching colored dots for Subject,
 Result, and Connected Selection and labels edge direction as `→ Follows`. The
-footer tips also identify Shift-click multi-select alongside the other keyboard
-controls.
+footer tips also identify Shift-click multi-select and Tab panel toggle alongside
+the other keyboard controls.
 
 The inspector presents Username, Name, and Instagram ID together in one identity
-box. Its observation timestamps remain visible below the relationship lists
-without a separate disclosure control.
+box. First Seen, Last Seen, and Profile Updated remain visible at the bottom of
+the panel without a separate disclosure control.
 
 Set-operation views contain only result nodes and users participating in their
 evidence edges. All graph views use an unbounded coordinate plane, so larger

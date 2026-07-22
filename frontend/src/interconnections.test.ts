@@ -25,6 +25,7 @@ describe('reciprocal interconnections', () => {
     ]);
 
     expect([...analysis.nodeIds].sort()).toEqual(['A', 'B', 'C']);
+    expect(analysis.selections).toHaveLength(1);
     expect(analysis.edgeKeys.has(followEdgeKey('A', 'B'))).toBe(true);
     expect(analysis.edgeKeys.has(followEdgeKey('A', 'D'))).toBe(false);
     expect([...connectedSelectionFor(analysis, new Set(['A']))].sort()).toEqual(['A', 'B', 'C']);
@@ -41,6 +42,11 @@ describe('reciprocal interconnections', () => {
     ]);
 
     expect([...analysis.nodeIds].sort()).toEqual(['A', 'B', 'C', 'E']);
+    expect(analysis.selections.map((selection) => selection.nodeIds)).toEqual([
+      ['A', 'B', 'C'],
+      ['A', 'B', 'E'],
+    ]);
+    expect(analysis.selections.map((selection) => selection.colorIndex)).toEqual([0, 1]);
     expect([...connectedSelectionFor(analysis, new Set(['A']))].sort()).toEqual(['A', 'B', 'C', 'E']);
     expect([...connectedSelectionFor(analysis, new Set(['C']))].sort()).toEqual(['A', 'B', 'C']);
     expect([...connectedSelectionFor(analysis, new Set(['E']))].sort()).toEqual(['A', 'B', 'E']);
@@ -58,5 +64,22 @@ describe('reciprocal interconnections', () => {
 
     expect([...analysis.nodeIds]).toEqual([]);
     expect([...analysis.edgeKeys]).toEqual([]);
+  });
+
+  it('uses strength as the minimum fully reciprocal group size', () => {
+    const completeFour = [
+      ...mutual('A', 'B'),
+      ...mutual('A', 'C'),
+      ...mutual('A', 'D'),
+      ...mutual('B', 'C'),
+      ...mutual('B', 'D'),
+      ...mutual('C', 'D'),
+    ];
+
+    const defaultAnalysis = analyzeInterconnections(completeFour);
+    expect(defaultAnalysis.selections).toHaveLength(1);
+    expect(defaultAnalysis.selections[0]?.nodeIds).toEqual(['A', 'B', 'C', 'D']);
+    expect(analyzeInterconnections(completeFour, 4).selections[0]?.nodeIds).toEqual(['A', 'B', 'C', 'D']);
+    expect(analyzeInterconnections(completeFour, 5).selections).toEqual([]);
   });
 });

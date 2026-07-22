@@ -161,7 +161,8 @@ Username and ID prefix matches are ranked alongside exact matches. Use Up/Down
 to move through results and Enter to select the highlighted user. Successful
 chosen users are retained as recent-search shortcuts in the palette, whose input
 is left-aligned for faster scanning. Choosing a recent user immediately opens
-that user instead of copying the identifier into the search field. If the user is
+that user instead of copying the identifier into the search field. History is
+session-only and clears when the page is refreshed. If the user is
 not already visible, the app builds outward from that user. Followers and
 Following lists automatically retrieve all backend pages, and **Show all**
 progressively renders the complete cached graph. The same palette accepts
@@ -188,12 +189,12 @@ active Followers or Following layer is rendered in yellow as a Subject.
 Interconnections are shown by default. The relationship control offers **Regular
 view**, **Only interconnections**, and **No
 interconnections** without rebuilding the graph or resetting established node
-positions. A Connected Selection is a reciprocal triangle of at least three users:
-each pair in the triangle follows one another. Only interconnections displays
-only users and edges participating in one or more such triangles. Clicking a user
-highlights every reciprocal triangle containing that user in blue; triangles can
-overlap, so one user may participate in multiple Connected Selections. Active
-Subject nodes retain their yellow role color.
+positions. A Connected Selection is a maximal fully reciprocal group: every pair
+follows one another. The Interconnection Strength input defaults to 3 and can be
+raised to isolate groups of at least 4, 5, or more users. Only interconnections
+displays only qualifying users and edges. Connected Selections use distinct
+colors, can overlap, and may share users. Clicking a user highlights every
+qualifying selection containing that user. Active Subject nodes retain yellow.
 
 The graph uses an unbounded coordinate plane whose natural footprint grows with
 node count. Use `+` and `-` to zoom and Backspace to fit the displayed graph;
@@ -204,15 +205,16 @@ selection, left-dragging the view, and scrolling to zoom. Layout controls includ
 dispersion from 0–200, node size, and line thickness. The centered footer key uses matching
 colored dots for Subject, Result, and Connected Selection and labels edge
 direction as `→ Follows`; its shortcut tips include Shift-click multi-select,
-`Ctrl+Z` undo, Escape deselection, and standalone Ctrl centering. The inspector
-keeps Username, Name, and Instagram ID together in one identity box and always
-shows the observation timestamps below the relationship lists.
+`Ctrl+Z` undo, Escape deselection, standalone Ctrl centering, and Tab panel
+toggle. The inspector keeps Username, Name, and Instagram ID together in one
+identity box and anchors its observation timestamps at the bottom.
 
 The primary data actions—Show all, Build, Import snapshot, Export SQL, and Save
 image—sit immediately to the right of the Gramsleuth title. Starting Build first
-clears the displayed graph, then opens the root chooser. The inspector can be
-closed completely and reopens when a user is selected. The graph background is
-gradient-only, without the former grid pattern.
+clears the displayed graph, then opens the root chooser. Tab hides or shows the
+inspector; there is no close button. With no selected user, the inspector exposes
+Layout, all three interconnection modes, and Interconnection Strength. The graph
+background is gradient-only, without the former grid pattern.
 
 ## Database deployment modes
 
