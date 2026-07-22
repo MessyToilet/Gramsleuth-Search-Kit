@@ -533,13 +533,13 @@ export default function App() {
   };
 
   const chooseSuggestedUser = async (user: User): Promise<void> => {
-    const searchText = command.trim() || userLabel(user);
+    const historyEntry = user.username ? `@${user.username}` : user.id;
     setBusy(true);
     setNotice(null);
     try {
       if (commandMode === 'build') await buildFromRoot(user);
       else await focusUser(user);
-      rememberSearch(searchText);
+      rememberSearch(historyEntry);
     } catch (error) {
       setApiNotice(error, commandMode === 'build'
         ? 'The root network could not be built.'
@@ -549,8 +549,8 @@ export default function App() {
     }
   };
 
-  const executeEquation = async (): Promise<void> => {
-    const expression = parseSetExpression(command);
+  const executeEquation = async (sourceCommand = command): Promise<void> => {
+    const expression = parseSetExpression(sourceCommand);
     const subjects = await resolveReferences(expression.references, getUserById, getUserByUsername);
     const page = await combineAllGraph(
       subjects.map((subject) => subject.id),
@@ -581,31 +581,36 @@ export default function App() {
     });
   };
 
-  const executeCommand = async (): Promise<void> => {
-    const searchText = command.trim();
+  const executeCommand = async (
+    sourceCommand = command,
+    useHighlightedSuggestion = true,
+  ): Promise<void> => {
+    const searchText = sourceCommand.trim();
     if (!searchText) return;
     setBusy(true);
     setNotice(null);
     try {
-      if (looksLikeSetExpression(command)) {
+      if (looksLikeSetExpression(sourceCommand)) {
         if (commandMode === 'build') {
           throw new Error('Build mode needs one user. Choose a username, Instagram ID, or name.');
         }
-        await executeEquation();
+        await executeEquation(sourceCommand);
         rememberSearch(searchText);
         return;
       }
-      const activeSuggestion = activeSuggestionIndex >= 0
+      const activeSuggestion = useHighlightedSuggestion && activeSuggestionIndex >= 0
         ? suggestions[activeSuggestionIndex]
         : undefined;
       const results = activeSuggestion
         ? [activeSuggestion]
-        : suggestions.length > 0 ? suggestions : await searchUsers(command);
+        : useHighlightedSuggestion && suggestions.length > 0
+          ? suggestions
+          : await searchUsers(sourceCommand);
       const first = results[0];
       if (!first) throw new Error('No matching user was found. Try an exact @username, Instagram ID, or name prefix.');
       if (commandMode === 'build') await buildFromRoot(first);
       else await focusUser(first);
-      rememberSearch(searchText);
+      rememberSearch(first.username ? `@${first.username}` : first.id);
     } catch (error) {
       setApiNotice(error, 'Search could not be completed.');
     } finally {
@@ -831,7 +836,7 @@ export default function App() {
               <div className="settings-popover">
                 <label>
                   <span>Dispersion <b>{dispersion}</b></span>
-                  <input type="range" min="0" max="100" value={dispersion} onChange={(event) => setDispersion(Number(event.target.value))} />
+                  <input type="range" min="0" max="200" value={dispersion} onChange={(event) => setDispersion(Number(event.target.value))} />
                 </label>
                 <label>
                   <span>Node size <b>{Math.round(nodeScale * 100)}%</b></span>
@@ -976,7 +981,8 @@ export default function App() {
                   }
                   if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && suggestions.length === 0 && !command.trim() && searchHistory.length > 0) {
                     event.preventDefault();
-                    setCommand(searchHistory[0] ?? '');
+                    const recent = searchHistory[0];
+                    if (recent) void executeCommand(recent, false);
                     return;
                   }
                   if (event.key === 'Enter') {
@@ -1020,7 +1026,7 @@ export default function App() {
                 <span>Recent searches</span>
                 <div>
                   {searchHistory.map((entry) => (
-                    <button type="button" key={entry} onClick={() => setCommand(entry)}>{entry}</button>
+                    <button type="button" key={entry} onClick={() => void executeCommand(entry, false)}>{entry}</button>
                   ))}
                 </div>
               </div>

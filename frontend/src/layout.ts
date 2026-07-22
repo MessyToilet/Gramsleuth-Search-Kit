@@ -121,7 +121,7 @@ export function growthPosition(
 }
 
 export function forceSettings(_nodeCount: number, dispersion: number): GraphForceSettings {
-  const normalized = Math.max(0, Math.min(100, dispersion)) / 100;
+  const normalized = Math.max(0, Math.min(200, dispersion)) / 100;
 
   return {
     springLength: 135,

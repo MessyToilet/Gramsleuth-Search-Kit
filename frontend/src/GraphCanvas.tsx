@@ -1,6 +1,6 @@
 import { downloadAsPNG } from '@sigma/export-image';
 import { DirectedGraph } from 'graphology';
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import Sigma from 'sigma';
 import { EdgeArrowProgram } from 'sigma/rendering';
 import type { SigmaNodeEventPayload } from 'sigma/types';
@@ -12,6 +12,12 @@ import type {
   InterconnectionMode,
 } from './domain';
 import { INTERCONNECTIONS_LAYER, userLabel } from './domain';
+import {
+  analyzeInterconnections,
+  connectedSelectionEdgeKeysFor,
+  connectedSelectionFor,
+  followEdgeKey,
+} from './interconnections';
 import type { GraphForceSettings } from './layout';
 import { forceSettings, graphBuildOrder, growthPosition } from './layout';
 
@@ -193,28 +199,6 @@ function baseSize(role: GraphNodeAttributes['role']): number {
   return 6;
 }
 
-function edgeKey(followerId: string, followedId: string): string {
-  return `follow:${followerId}:${followedId}`;
-}
-
-function hasSelectedInterconnection(
-  graph: AppGraph,
-  node: string,
-  selectedIds: ReadonlySet<string>,
-): boolean {
-  return graph.edges(node).some((edge) => {
-    const attributes = graph.getEdgeAttributes(edge);
-    if (!attributes.layers.includes(INTERCONNECTIONS_LAYER)) return false;
-    const other = graph.source(edge) === node ? graph.target(edge) : graph.source(edge);
-    return selectedIds.has(other);
-  });
-}
-
-function hasInterconnection(graph: AppGraph, node: string): boolean {
-  return graph.edges(node).some((edge) =>
-    graph.getEdgeAttribute(edge, 'layers').includes(INTERCONNECTIONS_LAYER));
-}
-
 function fitCamera(
   renderer: Sigma<GraphNodeAttributes, GraphEdgeAttributes>,
   graph: AppGraph,
@@ -276,11 +260,29 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   const dispersionRef = useRef(dispersion);
   const nodeScaleRef = useRef(nodeScale);
   const edgeScaleRef = useRef(edgeScale);
+  const interconnectionAnalysis = useMemo(
+    () => analyzeInterconnections(view.edges),
+    [view.edges],
+  );
+  const connectedSelectionIds = useMemo(
+    () => connectedSelectionFor(interconnectionAnalysis, selectedIds),
+    [interconnectionAnalysis, selectedIds],
+  );
+  const connectedSelectionEdgeKeys = useMemo(
+    () => connectedSelectionEdgeKeysFor(interconnectionAnalysis, selectedIds),
+    [interconnectionAnalysis, selectedIds],
+  );
+  const interconnectionAnalysisRef = useRef(interconnectionAnalysis);
+  const connectedSelectionIdsRef = useRef(connectedSelectionIds);
+  const connectedSelectionEdgeKeysRef = useRef(connectedSelectionEdgeKeys);
 
   selectedRef.current = selectedId;
   selectedIdsRef.current = selectedIds;
   interconnectionModeRef.current = interconnectionMode;
   pausedRef.current = layoutPaused;
+  interconnectionAnalysisRef.current = interconnectionAnalysis;
+  connectedSelectionIdsRef.current = connectedSelectionIds;
+  connectedSelectionEdgeKeysRef.current = connectedSelectionEdgeKeys;
 
   nodeScaleRef.current = nodeScale;
   edgeScaleRef.current = edgeScale;
@@ -405,19 +407,35 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       autoRescale: false,
       autoCenter: true,
       nodeReducer: (node, data) => {
-        if (interconnectionModeRef.current === 'only' && !hasInterconnection(graph, node)) {
+        const mode = interconnectionModeRef.current;
+        const analysis = interconnectionAnalysisRef.current;
+        if (mode === 'only' && !analysis.nodeIds.has(node)) {
           return { ...data, hidden: true };
         }
-        const activeNodes = selectedIdsRef.current;
-        if (activeNodes.size === 0) return data;
-        if (activeNodes.has(node)) {
-          const interconnected = interconnectionModeRef.current !== 'none' &&
-            hasSelectedInterconnection(graph, node, activeNodes);
+        if (mode !== 'none' && connectedSelectionIdsRef.current.has(node)) {
           return {
             ...data,
-            color: interconnected
-              ? COLORS.interconnected
-              : data.role === 'subject' ? COLORS.subject : COLORS.selected,
+            color: data.role === 'subject' ? COLORS.subject : COLORS.interconnected,
+            size: data.size * 1.35,
+            highlighted: true,
+            zIndex: 3,
+          };
+        }
+        const activeNodes = selectedIdsRef.current;
+        if (activeNodes.size === 0) {
+          return mode === 'only'
+            ? {
+                ...data,
+                color: data.role === 'subject' ? COLORS.subject : COLORS.interconnected,
+                highlighted: true,
+                zIndex: 2,
+              }
+            : data;
+        }
+        if (activeNodes.has(node)) {
+          return {
+            ...data,
+            color: data.role === 'subject' ? COLORS.subject : COLORS.selected,
             size: data.size * 1.35,
             highlighted: true,
             zIndex: 2,
@@ -430,21 +448,24 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       },
       edgeReducer: (edge, data) => {
         const layers = data.layers ?? [];
-        const interconnection = layers.includes(INTERCONNECTIONS_LAYER);
+        const triangleEdge = interconnectionAnalysisRef.current.edgeKeys.has(edge);
         const regularConnection = layers.length === 0 || layers.some(
           (layer) => layer !== INTERCONNECTIONS_LAYER,
         );
         const mode = interconnectionModeRef.current;
-        if ((mode === 'only' && !interconnection) || (mode === 'none' && !regularConnection)) {
+        if ((mode === 'only' && !triangleEdge) || (mode === 'none' && !regularConnection)) {
           return { ...data, hidden: true };
         }
         const activeNodes = selectedIdsRef.current;
-        if (activeNodes.size === 0) return data;
         const source = graph.source(edge);
         const target = graph.target(edge);
-        if (interconnection && activeNodes.has(source) && activeNodes.has(target)) {
+        if (mode !== 'none' && connectedSelectionEdgeKeysRef.current.has(edge)) {
           return { ...data, color: COLORS.interconnected, size: data.size * 2.2, zIndex: 3 };
         }
+        if (mode === 'only') {
+          return { ...data, color: COLORS.interconnected, size: data.size * 1.7, zIndex: 2 };
+        }
+        if (activeNodes.size === 0) return data;
         if (activeNodes.has(source)) return { ...data, color: COLORS.outgoing, size: data.size * 1.9, zIndex: 2 };
         if (activeNodes.has(target)) return { ...data, color: COLORS.incoming, size: data.size * 1.9, zIndex: 2 };
         return { ...data, color: '#26312e', size: data.size * 0.55, zIndex: 0 };
@@ -489,7 +510,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
     const desiredNodeIds = new Set(view.users.map((user) => user.id));
     const desiredEdges = new Map(view.edges.map((edge) => [
-      edgeKey(edge.followerId, edge.followedId),
+      followEdgeKey(edge.followerId, edge.followedId),
       edge,
     ]));
     const nodesToRemove = graph.nodes().filter((node) => !desiredNodeIds.has(node));
@@ -531,7 +552,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
     const syncEdge = (edge: GraphView['edges'][number]): void => {
       if (!graph.hasNode(edge.followerId) || !graph.hasNode(edge.followedId)) return;
-      const key = edgeKey(edge.followerId, edge.followedId);
+      const key = followEdgeKey(edge.followerId, edge.followedId);
       const attributes: GraphEdgeAttributes = {
         color: COLORS.edge,
         size: 1.1 * edgeScaleRef.current,
@@ -632,7 +653,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
   useEffect(() => {
     rendererRef.current?.refresh();
-  }, [interconnectionMode, selectedId, selectedIds]);
+  }, [connectedSelectionEdgeKeys, connectedSelectionIds, interconnectionMode, selectedId, selectedIds]);
 
   useEffect(() => {
     if (layoutPaused) {

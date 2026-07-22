@@ -6,9 +6,9 @@ Build a local-first TypeScript web application that uses Graphology as the in-me
 
 This plan is based on `HANDOFF.md`, `GRAMSLEUTH_PROJECT_BRIEF.md`, and the current HTTP implementation. The backend, database service, and version 1 snapshot importer are available.
 
-### Implementation status — July 21, 2026
+### Implementation status — July 22, 2026
 
-The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a custom motion-monitored attraction/repulsion simulation without center gravity, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, standalone Ctrl centering, Backspace Fit, adjustable line thickness, a fully closable user inspector with a single identity box and always-visible observation data, direction-safe group Followers/Following expansion toggles with automatic all-page loading, orphan pruning, and yellow active-layer subjects, default displayed-node interconnections with Regular/Only/None renderer modes, isolated-node filtering, and blue connected selections, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and persistent recent searches, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
+The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a custom motion-monitored attraction/repulsion simulation without center gravity, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, standalone Ctrl centering, Backspace Fit, adjustable line thickness, a fully closable user inspector with a single identity box and always-visible observation data, direction-safe group Followers/Following expansion toggles with automatic all-page loading, orphan pruning, and yellow active-layer subjects, reciprocal-triangle Connected Selections with overlapping membership and Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–200 dispersion, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
 
 The remaining plan items include nested/mixed AST queries, relationship counts, non-mutating snapshot preflight, canonical server-side SQL export, a no-data-loss ForceAtlas2 large-graph fallback, live browser QA, and end-to-end tests.
 
@@ -354,7 +354,7 @@ Layout lifecycle:
 - Honor `prefers-reduced-motion` by using a short non-animated settle or a deterministic static layout.
 - Dispose supervisors/workers and event listeners on graph replacement and component unmount.
 
-Dispersion control maps to repulsion in the interactive tier and to ForceAtlas2's `scalingRatio` in the large tier. Use a normalized UI range of 0-100 and translate it through a nonlinear curve so the middle of the slider remains useful. Keep gravity and attraction in a tested preset; an `Advanced` disclosure may expose them later.
+Dispersion control maps to repulsion in the interactive tier and to ForceAtlas2's `scalingRatio` in the large tier. Use a UI range of 0–200 and translate it through a nonlinear curve so the lower half remains useful while the upper half can separate unusually dense graphs. Keep gravity and attraction in a tested preset; an `Advanced` disclosure may expose them later.
 
 ### 8.3 Camera controls
 
@@ -448,7 +448,7 @@ Structure the dialog around a `SnapshotSource` interface. The only source in ver
 
 Place compact controls in a top-bar popover:
 
-- Dispersion strength: 0-100, default 50.
+- Dispersion strength: 0–200, default 52.
 - Node size: 50%-300%, default 100%.
 - Line thickness: 25%-400%, default 100%.
 - Pause/resume layout.
@@ -809,18 +809,21 @@ The frontend is complete for version 1 when all of the following are true:
 - Following lists users the selected account follows; Followers lists users who
   follow it. One-way relationships render one directed edge, and collapsing a
   direction removes nodes no longer owned by another visible layer.
-- Interconnections are shown by default from the control immediately to the right
-  of Show all while search remains centered, support Regular/Only/None display
-  modes, hide isolated nodes in Only mode, and highlight connected Shift-selected
-  users in blue without rebuilding the graph.
+- Interconnections are reciprocal triangles of at least three users, with every
+  pair following one another. Regular/Only/None modes work without rebuilding
+  the graph; Only renders just triangle participants and triangle edges. Clicking
+  a user highlights every triangle containing that user as a blue Connected
+  Selection, and overlapping triangles allow multiple memberships.
 - Space opens a Rofi-like palette without interfering with normal text entry.
 - Palette input text is left-aligned.
 - Successful searches are retained locally and reusable from the empty palette.
+- Choosing a recent-user shortcut immediately focuses that user without filling
+  the command input first.
 - The palette accepts documented set equations and executes them server-side.
 - The current displayed graph can be downloaded as a standalone SQLite SQL file.
 - The current graph camera view can be saved as PNG.
 - A local snapshot can be previewed, validated, confirmed, and imported through the existing transactional backend.
-- Dispersion strength and node-size controls update the live graph.
+- Dispersion strength through 200 and node-size controls update the live graph.
 - The default state offers a Build root chooser; the root and its complete direct
   connections render first after the previous graph is cleared, selected users
   can be expanded in either direction,

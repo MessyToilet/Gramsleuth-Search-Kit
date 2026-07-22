@@ -211,7 +211,7 @@ provider-specific repositories.
 - Uses permanent Instagram ID strings as Graphology node keys and renders
   directed arrow edges with Sigma.js.
 - Provides a custom animation-frame force simulation with inverse-square global
-  repulsion, edge springs, damping, bounded movement, adjustable dispersion,
+  repulsion, edge springs, damping, bounded movement, adjustable 0–200 dispersion,
   node size, line thickness, pause/resume, motion-based settlement, and a
   five-second safety stop. It has no center gravity, so the graph can grow to
   the footprint its topology needs.
@@ -239,8 +239,9 @@ provider-specific repositories.
   behavior. Plain search ranks exact and prefix username, permanent ID, and
   name matches. Its text is left-aligned; Up/Down moves through results and Enter
   selects the active row.
-  The ten most recent successful searches persist locally and appear as reusable
-  shortcuts when the palette is empty.
+  The ten most recent successful user choices persist locally as stable username
+  or ID shortcuts. Choosing one immediately focuses that user instead of copying
+  its text into the input. Set equations remain directly executable history items.
 - Keeps Followers and Following controls visible as independent relationship
   toggles. Following is always `selected -> followed user`; Followers is always
   `follower -> selected`. They consume every backend page, operate across the
@@ -249,13 +250,14 @@ provider-specific repositories.
   marker and Following uses the amber outgoing marker.
 - Renders every user owning at least one active Followers or Following layer in
   yellow as a Subject, including while that user is selected.
-- Adds interconnections among displayed nodes by default and places the
-  three-mode control immediately to the right of Show all while Search graph
-  remains independently centered:
-  Regular view, Only interconnections, and No interconnections. Only mode also
-  hides isolated nodes. Changing modes refreshes reducer visibility without
-  rebuilding Graphology or resetting established coordinates. Shift-selected
-  endpoints turn blue when a current directed interconnection exists between them.
+- Adds interconnections among displayed nodes by default with Regular view, Only
+  interconnections, and No interconnections modes. Connected Selections are
+  reciprocal triangles: three users whose three pairs each follow one another.
+  Only mode renders only nodes and directed edges participating in at least one
+  reciprocal triangle. Clicking a user highlights the union of every triangle
+  containing that user in blue. Triangles may overlap, allowing one user to
+  participate in several selections. Renderer filtering does not rebuild
+  Graphology or reset established coordinates.
 - Moves the Subject, Result, Connected Selection, and `→ Follows` key into the
   centered footer, with matching colored dots for the three node roles. The
   footer shortcut text includes Shift-click multi-select and `Ctrl+Z` undo; the

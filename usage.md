@@ -541,7 +541,8 @@ Basic workflow:
 4. Press Space for general search. Searching for a user already on the canvas
    selects and centers it; choosing a user outside the current view starts a new
    root build. Up/Down and Enter work in both search modes, and successful
-   queries remain available under Recent searches when the palette reopens.
+   user choices remain available under Recent searches when the palette reopens.
+   Choosing one opens that user immediately rather than filling the input.
 5. Choose **Show all** to progressively render every current user and active
    connection. The lower-left node count includes the percentage of the total
    network that has been built so far.
@@ -550,7 +551,7 @@ Basic workflow:
    positioned by the layout and are not draggable. Press Escape outside the
    search dialog to clear the current selection. Press and release Ctrl by
    itself to center the selected or search-chosen node without changing zoom.
-7. Use the Layout menu to change dispersion, node size, and line thickness.
+7. Use the Layout menu to change dispersion from 0–200, node size, and line thickness.
 8. Use **Export SQL** for a standalone copy of the currently displayed subset,
    or **Save image** for the current graph camera view.
 9. The footer shows the `Ctrl+Z`/`Cmd+Z` hint. Press the shortcut
@@ -564,17 +565,21 @@ opens it again. Show all, Build, Import snapshot, Export SQL, and Save image are
 grouped directly after the Gramsleuth title. The graph canvas no longer uses a
 grid-pattern background.
 
-Interconnections are enabled by default. Open the Interconnections control
-immediately to the right of **Show all** and choose:
+Interconnections are enabled by default. Open the Interconnections control and
+choose:
 
 - **Regular view** for expanded relationship edges plus interconnections.
-- **Only interconnections** to isolate current edges between displayed users
-  and hide nodes that have no such connection.
+- **Only interconnections** to display only reciprocal triangles: groups of at
+  least three users where every pair follows one another.
 - **No interconnections** to show only regular expanded or query-evidence edges.
 
-Shift-selected users connected to one another by an interconnection turn blue.
-Changing these modes only filters the existing renderer; it does not rebuild the
-graph or reset node positions.
+Clicking a user highlights in blue every reciprocal triangle containing that
+user as a Connected Selection. A user may belong to multiple overlapping
+triangles. A user connected to only one member of a triangle is excluded; it
+qualifies only after reciprocal connections form a triangle with two mutually
+connected members. Changing modes only filters the existing renderer; it does
+not rebuild the graph or reset node positions. Active Subjects remain yellow
+inside a Connected Selection.
 
 The centered footer relationship key uses matching colored dots for Subject,
 Result, and Connected Selection and labels edge direction as `→ Follows`. The

@@ -48,6 +48,11 @@ describe('force layout setup', () => {
     expect(large.maxMove).toBeLessThan(20);
   });
 
+  it('supports stronger dispersion through the expanded slider range', () => {
+    expect(forceSettings(20, 200).repulsion).toBeGreaterThan(forceSettings(20, 100).repulsion);
+    expect(forceSettings(20, 250).repulsion).toBe(forceSettings(20, 200).repulsion);
+  });
+
   it('places connected growth near its parent and unrelated components farther away', () => {
     const connected = growthPosition('200', { x: 0, y: 0 }, 0);
     const unrelated = growthPosition('300', null, 3);
