@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { getAllRelationships, getFollowerChanges } from './api';
+import { ApiError, getAllRelationships, getFollowerChanges } from './api';
 import type { FollowerChanges, GraphView, InterconnectionMode, RelationshipLabel, User } from './domain';
 import { formatTimestamp, relationshipEdge, userLabel } from './domain';
 
@@ -150,7 +150,9 @@ export function UserInspector({
         .catch((error: unknown) => setChanges({
           value: null,
           loading: false,
-          error: error instanceof Error ? error.message : 'Unable to load follower changes.',
+          error: error instanceof ApiError && error.code === 'route_not_found'
+            ? 'Changes requires the updated backend. Restart the backend, then reopen this section.'
+            : error instanceof Error ? error.message : 'Unable to load follower changes.',
         }));
     }
   };

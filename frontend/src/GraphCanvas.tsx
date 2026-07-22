@@ -212,6 +212,7 @@ interface GraphCanvasProps {
   readonly nodeScale: number;
   readonly edgeScale: number;
   readonly usernameTolerance: number;
+  readonly cleanMode: boolean;
   readonly layoutPaused: boolean;
   readonly onSelect: (nodeId: string | null, additive?: boolean) => void;
   readonly onLayoutStateChange: (running: boolean) => void;
@@ -237,18 +238,34 @@ function baseSize(role: GraphNodeAttributes['role']): number {
 function fitCamera(
   renderer: Sigma<GraphNodeAttributes, GraphEdgeAttributes>,
   graph: AppGraph,
+  includedNodes?: ReadonlySet<string>,
 ): void {
-  if (graph.order === 0) return;
+  const nodes = graph.nodes().filter((node) => !includedNodes || includedNodes.has(node));
+  if (nodes.length === 0) return;
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
+  let graphMinX = Infinity;
+  let graphMaxX = -Infinity;
+  let graphMinY = Infinity;
+  let graphMaxY = -Infinity;
   graph.forEachNode((_node, attributes) => {
+    graphMinX = Math.min(graphMinX, attributes.x);
+    graphMaxX = Math.max(graphMaxX, attributes.x);
+    graphMinY = Math.min(graphMinY, attributes.y);
+    graphMaxY = Math.max(graphMaxY, attributes.y);
+  });
+  for (const node of nodes) {
+    const attributes = graph.getNodeAttributes(node);
     minX = Math.min(minX, attributes.x);
     maxX = Math.max(maxX, attributes.x);
     minY = Math.min(minY, attributes.y);
     maxY = Math.max(maxY, attributes.y);
-  });
+  }
+  const graphSpan = Math.max(graphMaxX - graphMinX, graphMaxY - graphMinY, 1);
+  const centerX = 0.5 + ((minX + maxX) / 2 - (graphMinX + graphMaxX) / 2) / graphSpan;
+  const centerY = 0.5 + ((minY + maxY) / 2 - (graphMinY + graphMaxY) / 2) / graphSpan;
   const dimensions = renderer.getDimensions();
   const availableWidth = Math.max(1, dimensions.width - 96);
   const availableHeight = Math.max(1, dimensions.height - 96);
@@ -258,7 +275,7 @@ function fitCamera(
     0.03,
   );
   void renderer.getCamera().animate(
-    { x: 0.5, y: 0.5, angle: 0, ratio },
+    { x: centerX, y: centerY, angle: 0, ratio },
     { duration: 260 },
   );
 }
@@ -275,6 +292,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     nodeScale,
     edgeScale,
     usernameTolerance,
+    cleanMode,
     layoutPaused,
     onSelect,
     onLayoutStateChange,
@@ -289,6 +307,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   const selectedRef = useRef<string | null>(selectedId);
   const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
   const interconnectionModeRef = useRef<InterconnectionMode>(interconnectionMode);
+  const cleanModeRef = useRef(cleanMode);
   const pausedRef = useRef(layoutPaused);
   const restartLayoutRef = useRef<() => void>(() => undefined);
   const settleTimerRef = useRef<number | undefined>(undefined);
@@ -313,17 +332,27 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     () => selectionColorIndexes(highlightedSelections),
     [highlightedSelections],
   );
+  const cleanNodeIds = useMemo(() => {
+    const nodeIds = new Set(selectedIds);
+    for (const selection of highlightedSelections) {
+      for (const nodeId of selection.nodeIds) nodeIds.add(nodeId);
+    }
+    return nodeIds;
+  }, [highlightedSelections, selectedIds]);
   const interconnectionAnalysisRef = useRef(interconnectionAnalysis);
   const allSelectionColorsRef = useRef(allSelectionColors);
   const highlightedSelectionColorsRef = useRef(highlightedSelectionColors);
+  const cleanNodeIdsRef = useRef<ReadonlySet<string>>(cleanNodeIds);
 
   selectedRef.current = selectedId;
   selectedIdsRef.current = selectedIds;
   interconnectionModeRef.current = interconnectionMode;
+  cleanModeRef.current = cleanMode;
   pausedRef.current = layoutPaused;
   interconnectionAnalysisRef.current = interconnectionAnalysis;
   allSelectionColorsRef.current = allSelectionColors;
   highlightedSelectionColorsRef.current = highlightedSelectionColors;
+  cleanNodeIdsRef.current = cleanNodeIds;
 
   nodeScaleRef.current = nodeScale;
   edgeScaleRef.current = edgeScale;
@@ -387,16 +416,30 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     zoomOut: () => { void rendererRef.current?.getCamera().animatedUnzoom({ duration: 180 }); },
     fit: () => {
       const renderer = rendererRef.current;
-      if (renderer) fitCamera(renderer, graphRef.current);
+      if (renderer) fitCamera(
+        renderer,
+        graphRef.current,
+        cleanModeRef.current ? cleanNodeIdsRef.current : undefined,
+      );
     },
     center: () => {
       const renderer = rendererRef.current;
       const camera = renderer?.getCamera();
       if (!renderer || !camera) return;
       const selected = selectedRef.current;
-      const position = selected && graphRef.current.hasNode(selected)
-        ? renderer.getNodeDisplayData(selected)
-        : null;
+      const cleanPositions = cleanModeRef.current
+        ? [...cleanNodeIdsRef.current]
+            .map((node) => renderer.getNodeDisplayData(node))
+            .filter((position): position is NonNullable<typeof position> => Boolean(position))
+        : [];
+      const position = cleanPositions.length > 0
+        ? {
+            x: cleanPositions.reduce((sum, item) => sum + item.x, 0) / cleanPositions.length,
+            y: cleanPositions.reduce((sum, item) => sum + item.y, 0) / cleanPositions.length,
+          }
+        : selected && graphRef.current.hasNode(selected)
+          ? renderer.getNodeDisplayData(selected)
+          : null;
       void camera.animate(
         {
           x: position?.x ?? 0.5,
@@ -456,8 +499,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       autoRescale: false,
       autoCenter: true,
       nodeReducer: (node, data) => {
-        const mode = interconnectionModeRef.current;
+        const mode = cleanModeRef.current ? 'regular' : interconnectionModeRef.current;
         const analysis = interconnectionAnalysisRef.current;
+        if (cleanModeRef.current && !cleanNodeIdsRef.current.has(node)) {
+          return { ...data, hidden: true };
+        }
         if (mode === 'only' && !analysis.nodeIds.has(node)) {
           return { ...data, hidden: true };
         }
@@ -502,18 +548,23 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         return { ...data, color: '#45534f', label: '', zIndex: 0 };
       },
       edgeReducer: (edge, data) => {
+        const source = graph.source(edge);
+        const target = graph.target(edge);
+        if (cleanModeRef.current && (
+          !cleanNodeIdsRef.current.has(source) || !cleanNodeIdsRef.current.has(target)
+        )) {
+          return { ...data, hidden: true };
+        }
         const layers = data.layers ?? [];
         const triangleEdge = interconnectionAnalysisRef.current.edgeKeys.has(edge);
         const regularConnection = layers.length === 0 || layers.some(
           (layer) => layer !== INTERCONNECTIONS_LAYER,
         );
-        const mode = interconnectionModeRef.current;
+        const mode = cleanModeRef.current ? 'regular' : interconnectionModeRef.current;
         if ((mode === 'only' && !triangleEdge) || (mode === 'none' && !regularConnection)) {
           return { ...data, hidden: true };
         }
         const activeNodes = selectedIdsRef.current;
-        const source = graph.source(edge);
-        const target = graph.target(edge);
         const highlightedColorIndex = highlightedSelectionColorsRef.current.edges.get(edge);
         if (mode !== 'none' && highlightedColorIndex !== undefined) {
           return {
@@ -726,7 +777,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
   useEffect(() => {
     rendererRef.current?.refresh();
-  }, [allSelectionColors, highlightedSelectionColors, interconnectionMode, selectedId, selectedIds]);
+  }, [allSelectionColors, cleanMode, cleanNodeIds, highlightedSelectionColors, interconnectionMode, selectedId, selectedIds]);
 
   useEffect(() => {
     if (layoutPaused) {

@@ -280,7 +280,11 @@ provider-specific repositories.
   and progressively adds the root plus all current direct connections. Clicking
   later nodes supports inspection and additional directional expansion.
 - Groups Show all, Build, and Import snapshot after the Gramsleuth title, while
-  Export SQL and Save image align to the right side of the header. The inspector can be fully closed, returns its
+  Clear, Clean, and Save image align to the right side of the header. Clear is
+  an undoable display reset; Clean toggles a renderer-only view containing the
+  selection plus all reciprocal groups that contain selected nodes. Its visible
+  bounds drive Fit and center. SQL export support remains in the
+  codebase without a header button. The inspector can be fully closed, returns its
   width to the graph, and reopens on user selection. The canvas uses a clean
   gradient background without the former grid pattern.
 - Normalizes every view by permanent ID and directed endpoint pair before

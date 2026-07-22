@@ -132,10 +132,16 @@ button:disabled {
   font-size: 11px;
 }
 
-.topbar-export-actions {
+.topbar-right-actions {
   display: flex;
   justify-self: end;
   gap: 7px;
+}
+
+.topbar-button.active {
+  border-color: var(--amber);
+  color: #fff4d0;
+  background: #302716;
 }
 
 .topbar-search-center {
@@ -1113,7 +1119,7 @@ dd {
     justify-self: center;
     transform: none;
   }
-  .topbar-export-actions {
+  .topbar-right-actions {
     grid-row: 1;
     grid-column: 2;
   }

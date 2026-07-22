@@ -556,8 +556,11 @@ Basic workflow:
 7. Deselect the current user, open Layout in the inspector, and adjust dispersion
    from 0–200, node size, line thickness, or Username Tolerance. Lower username
    tolerance values retain labels farther out; zero disables the size threshold.
-8. Use **Export SQL** for a standalone copy of the currently displayed subset,
-   or **Save image** for the current graph camera view.
+8. Use **Clear** to remove all displayed nodes without deleting stored data.
+   Use **Clean** to temporarily show selected nodes and every reciprocal group
+   containing them; click it again to restore the loaded graph. Fit and center
+   follow the cleaned bounds. Use
+   **Save image** for the current graph camera view.
 9. The footer shows the `Ctrl+Z`/`Cmd+Z` hint. Press the shortcut
    outside text fields to undo the most recent graph search, expansion, or
    relationship layer toggle. Snapshot imports are database mutations and are
@@ -566,8 +569,9 @@ Basic workflow:
 The command-palette search input is left-aligned. Press Tab outside editable
 controls to hide or show the inspector and return its width to the graph; the
 panel has no close button. Show all, Build, and Import snapshot are grouped
-after the Gramsleuth title; Export SQL and Save image are on the right side of
+after the Gramsleuth title; Clear, Clean, and Save image are on the right side of
 the header. Visible graph usernames always have a white background for contrast.
+The SQL export implementation remains available without a header button.
 The graph canvas no longer uses a
 grid-pattern background.
 

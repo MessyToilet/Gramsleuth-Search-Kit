@@ -46,8 +46,8 @@ Implemented:
   and edges, force-directed dispersion, camera controls, and a responsive user
   inspector
 - Space-activated user and set-operation search, complete relationship loading,
-  transactional snapshot import, displayed-subgraph SQL export, and
-  current-camera PNG export
+  transactional snapshot import, retained SQL-export support, and current-camera
+  PNG export
 - Graph-view API responses that include canonical directed evidence edges for
   every set-operation result page, plus a complete-current-graph response
 
@@ -214,7 +214,12 @@ toggle. The inspector keeps Username, Name, and Instagram ID together in one
 identity box and anchors its observation timestamps at the bottom.
 
 Show all, Build, and Import snapshot sit immediately to the right of the
-Gramsleuth title; Export SQL and Save image occupy the right side of the header.
+Gramsleuth title; Clear, Clean, and Save image occupy the right side of the header.
+Clear empties the displayed graph without changing stored data and participates
+in graph undo. Clean retains the selected nodes and every qualifying reciprocal
+group containing them while temporarily hiding everything else; it can be
+toggled off without rebuilding. Fit and center use the cleaned graph bounds while active.
+The SQL-export implementation remains available even though its header button is removed.
 Starting Build first
 clears the displayed graph, then opens the root chooser. Tab hides or shows the
 inspector; there is no close button. With no selected user, the inspector exposes

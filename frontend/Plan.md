@@ -849,8 +849,13 @@ The frontend is complete for version 1 when all of the following are true:
   can be expanded in either direction,
   and Show all renders every current user and active edge with a completion percentage.
 - Show all, Build, and Import snapshot are grouped after the Gramsleuth title;
-  Export SQL and Save image align to the right side of the header, and the graph
+  Clear, Clean, and Save image align to the right side of the header, and the graph
   background contains no grid pattern.
+- Clear creates an undoable empty displayed view without mutating stored data.
+  Clean is a renderer-only toggle that retains selected nodes and their
+  reciprocal Connected Selections while hiding everything else; Fit and center
+  derive their bounds from that temporary visible subset. SQL export
+  remains implemented without a header control.
 - Every rendered username uses a persistent white backing capsule, and the
   empty-panel direction hints are enlarged for stronger use of the available space.
 - Permanent Instagram IDs remain exact strings from database through UI and export.

@@ -15,7 +15,6 @@ import type { GraphCanvasHandle } from './GraphCanvas';
 import { GraphCanvas } from './GraphCanvas';
 import type { GraphView, InterconnectionMode, RelationshipLabel, SnapshotPreview, User } from './domain';
 import { INTERCONNECTIONS_LAYER, relationshipEdge, relationshipLayerKey, userLabel } from './domain';
-import { buildSqlExport, downloadTextFile } from './exportSql';
 import {
   emptyGraphView,
   addDisplayedInterconnections,
@@ -85,10 +84,6 @@ function previewSubject(value: unknown): string {
   return typeof record.id === 'string' ? record.id : 'Unknown subject';
 }
 
-function utcFileStamp(): string {
-  return new Date().toISOString().replaceAll(':', '-');
-}
-
 function uniqueUsers(users: readonly User[]): readonly User[] {
   return [...new Map(users.map((user) => [user.id, user])).values()];
 }
@@ -143,6 +138,7 @@ export default function App() {
   const [databaseUserCount, setDatabaseUserCount] = useState(0);
   const [renderedNodeCount, setRenderedNodeCount] = useState(0);
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [cleanMode, setCleanMode] = useState(false);
   const viewRef = useRef(view);
   const selectedIdRef = useRef(selectedId);
   const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
@@ -346,6 +342,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('gramsleuth.usernameTolerance', String(usernameTolerance));
   }, [usernameTolerance]);
+
+  useEffect(() => {
+    if (cleanMode && selectedIds.size === 0) setCleanMode(false);
+  }, [cleanMode, selectedIds]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -731,6 +731,19 @@ export default function App() {
     setNotice({ kind: 'info', message: 'Restored all current users and connections.' });
   };
 
+  const clearDisplayedGraph = (): void => {
+    if (viewRef.current.users.length === 0) return;
+    commitGraphView(emptyGraphView(), null, new Set(), new Set());
+    setCleanMode(false);
+    setRenderedNodeCount(0);
+  };
+
+  const toggleCleanMode = (): void => {
+    if (selectedIdsRef.current.size === 0) return;
+    setCleanMode((current) => !current);
+    window.requestAnimationFrame(() => graphRef.current?.fit());
+  };
+
   const builtPercentage = databaseUserCount > 0
     ? Math.min(100, Math.round((renderedNodeCount / databaseUserCount) * 100))
     : 0;
@@ -738,16 +751,6 @@ export default function App() {
     view.users.length === databaseUserCount;
   const followersLayerState = relationshipSelectionState(selectedUsers, 'followers', expandedLayers);
   const followingLayerState = relationshipSelectionState(selectedUsers, 'following', expandedLayers);
-
-  const exportSql = (): void => {
-    if (view.users.length === 0) return;
-    downloadTextFile(
-      buildSqlExport(view),
-      `gramsleuth-graph-${utcFileStamp()}.sql`,
-      'text/sql;charset=utf-8',
-    );
-    setNotice({ kind: 'success', message: `Exported ${view.users.length} nodes and ${view.edges.length} edges as SQL.` });
-  };
 
   return (
     <div className="app-shell">
@@ -791,8 +794,18 @@ export default function App() {
             <span>Search graph</span><kbd>Space</kbd>
           </button>
         </div>
-        <div className="topbar-export-actions">
-          <button className="topbar-button" type="button" onClick={exportSql} disabled={view.users.length === 0}>Export SQL</button>
+        <div className="topbar-right-actions">
+          <button className="topbar-button" type="button" onClick={clearDisplayedGraph} disabled={view.users.length === 0}>Clear</button>
+          <button
+            className={`topbar-button ${cleanMode ? 'active' : ''}`}
+            type="button"
+            aria-pressed={cleanMode}
+            title={cleanMode ? 'Restore all loaded nodes' : 'Temporarily show only selected nodes'}
+            onClick={toggleCleanMode}
+            disabled={view.users.length === 0 || selectedIds.size === 0}
+          >
+            Clean
+          </button>
           <button className="topbar-button" type="button" onClick={() => void graphRef.current?.exportPng()} disabled={view.users.length === 0}>Save image</button>
         </div>
       </header>
@@ -811,6 +824,7 @@ export default function App() {
             nodeScale={nodeScale}
             edgeScale={edgeScale}
             usernameTolerance={usernameTolerance}
+            cleanMode={cleanMode}
             layoutPaused={layoutPaused}
             onSelect={selectNode}
             onLayoutStateChange={onLayoutStateChange}
