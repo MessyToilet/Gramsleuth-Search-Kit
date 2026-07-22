@@ -530,6 +530,8 @@ Basic workflow:
 2. Choose **Build** to clear the displayed graph, enter a username, Instagram ID,
    or name, and use Up/Down and Enter to choose the root. The root and all of its
    current followers and following connections are built one node at a time.
+   Set **Depth of Recursion** under Interconnection Strength before Build to
+   continue into those users' neighborhoods; the default is 1.
 3. Click a node to select it and update the inspector. Shift-click additional
    nodes to toggle them into a multi-selection. Opening Followers or Following
    loads the complete list automatically; there is no `Load more` cap. The
@@ -541,6 +543,8 @@ Basic workflow:
    direction removes its edges and any nodes no longer kept by another layer.
    One-way relationships retain their single directed line outside Mutual. A
    user with any relationship toggle active is marked yellow as a Subject.
+   Activating Mutual turns off Followers and Following for the same scope;
+   newly revealed users remain normal nodes unless they own an active layer.
 4. Press Space for general search. Searching for a user already on the canvas
    selects and centers it; choosing a user outside the current view starts a new
    root build. Up/Down and Enter work in both search modes, and successful
@@ -560,18 +564,21 @@ Basic workflow:
    tolerance values retain labels farther out; zero disables the size threshold.
 8. Use **Clear** to remove all displayed nodes without deleting stored data.
    Use **Clean** to temporarily show selected nodes and every reciprocal group
-   containing them; click it again to restore the loaded graph. Fit follows the
-   cleaned bounds. Use
+   containing them. Clean can be applied again to that subset; selecting a new
+   reciprocal group while active narrows the cleaned graph. Empty-canvas clicks
+   preserve the selection and Clean state. Fit follows the cleaned bounds. Use
    **Save image** for the current graph camera view.
 9. The footer shows the `Ctrl+Z`/`Cmd+Z` hint. Press the shortcut
-   outside text fields to undo the most recent graph search, expansion, or
-   relationship layer toggle. Snapshot imports are database mutations and are
+   outside text fields to undo the most recent graph search, selection/group
+   change, Clean step, expansion, relationship layer, or interconnection option.
+   Snapshot imports are database mutations and are
    not undone.
 
 The command-palette search input is left-aligned. Press Tab outside editable
 controls to hide or show the inspector and return its width to the graph; the
-panel has no close button. Show all, Build, and Import snapshot are grouped
-after the Gramsleuth title. The relationship-layer scope and Followers,
+panel has no close button. Build and Import snapshot are grouped after the
+Gramsleuth title. Show all sits immediately left of the wider centered search;
+Pause, Re-run, and Reset sit immediately right. The relationship-layer scope and Followers,
 Following, and Mutual buttons sit left of Clear; Clear, Clean, and Save image
 remain on the right side of the header. Visible graph usernames always have a white background for contrast.
 The SQL export implementation remains available without a header button.
@@ -596,6 +603,14 @@ users to retain multiple reciprocal selections; overlapping groups may share use
 graph data but re-runs dispersion against that mode's visible relationships.
 Settled positions are cached per mode, so returning to a previously arranged
 mode is immediate. Active Subjects remain yellow.
+
+Regular View can optionally color every reciprocal group. For a selected user,
+open **Reciprocal Groups** to toggle each containing group's edges between its
+assigned color and plain rendering. Followers and Following disclosures also
+provide **Export .txt** beside **Add all users to graph**; exports include every
+loaded username, name, and Instagram ID with no display cap. Sigma considers
+every eligible username label instead of dropping arbitrary nodes for label
+density, while Username Tolerance still hides labels as the view zooms out.
 
 The centered footer relationship key uses matching colored dots for Subject,
 Result, and Connected Selection and labels edge direction as `→ Follows`. The

@@ -167,8 +167,13 @@ export function recursiveBuildView(
     for (const subjectId of frontier) {
       const followersLayer = relationshipLayerKey(subjectId, 'followers');
       const followingLayer = relationshipLayerKey(subjectId, 'following');
-      expandedLayers.add(followersLayer);
-      expandedLayers.add(followingLayer);
+      // Recursive neighbors supply topology, but only the chosen root begins as
+      // an explicitly expanded Subject. A later user action can promote any
+      // generated neighbor by activating one of its relationship layers.
+      if (subjectId === root.id) {
+        expandedLayers.add(followersLayer);
+        expandedLayers.add(followingLayer);
+      }
       for (const edge of outgoing.get(subjectId) ?? []) {
         const related = usersById.get(edge.followedId);
         if (!related) continue;

@@ -10,11 +10,13 @@ This plan is based on `HANDOFF.md`, `GRAMSLEUTH_PROJECT_BRIEF.md`, and the curre
 
 The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a hybrid motion-monitored layout with exact repulsion for small views and a Barnes-Hut ForceAtlas2 worker for large views, view-specific reflow with per-mode position caching, WebGL edge level of detail, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, Ctrl+A Subject selection, Backspace Fit, adjustable line thickness, a Tab-toggleable user inspector with a single identity box and bottom-anchored observation data, a header relationship-layer toolbar with direction-safe Followers/Following expansion, reciprocal-only Mutual filtering, all-node fallback scope, orphan pruning, and yellow active-layer subjects, distinctly colored maximal reciprocal Connected Selections with configurable minimum strength and overlapping membership, Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and refresh-cleared immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–200 dispersion, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
 
-The current refinement keeps view and layout controls out of the header, applies
-one adjustable zoom-aware username threshold to connected neighbors and
-reciprocal groups, focuses reciprocal colors on the clicked group or
-Shift-clicked groups, and exposes follower Changes from the latest two relevant
-subject snapshots.
+The current refinement places the wider centered search between Show all and
+the Pause/Re-run/Reset actions, applies one adjustable zoom-aware username
+threshold without label-density omissions, supports undoable selection and
+reciprocal-color changes, adds default-1 recursive Build depth, makes Mutual
+exclusive with the one-way relationship layers, and turns Clean into a nested
+analysis scope that survives empty-canvas clicks. Selected users expose their
+reciprocal-group color toggles and complete-list text exports.
 
 The remaining plan items include nested/mixed AST queries, relationship counts, non-mutating snapshot preflight, canonical server-side SQL export, live large-graph profiling, browser QA, and end-to-end tests.
 
@@ -824,10 +826,13 @@ The frontend is complete for version 1 when all of the following are true:
   and Mutual controls operate on the complete selection or all displayed nodes
   when the selection is empty.
 - Followers and Following lists are independently expandable and load every page.
+- Each complete Followers/Following list can be exported as a `.txt` file beside
+  Add all users.
 - A user with Followers, Following, or Mutual active renders yellow as a Subject.
 - Following lists users the selected account follows; Followers lists users who
   follow it. One-way relationships render one directed edge, and collapsing a
-  direction removes nodes no longer owned by another visible layer.
+  direction removes nodes no longer owned by another visible layer. Activating
+  Mutual disables Followers and Following for the same scope.
 - Connected Selections are maximal fully reciprocal groups, with every pair
   following one another. Interconnection Strength defaults to 3 and filters for
   groups of at least 4, 5, or more when raised. Regular/Only/None modes work
@@ -835,6 +840,8 @@ The frontend is complete for version 1 when all of the following are true:
   edges. Selections use distinct colors and may overlap. Clicking a user
   highlights every qualifying selection containing that user while neutralizing
   other group colors; Shift-click retains multiple group selections.
+- Regular View can color reciprocal groups, and a selected user's Reciprocal
+  Groups disclosure can change each containing group between colored and plain.
 - Direct-neighbor and reciprocal-group usernames share one zoom-aware label
   threshold controlled by Username Tolerance under Layout.
 - The selected-user Changes disclosure lists followers gained and lost between
@@ -850,20 +857,23 @@ The frontend is complete for version 1 when all of the following are true:
 - The current graph camera view can be saved as PNG.
 - A local snapshot can be previewed, validated, confirmed, and imported through the existing transactional backend.
 - Dispersion strength through 200 and node-size controls update the live graph.
-- The default state offers a Build root chooser; the root and its complete direct
-  connections render first after the previous graph is cleared, selected users
+- The default state offers a Build root chooser; the root and its network to the
+  default-1 configurable recursion depth render after the previous graph is cleared, selected users
   can be expanded in either direction,
   and Show all renders every current user and active edge with a completion percentage.
-- Show all, Build, and Import snapshot are grouped after the Gramsleuth title;
+- Build and Import snapshot are grouped after the Gramsleuth title; Show all is
+  immediately left of the wider centered search and Pause/Re-run/Reset are immediately right;
   the relationship-layer toolbar sits left of Clear, Clear/Clean/Save image
   align to the right side of the header, and the graph
   background contains no grid pattern.
 - Clear creates an undoable empty displayed view without mutating stored data.
-  Clean is a renderer-only toggle that retains selected nodes and their
-  reciprocal Connected Selections while hiding everything else; Fit and center
+  Clean is a renderer-only scope that retains selected nodes and their
+  reciprocal Connected Selections while hiding everything else. It can be
+  applied repeatedly to the cleaned subset, remains active across empty-canvas
+  clicks, and narrows when another reciprocal group is selected; Fit and center
   derive their bounds from that temporary visible subset. SQL export
   remains implemented without a header control.
-- Every rendered username uses a persistent white backing capsule, and the
+- Every eligible username is considered for rendering, uses a persistent white backing capsule, and the
   empty-panel direction hints are enlarged for stronger use of the available space.
 - Permanent Instagram IDs remain exact strings from database through UI and export.
 - All relevant automated tests and the documented manual browser checks pass.

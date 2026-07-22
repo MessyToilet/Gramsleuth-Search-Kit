@@ -60,6 +60,7 @@ interface GraphHistoryEntry {
   readonly interconnectionMode: InterconnectionMode;
   readonly interconnectionStrength: number;
   readonly recursionDepth: number;
+  readonly activeLayerSubjectIds: readonly string[];
 }
 
 type CommandMode = 'search' | 'build';
@@ -119,6 +120,11 @@ function relationshipSelectionState(
   return visibleCount > 0 ? 'partial' : '';
 }
 
+function relationshipSubjectFromLayer(layer: string): string | null {
+  const match = /^relationship:([^:]+):(followers|following|mutual)$/.exec(layer);
+  return match?.[1] ?? null;
+}
+
 function cleanScopeForSelection(
   view: GraphView,
   selectedIds: ReadonlySet<string>,
@@ -172,6 +178,7 @@ export default function App() {
   const [cleanNodeIds, setCleanNodeIds] = useState<ReadonlySet<string> | null>(null);
   const [plainInterconnectionIds, setPlainInterconnectionIds] = useState<ReadonlySet<string>>(() => new Set());
   const [colorRegularInterconnections, setColorRegularInterconnections] = useState(false);
+  const [activeLayerSubjectIds, setActiveLayerSubjectIds] = useState<ReadonlySet<string>>(() => new Set());
   const viewRef = useRef(view);
   const selectedIdRef = useRef(selectedId);
   const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
@@ -184,6 +191,7 @@ export default function App() {
   const interconnectionModeRef = useRef(interconnectionMode);
   const interconnectionStrengthRef = useRef(interconnectionStrength);
   const recursionDepthRef = useRef(recursionDepth);
+  const activeLayerSubjectIdsRef = useRef<ReadonlySet<string>>(activeLayerSubjectIds);
 
   viewRef.current = view;
   selectedIdRef.current = selectedId;
@@ -195,6 +203,7 @@ export default function App() {
   interconnectionModeRef.current = interconnectionMode;
   interconnectionStrengthRef.current = interconnectionStrength;
   recursionDepthRef.current = recursionDepth;
+  activeLayerSubjectIdsRef.current = activeLayerSubjectIds;
 
   const selectedUser = useMemo(
     () => view.users.find((user) => user.id === selectedId) ?? null,
@@ -204,15 +213,7 @@ export default function App() {
     () => view.users.filter((user) => selectedIds.has(user.id)),
     [selectedIds, view.users],
   );
-  const activeRelationshipSubjectIds = useMemo(
-    () => new Set(view.users
-      .filter((user) =>
-        relationshipIsVisible(user.id, 'followers', expandedLayers) ||
-        relationshipIsVisible(user.id, 'following', expandedLayers) ||
-        relationshipIsVisible(user.id, 'mutual', expandedLayers))
-      .map((user) => user.id)),
-    [expandedLayers, view.users],
-  );
+  const activeRelationshipSubjectIds = activeLayerSubjectIds;
   const activeMutualSubjectIds = useMemo(
     () => new Set(view.users
       .filter((user) => relationshipIsVisible(user.id, 'mutual', expandedLayers))
@@ -255,6 +256,7 @@ export default function App() {
         interconnectionMode: interconnectionModeRef.current,
         interconnectionStrength: interconnectionStrengthRef.current,
         recursionDepth: recursionDepthRef.current,
+        activeLayerSubjectIds: [...activeLayerSubjectIdsRef.current],
       },
     ];
   }, []);
@@ -305,6 +307,8 @@ export default function App() {
     interconnectionModeRef.current = previous.interconnectionMode;
     interconnectionStrengthRef.current = previous.interconnectionStrength;
     recursionDepthRef.current = previous.recursionDepth;
+    const previousLayerSubjects = new Set(previous.activeLayerSubjectIds);
+    activeLayerSubjectIdsRef.current = previousLayerSubjects;
     setView(previous.view);
     setSelectedId(previous.selectedId);
     setSelectedIds(selected);
@@ -315,15 +319,23 @@ export default function App() {
     setInterconnectionMode(previous.interconnectionMode);
     setInterconnectionStrength(previous.interconnectionStrength);
     setRecursionDepth(previous.recursionDepth);
+    setActiveLayerSubjectIds(previousLayerSubjects);
     setNotice({ kind: 'info', message: 'Undid the last graph operation.' });
   }, []);
 
   const mergeView = useCallback((addition: GraphView): void => {
     const layers = new Set(expandedLayersRef.current);
+    const layerSubjects = new Set(activeLayerSubjectIdsRef.current);
     for (const edge of addition.edges) {
-      for (const layer of edge.layers ?? []) layers.add(layer);
+      for (const layer of edge.layers ?? []) {
+        layers.add(layer);
+        const subjectId = relationshipSubjectFromLayer(layer);
+        if (subjectId) layerSubjects.add(subjectId);
+      }
     }
     commitGraphView(mergeGraphViews(viewRef.current, addition), undefined, layers);
+    activeLayerSubjectIdsRef.current = layerSubjects;
+    setActiveLayerSubjectIds(layerSubjects);
     if (cleanNodeIdsRef.current) {
       const expandedClean = new Set(cleanNodeIdsRef.current);
       for (const user of addition.users) expandedClean.add(user.id);
@@ -383,16 +395,10 @@ export default function App() {
     }
   }, [pushHistory]);
   const selectAllSubjects = useCallback((): void => {
-    const subjectIds = new Set(viewRef.current.subjectIds);
-    for (const user of viewRef.current.users) {
-      if (
-        relationshipIsVisible(user.id, 'followers', expandedLayersRef.current) ||
-        relationshipIsVisible(user.id, 'following', expandedLayersRef.current) ||
-        relationshipIsVisible(user.id, 'mutual', expandedLayersRef.current)
-      ) {
-        subjectIds.add(user.id);
-      }
-    }
+    const subjectIds = new Set([
+      ...viewRef.current.subjectIds,
+      ...activeLayerSubjectIdsRef.current,
+    ]);
     const orderedSubjectIds = viewRef.current.users
       .filter((user) => subjectIds.has(user.id))
       .map((user) => user.id);
@@ -446,6 +452,8 @@ export default function App() {
       commitGraphView(emptyGraphView(), null, new Set(), new Set());
       cleanNodeIdsRef.current = null;
       setCleanNodeIds(null);
+      activeLayerSubjectIdsRef.current = new Set();
+      setActiveLayerSubjectIds(new Set());
       setRenderedNodeCount(0);
     }
     setCommandMode(mode);
@@ -486,12 +494,14 @@ export default function App() {
     selectedIdsRef.current = new Set();
     expandedLayersRef.current = new Set();
     cleanNodeIdsRef.current = null;
+    activeLayerSubjectIdsRef.current = new Set();
     setView(initialView);
     setRenderedNodeCount(0);
     setSelectedId(null);
     setSelectedIds(new Set());
     setExpandedLayers(new Set());
     setCleanNodeIds(null);
+    setActiveLayerSubjectIds(new Set());
   }, []);
 
   useEffect(() => {
@@ -657,6 +667,8 @@ export default function App() {
       user.id,
       build.expandedLayers,
     );
+    activeLayerSubjectIdsRef.current = new Set();
+    setActiveLayerSubjectIds(new Set());
     setInspectorOpen(true);
     finishCommand();
     setNotice({
@@ -716,6 +728,8 @@ export default function App() {
     );
     cleanNodeIdsRef.current = null;
     setCleanNodeIds(null);
+    activeLayerSubjectIdsRef.current = new Set();
+    setActiveLayerSubjectIds(new Set());
     setInspectorOpen(true);
     setCommandOpen(false);
     setCommand('');
@@ -771,17 +785,25 @@ export default function App() {
       relationshipIsVisible(user.id, label, expandedLayersRef.current));
     if (allVisible) {
       const layers = new Set(expandedLayersRef.current);
+      const layerSubjects = new Set(activeLayerSubjectIdsRef.current);
       let nextView = removeGraphEdgeLayer(viewRef.current, INTERCONNECTIONS_LAYER);
       for (const user of targets) {
         const layer = relationshipLayerKey(user.id, label);
         layers.delete(layer);
         nextView = removeGraphEdgeLayer(nextView, layer);
       }
+      for (const user of targets) {
+        const ownsAnotherLayer = (['followers', 'following', 'mutual'] as const).some((candidate) =>
+          relationshipIsVisible(user.id, candidate, layers));
+        if (!ownsAnotherLayer) layerSubjects.delete(user.id);
+      }
       const retainedIds = selectedUsers.length > 0
         ? selectedIdsRef.current
         : new Set(targets.map((user) => user.id));
       nextView = pruneGraphOrphans(nextView, retainedIds);
       commitGraphView(nextView, undefined, layers);
+      activeLayerSubjectIdsRef.current = layerSubjects;
+      setActiveLayerSubjectIds(layerSubjects);
       setNotice({
         kind: 'info',
         message: selectedUsers.length === 0
@@ -816,6 +838,10 @@ export default function App() {
     }
     for (const user of missing) layers.add(relationshipLayerKey(user.id, label));
     commitGraphView(mergeGraphViews(baseView, addition), undefined, layers);
+    const layerSubjects = new Set(activeLayerSubjectIdsRef.current);
+    for (const user of targets) layerSubjects.add(user.id);
+    activeLayerSubjectIdsRef.current = layerSubjects;
+    setActiveLayerSubjectIds(layerSubjects);
     if (cleanNodeIdsRef.current) {
       const expandedClean = new Set(cleanNodeIdsRef.current);
       for (const user of addition.users) expandedClean.add(user.id);
@@ -890,6 +916,8 @@ export default function App() {
     );
     cleanNodeIdsRef.current = null;
     setCleanNodeIds(null);
+    activeLayerSubjectIdsRef.current = new Set();
+    setActiveLayerSubjectIds(new Set());
     setNotice({ kind: 'info', message: 'Restored all current users and connections.' });
   };
 
@@ -898,6 +926,8 @@ export default function App() {
     commitGraphView(emptyGraphView(), null, new Set(), new Set());
     cleanNodeIdsRef.current = null;
     setCleanNodeIds(null);
+    activeLayerSubjectIdsRef.current = new Set();
+    setActiveLayerSubjectIds(new Set());
     setRenderedNodeCount(0);
   };
 

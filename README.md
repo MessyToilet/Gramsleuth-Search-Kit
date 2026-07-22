@@ -152,7 +152,8 @@ embedding a bearer key in frontend files.
 On startup, the explorer caches the complete current network for totals and
 **Show all**, but opens with an empty canvas. Choose **Build**, search by
 username, permanent Instagram ID, or name, and select a root user. That user
-and every current follower and following connection are built progressively.
+and its follower/following neighborhood are built progressively to the
+inspector's **Depth of Recursion** setting (default 1).
 Select another node to inspect it, view its complete relationship lists, or
 expand either direction into the graph. The node count in the lower-left corner
 shows what percentage of the complete network is currently built.
@@ -183,7 +184,8 @@ selects every displayed Subject. Shift-click toggles additional nodes into a
 multi-selection. The header relationship layer applies to that selection, or to
 all displayed nodes when nothing is selected. Following means users the subject
 follows; Followers means users who follow the subject; Mutual filters the canvas
-to pairs with edges in both directions. Collapsing a layer also removes nodes
+to pairs with edges in both directions and turns off Followers and Following for
+the same scope. Collapsing a layer also removes nodes
 that are no longer retained by another visible relationship. Any user owning an
 active relationship layer is rendered in yellow as a Subject.
 
@@ -196,6 +198,9 @@ displays only qualifying users and edges. Connected Selections use distinct
 colors, can overlap, and may share users. Clicking a user highlights every
 qualifying selection containing that user and removes color from other groups;
 Shift-click retains multiple selected groups. Active Subject nodes retain yellow.
+Regular View has an optional reciprocal-group coloring toggle. When a user is
+selected, its **Reciprocal Groups** disclosure lists every qualifying group and
+lets each group's colored edges be changed to plain edges independently.
 
 The graph uses an unbounded coordinate plane whose natural footprint grows with
 node count. Use `+` and `-` to zoom and Backspace to fit the displayed graph;
@@ -206,7 +211,8 @@ selection, left-dragging the view, and scrolling to zoom. Layout controls includ
 dispersion from 0–200, node size, line thickness, and Username Tolerance for
 controlling how far zoomed-out labels remain visible. Connected-neighbor and
 reciprocal-group usernames follow the same zoom-aware threshold, and every
-visible username has a persistent white background rather than a hover-only
+eligible node participates in label rendering without Sigma's low-density
+omissions. Every visible username has a persistent white background rather than a hover-only
 background. The centered footer key uses matching
 colored dots for Subject, Result, and Connected Selection and labels edge
 direction as `→ Follows`; its shortcut tips include Shift-click multi-select,
@@ -214,22 +220,31 @@ Ctrl+A Subject selection, `Ctrl+Z` undo, Escape deselection, and Tab panel
 toggle. The inspector keeps Username, Name, and Instagram ID together in one
 identity box and anchors its observation timestamps at the bottom.
 
-Show all, Build, and Import snapshot sit immediately to the right of the
-Gramsleuth title. The relationship-layer scope and Followers, Following, and
-Mutual buttons sit immediately left of Clear; Clear, Clean, and Save image
-occupy the right side of the header.
+Build and Import snapshot sit immediately to the right of the Gramsleuth title.
+The wider centered search has Show all directly on its left and Pause, Re-run,
+and Reset directly on its right. The relationship-layer scope and Followers,
+Following, and Mutual buttons sit immediately left of Clear; Clear, Clean, and
+Save image occupy the right side of the header.
 Clear empties the displayed graph without changing stored data and participates
 in graph undo. Clean retains the selected nodes and every qualifying reciprocal
 group containing them while temporarily hiding everything else; it can be
-toggled off without rebuilding. Fit and center use the cleaned graph bounds while active.
+applied again to the current cleaned subset. Selecting another qualifying group
+while Clean is active narrows that subset, and Fit uses the new bounds. Clicking
+empty canvas preserves both selection and Clean state.
 The SQL-export implementation remains available even though its header button is removed.
 Starting Build first
 clears the displayed graph, then opens the root chooser. Tab hides or shows the
 inspector; there is no close button. With no selected user, the inspector exposes
-Layout, all three interconnection modes, and Interconnection Strength. The graph
+Layout, all three interconnection modes, Interconnection Strength, the Regular
+View reciprocal-color toggle, and Depth of Recursion. The graph
 background is gradient-only, without the former grid pattern. With a user
 selected, the Changes disclosure lists followers gained and lost between that
-user's latest two follower-capable snapshots.
+user's latest two follower-capable snapshots. Followers and Following each offer
+a complete-list `.txt` export beside **Add all users to graph**.
+
+`Ctrl+Z`/`Cmd+Z` prevents browser navigation and restores the previous graph
+view state, including node/group selection, Clean scope, reciprocal coloring,
+interconnection mode/strength, recursion depth, and relationship expansions.
 
 ## Database deployment modes
 

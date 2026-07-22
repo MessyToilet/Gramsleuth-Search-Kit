@@ -232,13 +232,16 @@ provider-specific repositories.
 - Highlights incoming and outgoing edges around every selected node and dims
   unrelated graph elements through Sigma reducers. Graph username labels render
   in black. Direct-neighbor and reciprocal-group usernames use the same
-  zoom-sensitive label threshold, adjustable through Username Tolerance. Every
+  zoom-sensitive label threshold, adjustable through Username Tolerance. Sigma's
+  label density is raised so every eligible node is considered rather than
+  arbitrarily omitted. Every
   rendered username receives a persistent white backing capsule for contrast.
 - Opens or updates a right-side user inspector with username, name, and permanent
   ID in one identity box, bottom-anchored observation timestamps, and
   Followers/Following lists that automatically consume every backend page. Tab
   toggles the panel; the old close button was removed. With no selection, the
-  panel exposes Layout, all three renderer modes, and Interconnection Strength.
+  panel exposes Layout, all three renderer modes, Interconnection Strength,
+  Regular View reciprocal coloring, and Depth of Recursion (default 1).
   With a selected user, Changes lists all followers gained or lost between the
   latest two follower-capable snapshots for that subject.
 - Opens a Rofi-like command palette with Space without stealing input/button
@@ -249,12 +252,12 @@ provider-specific repositories.
   shortcuts. Choosing one immediately focuses that user instead of copying its
   text into the input. Set equations remain directly executable history items,
   and all history clears on refresh.
-- Keeps Followers, Following, and Mutual controls in the header as independent
+- Keeps Followers, Following, and Mutual controls in the header as
   relationship-layer toggles immediately left of Clear. They operate across the
   complete Shift-click selection, or all displayed nodes when no selection is
   present. Following is `subject -> followed user`; Followers is
   `follower -> subject`; Mutual displays only pairs whose two directed edges are
-  both present. They use the cached complete graph, preserve one-way directed
+  both present and disables Followers/Following for the same scope. They use the cached complete graph, preserve one-way directed
   evidence outside Mutual mode, and remove orphaned relationship nodes when
   collapsed. Followers use the mint incoming marker, Following uses amber, and
   Mutual uses blue.
@@ -270,6 +273,9 @@ provider-specific repositories.
   multiple group selections. Mode changes retain the Graphology data, reflow
   against only the nodes and edges visible in the chosen mode, and cache settled
   positions so returning to a previous mode is immediate.
+  Regular View can color all reciprocal groups. A selected user's Reciprocal
+  Groups disclosure lists every group it belongs to and independently toggles
+  that group's edges between colored and plain rendering.
 - Moves the Subject, Result, Connected Selection, and `→ Follows` key into the
   centered footer, with matching colored dots for the three node roles. The
   footer shortcut text includes Shift-click multi-select, Ctrl+A Subject
@@ -281,13 +287,20 @@ provider-specific repositories.
 - Starts with an empty visible graph and a Build action beside Show all. Build
   clears the current display before it opens the centered chooser, selects a
   root by username, permanent ID, or name,
-  and progressively adds the root plus all current direct connections. Clicking
+  and progressively adds the root plus its network to the configured recursion
+  depth. Generated neighbors remain normal nodes unless they themselves own an
+  active relationship layer. Clicking
   later nodes supports inspection and additional directional expansion.
-- Groups Show all, Build, and Import snapshot after the Gramsleuth title. The
+- Groups Build and Import snapshot after the Gramsleuth title. Show all sits
+  directly left of the 25%-wider centered search, with Pause, Re-run, and Reset
+  directly right. The
   relationship-layer toolbar sits left of Clear, while Clear, Clean, and Save
   image align to the right side of the header. Clear is
-  an undoable display reset; Clean toggles a renderer-only view containing the
-  selection plus all reciprocal groups that contain selected nodes. Its visible
+  an undoable display reset; Clean creates a renderer-only view containing the
+  selection plus all reciprocal groups that contain selected nodes. Clean can
+  be applied recursively to its current subset, and selecting another group
+  while active narrows the analysis. Empty-canvas clicks preserve the selection
+  and Clean state. Its visible
   bounds drive Fit and center. SQL export support remains in the
   codebase without a header button. The inspector can be fully closed, returns its
   width to the graph, and reopens on user selection. The canvas uses a clean
@@ -296,8 +309,9 @@ provider-specific repositories.
   rendering, preventing a chosen root or search result from appearing twice.
 - Reports the progressively rendered node count and its percentage of the
   complete cached network in the lower-left status bar.
-- Supports `Ctrl+Z`/`Cmd+Z` graph-view undo for searches, expansions, and layer
-  toggles while preserving native text undo and never rolling back snapshot
+- Supports `Ctrl+Z`/`Cmd+Z` graph-view undo for searches, selections, reciprocal
+  colors, nested Clean scopes, renderer options, expansions, and layer toggles.
+  It prevents browser navigation while preserving native text undo and never rolling back snapshot
   database imports.
 - Supports same-direction set equations with one operator: union (`|`),
   intersection (`&`), or ordered difference (`-`). Execution remains in SQL,
@@ -309,6 +323,8 @@ provider-specific repositories.
   calling the transactional snapshot-import endpoint.
 - Exports the current displayed subset into standalone namespaced SQLite tables
   and exports the current Sigma camera view as PNG.
+- Exports complete selected-user Followers or Following lists as tab-separated
+  `.txt` files beside each inspector's Add all action.
 - Uses the Vite development proxy for same-origin-style local API access.
 
 ### JSON validation and normalization

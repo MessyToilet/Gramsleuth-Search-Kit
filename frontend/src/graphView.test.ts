@@ -83,7 +83,8 @@ describe('relationship layer views', () => {
 
     expect(depthOne.view.users.map((candidate) => candidate.id)).not.toContain(dave.id);
     expect(depthTwo.view.users.map((candidate) => candidate.id)).toContain(dave.id);
-    expect(depthTwo.expandedLayers).toContain(relationshipLayerKey(carol.id, 'following'));
+    expect(depthTwo.expandedLayers).toContain(relationshipLayerKey(alice.id, 'following'));
+    expect(depthTwo.expandedLayers).not.toContain(relationshipLayerKey(carol.id, 'following'));
     expect(depthTwo.expandedLayers).not.toContain(relationshipLayerKey(dave.id, 'following'));
     expect(depthTwo.view.subjectIds).toEqual([alice.id]);
   });
