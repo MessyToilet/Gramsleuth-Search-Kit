@@ -188,7 +188,8 @@ provider-specific repositories.
 - Exposes public liveness and database-readiness routes.
 - Exposes version 1 user ID/username lookup, ranked username/ID/name-prefix search, current and
   historical following/follower queries, directed-pair history, graph set
-  operations, and transactional snapshot import routes.
+  operations, per-user follower changes between consecutive subject snapshots,
+  and transactional snapshot import routes.
 - Adds `/api/v1/graph/view`, which returns paginated set-operation users and the
   canonical current directed edges connecting those users to the subjects.
 - Adds `/api/v1/graph/all`, which intentionally returns every current user and
@@ -230,12 +231,15 @@ provider-specific repositories.
   Node dragging and custom right-button behavior remain disabled.
 - Highlights incoming and outgoing edges around every selected node and dims
   unrelated graph elements through Sigma reducers. Graph username labels render
-  in black.
+  in black. Direct-neighbor and reciprocal-group usernames use the same
+  zoom-sensitive label threshold, adjustable through Username Tolerance.
 - Opens or updates a right-side user inspector with username, name, and permanent
   ID in one identity box, bottom-anchored observation timestamps, and
   Followers/Following lists that automatically consume every backend page. Tab
   toggles the panel; the old close button was removed. With no selection, the
   panel exposes Layout, all three renderer modes, and Interconnection Strength.
+  With a selected user, Changes lists all followers gained or lost between the
+  latest two follower-capable snapshots for that subject.
 - Opens a Rofi-like command palette with Space without stealing input/button
   behavior. Plain search ranks exact and prefix username, permanent ID, and
   name matches. Its text is left-aligned; Up/Down moves through results and Enter
@@ -258,7 +262,8 @@ provider-specific repositories.
   filters for cliques of at least that size, so 4, 5, and higher isolate stronger
   groups. Each selection receives a deterministic palette color; overlapping
   selections may share users. Clicking a user highlights every qualifying group
-  containing that user. Renderer filtering does not rebuild Graphology or reset
+  containing that user and neutralizes other group colors; Shift-click preserves
+  multiple group selections. Renderer filtering does not rebuild Graphology or reset
   established coordinates.
 - Moves the Subject, Result, Connected Selection, and `→ Follows` key into the
   centered footer, with matching colored dots for the three node roles. The
@@ -683,7 +688,7 @@ can be invoked explicitly if the normal `npm` command fails.
 | `frontend/Plan.md` | Detailed frontend architecture and implementation plan |
 | `frontend/src/App.tsx` | Application shell, search, import/export, and view state |
 | `frontend/src/GraphCanvas.tsx` | Sigma renderer, progressive Graphology construction, force layout, selection, and camera controls |
-| `frontend/src/UserInspector.tsx` | User details and complete paginated relationship loading |
+| `frontend/src/UserInspector.tsx` | User details, complete paginated relationships, layout controls, and follower changes |
 | `frontend/src/search.ts` | Version 1 set-equation parser and subject resolution |
 | `frontend/src/exportSql.ts` | Displayed-subgraph standalone SQLite export |
 | `frontend/src/styles.css` | Responsive application visual system |
@@ -712,7 +717,7 @@ The final local verification passed all 14 automated backend tests:
 - First follow, unfollow, re-follow, replay, stale input, rollback, and username
   transfer behavior
 - HTTP health/readiness, authentication, user/search, relationship/history,
-  graph, graph-view evidence edges, snapshot import, request ID, logging, and
+  follower changes, graph, graph-view evidence edges, snapshot import, request ID, logging, and
   body-limit behavior
 
 Additional checks completed:

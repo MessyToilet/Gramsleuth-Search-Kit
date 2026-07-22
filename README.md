@@ -31,7 +31,7 @@ Implemented:
 - Follow, unfollow, and re-follow history
 - Automated validator and importer tests
 - Exact user lookup plus ranked username, permanent-ID, and name-prefix search
-- Current, historical, and as-of-time relationship repositories
+- Current, historical, as-of-time, and per-user follower-change repositories
 - Union, intersection, and difference graph queries
 - Stable bounded pagination across repository result sets
 - Provider-neutral asynchronous data-service interfaces
@@ -186,15 +186,15 @@ who follow the selected account. Collapsing either direction also removes nodes
 that are no longer retained by another visible relationship. Any user with an
 active Followers or Following layer is rendered in yellow as a Subject.
 
-Interconnections are shown by default. The relationship control offers **Regular
-view**, **Only interconnections**, and **No
-interconnections** without rebuilding the graph or resetting established node
+Interconnections are shown by default. The empty inspector offers **Regular
+view**, **Only interconnections**, and **No interconnections** without rebuilding the graph or resetting established node
 positions. A Connected Selection is a maximal fully reciprocal group: every pair
 follows one another. The Interconnection Strength input defaults to 3 and can be
 raised to isolate groups of at least 4, 5, or more users. Only interconnections
 displays only qualifying users and edges. Connected Selections use distinct
 colors, can overlap, and may share users. Clicking a user highlights every
-qualifying selection containing that user. Active Subject nodes retain yellow.
+qualifying selection containing that user and removes color from other groups;
+Shift-click retains multiple selected groups. Active Subject nodes retain yellow.
 
 The graph uses an unbounded coordinate plane whose natural footprint grows with
 node count. Use `+` and `-` to zoom and Backspace to fit the displayed graph;
@@ -202,7 +202,9 @@ mouse-wheel zoom remains available. Each graph starts from the selected user or
 the alphabetically first user, then reveals one node at a time by walking
 connections before unrelated components. Mouse behavior is limited to node
 selection, left-dragging the view, and scrolling to zoom. Layout controls include
-dispersion from 0–200, node size, and line thickness. The centered footer key uses matching
+dispersion from 0–200, node size, line thickness, and Username Tolerance for
+controlling how far zoomed-out labels remain visible. Connected-neighbor and
+reciprocal-group usernames follow the same zoom-aware threshold. The centered footer key uses matching
 colored dots for Subject, Result, and Connected Selection and labels edge
 direction as `→ Follows`; its shortcut tips include Shift-click multi-select,
 `Ctrl+Z` undo, Escape deselection, standalone Ctrl centering, and Tab panel
@@ -214,7 +216,9 @@ image—sit immediately to the right of the Gramsleuth title. Starting Build fir
 clears the displayed graph, then opens the root chooser. Tab hides or shows the
 inspector; there is no close button. With no selected user, the inspector exposes
 Layout, all three interconnection modes, and Interconnection Strength. The graph
-background is gradient-only, without the former grid pattern.
+background is gradient-only, without the former grid pattern. With a user
+selected, the Changes disclosure lists followers gained and lost between that
+user's latest two follower-capable snapshots.
 
 ## Database deployment modes
 
@@ -506,6 +510,7 @@ authenticated HTTPS reverse proxy before exposing it outside the machine.
 | `GET` | `/api/v1/users/search?q=...` | Ranked username, permanent-ID, and name-prefix search |
 | `GET` | `/api/v1/users/:id/following` | Current or historical outgoing relationships |
 | `GET` | `/api/v1/users/:id/followers` | Current or historical incoming relationships |
+| `GET` | `/api/v1/users/:id/changes` | Followers gained and lost since the previous subject snapshot |
 | `GET` | `/api/v1/relationships/history` | Directed-pair relationship history |
 | `GET` | `/api/v1/graph/all` | Every current user and active directed edge |
 | `POST` | `/api/v1/graph/combine` | Union, intersection, or difference |
@@ -563,6 +568,7 @@ Current automated coverage includes:
 - Incoming/outgoing direction correctness
 - Deterministic bounded pagination with null usernames
 - Current and as-of-time relationship queries
+- Per-user follower changes between consecutive subject snapshots
 - Unfollow and re-follow history
 - Union, intersection, and difference operations
 - Paginated graph-view evidence-edge responses

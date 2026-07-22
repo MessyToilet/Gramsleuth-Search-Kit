@@ -75,7 +75,8 @@ export class RelationshipRepository {
           AND fp.${timestampColumn} <= ?
         ORDER BY u.username IS NULL, u.username COLLATE NOCASE, u.id
       `).all(subjectId, previousSnapshotAt, currentSnapshotAt) as unknown as UserRow[];
-      return rows.map(mapUserRow);
+      const users = rows.map(mapUserRow);
+      return [...new Map(users.map((user) => [user.id, user])).values()];
     };
 
     return {

@@ -456,6 +456,7 @@ Health routes are public. API routes include:
 | `GET` | `/api/v1/users/search` | `q`, optional `limit`, `offset`; searches username, ID, and name prefixes |
 | `GET` | `/api/v1/users/:id/following` | Optional `at`, `limit`, `offset` |
 | `GET` | `/api/v1/users/:id/followers` | Optional `at`, `limit`, `offset` |
+| `GET` | `/api/v1/users/:id/changes` | Followers gained and lost between the latest two follower-capable snapshots for the user |
 | `GET` | `/api/v1/relationships/history` | `followerId`, `followedId`, optional pagination |
 | `GET` | `/api/v1/graph/all` | Complete current user and active-edge graph |
 | `POST` | `/api/v1/graph/combine` | JSON set-operation request |
@@ -552,7 +553,9 @@ Basic workflow:
    positioned by the layout and are not draggable. Press Escape outside the
    search dialog to clear the current selection. Press and release Ctrl by
    itself to center the selected or search-chosen node without changing zoom.
-7. Use the Layout menu to change dispersion from 0–200, node size, and line thickness.
+7. Deselect the current user, open Layout in the inspector, and adjust dispersion
+   from 0–200, node size, line thickness, or Username Tolerance. Lower username
+   tolerance values retain labels farther out; zero disables the size threshold.
 8. Use **Export SQL** for a standalone copy of the currently displayed subset,
    or **Save image** for the current graph camera view.
 9. The footer shows the `Ctrl+Z`/`Cmd+Z` hint. Press the shortcut
@@ -566,8 +569,8 @@ panel has no close button. Show all, Build, Import snapshot, Export SQL, and Sav
 grouped directly after the Gramsleuth title. The graph canvas no longer uses a
 grid-pattern background.
 
-Interconnections are enabled by default. Open the Interconnections control and
-choose:
+Interconnections are enabled by default. Deselect the current user and choose a
+mode from the inspector:
 
 - **Regular view** for expanded relationship edges plus interconnections.
 - **Only interconnections** to display only fully reciprocal groups meeting the
@@ -579,7 +582,8 @@ Interconnections, and Only Interconnections controls. Interconnection Strength
 defaults to 3; raise it to 4, 5, or higher to isolate larger groups where every
 pair follows one another. Each maximal Connected Selection receives a different
 color. Clicking a user highlights every qualifying selection containing that
-user, and overlapping groups may share users. Changing modes only filters the
+user and removes color from other reciprocal groups. Shift-click additional
+users to retain multiple reciprocal selections; overlapping groups may share users. Changing modes only filters the
 renderer; it does not rebuild the graph or reset positions. Active Subjects
 remain yellow.
 
@@ -590,7 +594,9 @@ the other keyboard controls.
 
 The inspector presents Username, Name, and Instagram ID together in one identity
 box. First Seen, Last Seen, and Profile Updated remain visible at the bottom of
-the panel without a separate disclosure control.
+the panel without a separate disclosure control. Open Changes to review every
+user who followed or unfollowed the selected account between its latest two
+follower-capable snapshots. A second such snapshot is required for comparison.
 
 Set-operation views contain only result nodes and users participating in their
 evidence edges. All graph views use an unbounded coordinate plane, so larger

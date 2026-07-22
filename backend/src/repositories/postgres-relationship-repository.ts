@@ -64,7 +64,8 @@ export class PostgresRelationshipRepository implements RelationshipQueries {
           AND fp.${timestampColumn} <= $3
         ORDER BY u.username IS NULL, lower(u.username), u.id
       `, [subjectId, previousSnapshotAt, currentSnapshotAt]);
-      return result.rows.map(mapUserRow);
+      const users = result.rows.map(mapUserRow);
+      return [...new Map(users.map((user) => [user.id, user])).values()];
     };
 
     return {

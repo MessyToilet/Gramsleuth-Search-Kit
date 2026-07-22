@@ -10,6 +10,12 @@ This plan is based on `HANDOFF.md`, `GRAMSLEUTH_PROJECT_BRIEF.md`, and the curre
 
 The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a custom motion-monitored attraction/repulsion simulation without center gravity, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, standalone Ctrl centering, Backspace Fit, adjustable line thickness, a Tab-toggleable user inspector with a single identity box and bottom-anchored observation data, direction-safe group Followers/Following expansion toggles with automatic all-page loading, orphan pruning, and yellow active-layer subjects, distinctly colored maximal reciprocal Connected Selections with configurable minimum strength and overlapping membership, Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and refresh-cleared immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–200 dispersion, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
 
+The current refinement keeps view and layout controls out of the header, applies
+one adjustable zoom-aware username threshold to connected neighbors and
+reciprocal groups, focuses reciprocal colors on the clicked group or
+Shift-clicked groups, and exposes follower Changes from the latest two relevant
+subject snapshots.
+
 The remaining plan items include nested/mixed AST queries, relationship counts, non-mutating snapshot preflight, canonical server-side SQL export, a no-data-loss ForceAtlas2 large-graph fallback, live browser QA, and end-to-end tests.
 
 ## 2. Non-negotiable project rules
@@ -450,11 +456,13 @@ Structure the dialog around a `SnapshotSource` interface. The only source in ver
 
 ### 10.4 Layout controls
 
-Place compact controls in a top-bar popover:
+Place compact controls under Layout in the no-selection inspector; the header
+contains only primary data actions and the centered search action:
 
 - Dispersion strength: 0–200, default 52.
 - Node size: 50%-300%, default 100%.
 - Line thickness: 25%-400%, default 100%.
+- Username Tolerance: 0-30, default 8; lower values retain zoomed-out labels.
 - Pause/resume layout.
 - Re-run layout.
 - Reset layout and camera.
@@ -818,8 +826,13 @@ The frontend is complete for version 1 when all of the following are true:
   following one another. Interconnection Strength defaults to 3 and filters for
   groups of at least 4, 5, or more when raised. Regular/Only/None modes work
   without rebuilding the graph; Only renders just qualifying participants and
-  edges. Selections use distinct colors, may overlap, and clicking a user
-  highlights every qualifying selection containing that user.
+  edges. Selections use distinct colors and may overlap. Clicking a user
+  highlights every qualifying selection containing that user while neutralizing
+  other group colors; Shift-click retains multiple group selections.
+- Direct-neighbor and reciprocal-group usernames share one zoom-aware label
+  threshold controlled by Username Tolerance under Layout.
+- The selected-user Changes disclosure lists followers gained and lost between
+  the latest two follower-capable snapshots for that subject.
 - Space opens a Rofi-like palette without interfering with normal text entry.
 - Palette input text is left-aligned.
 - Successful searches remain reusable during the current page session and clear
