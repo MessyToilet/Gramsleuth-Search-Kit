@@ -2,7 +2,7 @@ import { downloadAsPNG } from '@sigma/export-image';
 import { DirectedGraph } from 'graphology';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import Sigma from 'sigma';
-import { EdgeArrowProgram } from 'sigma/rendering';
+import { drawDiscNodeHover, EdgeArrowProgram } from 'sigma/rendering';
 import type { SigmaNodeEventPayload } from 'sigma/types';
 
 import type {
@@ -41,50 +41,6 @@ const CONNECTED_SELECTION_COLORS = [
   '#5f7cff',
   '#d8c34d',
 ] as const;
-
-interface NodeLabelData {
-  readonly label?: string | null;
-  readonly x: number;
-  readonly y: number;
-  readonly size: number;
-}
-
-interface NodeLabelSettings {
-  readonly labelSize: number;
-  readonly labelFont: string;
-  readonly labelWeight: string;
-}
-
-function drawNodeLabelWithBackground(
-  context: CanvasRenderingContext2D,
-  data: NodeLabelData,
-  settings: NodeLabelSettings,
-): void {
-  if (!data.label) return;
-  const fontSize = settings.labelSize;
-  const textX = data.x + data.size + 5;
-  const textY = data.y + fontSize / 3;
-  context.save();
-  context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`;
-  const metrics = context.measureText(data.label);
-  const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.75;
-  const descent = metrics.actualBoundingBoxDescent || fontSize * 0.25;
-  const horizontalPadding = 4;
-  const verticalPadding = 3;
-  context.fillStyle = 'rgba(255, 255, 255, 0.94)';
-  context.beginPath();
-  context.roundRect(
-    textX - horizontalPadding,
-    textY - ascent - verticalPadding,
-    metrics.width + horizontalPadding * 2,
-    ascent + descent + verticalPadding * 2,
-    4,
-  );
-  context.fill();
-  context.fillStyle = '#000000';
-  context.fillText(data.label, textX, textY);
-  context.restore();
-}
 
 interface SelectionColorIndexes {
   readonly nodes: ReadonlyMap<string, number>;
@@ -486,7 +442,14 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       labelWeight: '600',
       labelSize: 12,
       labelColor: { color: '#000000' },
-      defaultDrawNodeLabel: drawNodeLabelWithBackground,
+      defaultDrawNodeLabel: (context, data, settings) => {
+        drawDiscNodeHover(context, data, settings);
+        context.fillStyle = data.color;
+        context.beginPath();
+        context.arc(data.x, data.y, data.size, 0, Math.PI * 2);
+        context.closePath();
+        context.fill();
+      },
       labelRenderedSizeThreshold: usernameTolerance,
       hideLabelsOnMove: true,
       stagePadding: 48,
