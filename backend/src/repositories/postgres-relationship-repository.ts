@@ -4,8 +4,10 @@ import type { PageRequest } from '../domain/graph.js';
 import type { RelationshipQueries } from '../services/data-service.js';
 import { queryPostgresUserPage } from './postgres-repository-utils.js';
 import {
+  mapUserRow,
   normalizePageRequest,
   toSafeInteger,
+  type UserRow,
   validateTimestamp,
   validateUserId,
 } from './repository-utils.js';
@@ -31,6 +33,47 @@ const USER_COLUMNS = `
 
 export class PostgresRelationshipRepository implements RelationshipQueries {
   constructor(private readonly pool: Pool) {}
+
+  async findFollowerChanges(subjectId: string) {
+    validateUserId(subjectId, 'subjectId');
+    const snapshots = await this.pool.query<{ snapshot_at: number | string }>(`
+      SELECT snapshot_at
+      FROM snapshot_imports
+      WHERE subject_id = $1
+        AND direction IN ('followers', 'both')
+      ORDER BY snapshot_at DESC
+      LIMIT 2
+    `, [subjectId]);
+    const currentSnapshotAt = snapshots.rows[0]
+      ? toSafeInteger(snapshots.rows[0].snapshot_at, 'snapshot_at')
+      : null;
+    const previousSnapshotAt = snapshots.rows[1]
+      ? toSafeInteger(snapshots.rows[1].snapshot_at, 'snapshot_at')
+      : null;
+    if (currentSnapshotAt === null || previousSnapshotAt === null) {
+      return { previousSnapshotAt, currentSnapshotAt, followedBy: [], unfollowedBy: [] };
+    }
+
+    const queryChangedUsers = async (timestampColumn: 'first_seen_at' | 'ended_at') => {
+      const result = await this.pool.query<UserRow>(`
+        SELECT ${USER_COLUMNS}
+        FROM follow_periods AS fp
+        JOIN users AS u ON u.id = fp.follower_id
+        WHERE fp.followed_id = $1
+          AND fp.${timestampColumn} > $2
+          AND fp.${timestampColumn} <= $3
+        ORDER BY u.username IS NULL, lower(u.username), u.id
+      `, [subjectId, previousSnapshotAt, currentSnapshotAt]);
+      return result.rows.map(mapUserRow);
+    };
+
+    return {
+      previousSnapshotAt,
+      currentSnapshotAt,
+      followedBy: await queryChangedUsers('first_seen_at'),
+      unfollowedBy: await queryChangedUsers('ended_at'),
+    };
+  }
 
   async findCurrentFollowing(subjectId: string, page: PageRequest = {}) {
     validateUserId(subjectId, 'subjectId');

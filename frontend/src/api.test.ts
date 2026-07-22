@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { combineAllGraph, getAllRelationships } from './api';
+import { combineAllGraph, getAllRelationships, getFollowerChanges } from './api';
 import type { User } from './domain';
 
 function user(id: string): User {
@@ -25,6 +25,22 @@ function jsonResponse(value: unknown): Response {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('complete paginated API reads', () => {
+  it('loads follower changes for a selected user', async () => {
+    const fetchMock = vi.fn(async (_input: string | URL | Request) => jsonResponse({
+      previousSnapshotAt: 100,
+      currentSnapshotAt: 200,
+      followedBy: [user('1')],
+      unfollowedBy: [user('2')],
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const changes = await getFollowerChanges('999');
+
+    expect(changes.followedBy.map((item) => item.id)).toEqual(['1']);
+    expect(changes.unfollowedBy.map((item) => item.id)).toEqual(['2']);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/api/v1/users/999/changes');
+  });
+
   it('loads every relationship page', async () => {
     const first = Array.from({ length: 200 }, (_, index) => user(String(index + 1)));
     const final = [user('201')];

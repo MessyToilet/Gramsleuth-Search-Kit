@@ -259,12 +259,22 @@ test('repositories query users, directions, history, and graph sets', () => {
       ids(relationships.findFollowingAt(alice.id, 250).items),
       [bob.id, eve.id, carol.id],
     );
+    const firstFollowerChanges = relationships.findFollowerChanges(alice.id);
+    assert.equal(firstFollowerChanges.previousSnapshotAt, 100);
+    assert.equal(firstFollowerChanges.currentSnapshotAt, 300);
+    assert.deepEqual(ids(firstFollowerChanges.followedBy), []);
+    assert.deepEqual(ids(firstFollowerChanges.unfollowedBy), [david.id]);
 
     importSnapshot(
       database,
-      snapshot('alice-400', 400, alice, [bob, carol], []),
+      snapshot('alice-400', 400, alice, [bob, carol], [eve]),
       401,
     );
+    const secondFollowerChanges = relationships.findFollowerChanges(alice.id);
+    assert.equal(secondFollowerChanges.previousSnapshotAt, 300);
+    assert.equal(secondFollowerChanges.currentSnapshotAt, 400);
+    assert.deepEqual(ids(secondFollowerChanges.followedBy), [eve.id]);
+    assert.deepEqual(ids(secondFollowerChanges.unfollowedBy), []);
     const history = relationships.findHistory(alice.id, bob.id);
     assert.equal(history.items.length, 2);
     assert.equal(history.items[0]?.firstSeenAt, 400);

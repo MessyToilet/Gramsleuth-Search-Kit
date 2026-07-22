@@ -45,5 +45,12 @@ export interface GraphPage extends Page<User> {
   readonly edges: readonly DirectedGraphEdge[];
 }
 
+export interface FollowerChanges {
+  readonly previousSnapshotAt: number | null;
+  readonly currentSnapshotAt: number | null;
+  readonly followedBy: readonly User[];
+  readonly unfollowedBy: readonly User[];
+}
+
 export type RelationshipDirection = 'incoming' | 'outgoing';
 export type SetOperation = 'union' | 'intersection' | 'difference';

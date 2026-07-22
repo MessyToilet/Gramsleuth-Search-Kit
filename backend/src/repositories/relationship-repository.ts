@@ -2,13 +2,16 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import type {
   FollowPeriod,
+  FollowerChanges,
   Page,
   PageRequest,
   User,
 } from '../domain/graph.js';
 import {
   normalizePageRequest,
+  mapUserRow,
   queryUserPage,
+  type UserRow,
   validateTimestamp,
   validateUserId,
 } from './repository-utils.js';
@@ -45,6 +48,43 @@ function mapFollowPeriod(row: FollowPeriodRow): FollowPeriod {
 
 export class RelationshipRepository {
   constructor(private readonly database: DatabaseSync) {}
+
+  findFollowerChanges(subjectId: string): FollowerChanges {
+    validateUserId(subjectId, 'subjectId');
+    const snapshots = this.database.prepare(`
+      SELECT snapshot_at
+      FROM snapshot_imports
+      WHERE subject_id = ?
+        AND direction IN ('followers', 'both')
+      ORDER BY snapshot_at DESC
+      LIMIT 2
+    `).all(subjectId) as unknown as Array<{ snapshot_at: number }>;
+    const currentSnapshotAt = snapshots[0]?.snapshot_at ?? null;
+    const previousSnapshotAt = snapshots[1]?.snapshot_at ?? null;
+    if (currentSnapshotAt === null || previousSnapshotAt === null) {
+      return { previousSnapshotAt, currentSnapshotAt, followedBy: [], unfollowedBy: [] };
+    }
+
+    const queryChangedUsers = (timestampColumn: 'first_seen_at' | 'ended_at'): readonly User[] => {
+      const rows = this.database.prepare(`
+        SELECT ${USER_COLUMNS}
+        FROM follow_periods AS fp
+        JOIN users AS u ON u.id = fp.follower_id
+        WHERE fp.followed_id = ?
+          AND fp.${timestampColumn} > ?
+          AND fp.${timestampColumn} <= ?
+        ORDER BY u.username IS NULL, u.username COLLATE NOCASE, u.id
+      `).all(subjectId, previousSnapshotAt, currentSnapshotAt) as unknown as UserRow[];
+      return rows.map(mapUserRow);
+    };
+
+    return {
+      previousSnapshotAt,
+      currentSnapshotAt,
+      followedBy: queryChangedUsers('first_seen_at'),
+      unfollowedBy: queryChangedUsers('ended_at'),
+    };
+  }
 
   findCurrentFollowing(
     subjectId: string,

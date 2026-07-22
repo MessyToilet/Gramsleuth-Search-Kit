@@ -222,6 +222,22 @@ test('HTTP API exposes health, queries, graph operations, imports, auth, and lim
     assert.equal(imported.status, 200);
     assert.equal((await imported.json() as { status: string }).status, 'imported');
 
+    const changes = await fetch(
+      `${baseUrl}/api/v1/users/${subject.id}/changes`,
+      { headers: authorized },
+    );
+    assert.equal(changes.status, 200);
+    const changesBody = await changes.json() as {
+      previousSnapshotAt: number | null;
+      currentSnapshotAt: number | null;
+      followedBy: Array<{ id: string }>;
+      unfollowedBy: Array<{ id: string }>;
+    };
+    assert.equal(changesBody.previousSnapshotAt, 100);
+    assert.equal(changesBody.currentSnapshotAt, 200);
+    assert.deepEqual(changesBody.followedBy, []);
+    assert.deepEqual(changesBody.unfollowedBy.map((item) => item.id), [follower.id]);
+
     const oversized = await fetch(`${baseUrl}/api/v1/graph/combine`, {
       method: 'POST',
       headers: { ...authorized, 'Content-Type': 'application/json' },

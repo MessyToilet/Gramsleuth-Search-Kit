@@ -59,6 +59,13 @@ export interface SnapshotImportResult {
   readonly relationshipsEnded?: number;
 }
 
+export interface FollowerChanges {
+  readonly previousSnapshotAt: number | null;
+  readonly currentSnapshotAt: number | null;
+  readonly followedBy: readonly User[];
+  readonly unfollowedBy: readonly User[];
+}
+
 export interface ApiProblem {
   readonly code: string;
   readonly message: string;

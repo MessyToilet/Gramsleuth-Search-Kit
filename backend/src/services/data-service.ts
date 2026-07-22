@@ -1,5 +1,6 @@
 import type {
   FollowPeriod,
+  FollowerChanges,
   GraphPage,
   GraphSnapshot,
   Page,
@@ -19,6 +20,7 @@ export interface UserQueries {
 }
 
 export interface RelationshipQueries {
+  findFollowerChanges(subjectId: string): Promise<FollowerChanges>;
   findCurrentFollowing(
     subjectId: string,
     page?: PageRequest,

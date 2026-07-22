@@ -281,6 +281,13 @@ async function route(
     return;
   }
 
+  const followerChangesMatch = /^\/api\/v1\/users\/([^/]+)\/changes$/.exec(url.pathname);
+  if (method === 'GET' && followerChangesMatch?.[1]) {
+    const subjectId = decodePathValue(followerChangesMatch[1], 'subjectId');
+    sendJson(response, 200, await service.relationships.findFollowerChanges(subjectId), id);
+    return;
+  }
+
   const userMatch = /^\/api\/v1\/users\/([^/]+)$/.exec(url.pathname);
   if (method === 'GET' && userMatch?.[1]) {
     const user = await service.users.findById(decodePathValue(userMatch[1], 'userId'));

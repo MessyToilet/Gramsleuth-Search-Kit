@@ -1,5 +1,6 @@
 import type {
   ApiProblem,
+  FollowerChanges,
   Page,
   RelationshipDirection,
   RelationshipLabel,
@@ -82,6 +83,13 @@ export function getAllGraph(signal?: AbortSignal): Promise<GraphSnapshot> {
 
 export function getUserById(id: string, signal?: AbortSignal): Promise<User> {
   return request<User>(`/api/v1/users/${encodeURIComponent(id)}`, withSignal(signal));
+}
+
+export function getFollowerChanges(userId: string, signal?: AbortSignal): Promise<FollowerChanges> {
+  return request<FollowerChanges>(
+    `/api/v1/users/${encodeURIComponent(userId)}/changes`,
+    withSignal(signal),
+  );
 }
 
 export function getUserByUsername(username: string, signal?: AbortSignal): Promise<User> {

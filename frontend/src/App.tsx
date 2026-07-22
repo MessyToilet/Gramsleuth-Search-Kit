@@ -53,12 +53,6 @@ interface GraphHistoryEntry {
 
 type CommandMode = 'search' | 'build';
 
-const INTERCONNECTION_MODE_LABELS: Record<InterconnectionMode, string> = {
-  regular: 'Regular view',
-  only: 'Only interconnections',
-  none: 'No interconnections',
-};
-
 function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (
     target.matches('input, textarea, select, button, [contenteditable="true"]') ||
@@ -135,17 +129,16 @@ export default function App() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [provider, setProvider] = useState<'sqlite' | 'postgresql' | null>(null);
   const [connected, setConnected] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [dispersion, setDispersion] = useState(() => Number(localStorage.getItem('gramsleuth.dispersion') ?? 52));
   const [nodeScale, setNodeScale] = useState(() => Number(localStorage.getItem('gramsleuth.nodeScale') ?? 1));
   const [edgeScale, setEdgeScale] = useState(() => Number(localStorage.getItem('gramsleuth.edgeScale') ?? 1));
+  const [usernameTolerance, setUsernameTolerance] = useState(() => Number(localStorage.getItem('gramsleuth.usernameTolerance') ?? 8));
   const [layoutPaused, setLayoutPaused] = useState(false);
   const [layoutRunning, setLayoutRunning] = useState(false);
   const [snapshotCandidate, setSnapshotCandidate] = useState<SnapshotCandidate | null>(null);
   const [expandedLayers, setExpandedLayers] = useState<ReadonlySet<string>>(() => new Set());
   const [interconnectionMode, setInterconnectionMode] = useState<InterconnectionMode>('regular');
   const [interconnectionStrength, setInterconnectionStrength] = useState(3);
-  const [interconnectionMenuOpen, setInterconnectionMenuOpen] = useState(false);
   const [initialGraphLoading, setInitialGraphLoading] = useState(true);
   const [databaseUserCount, setDatabaseUserCount] = useState(0);
   const [renderedNodeCount, setRenderedNodeCount] = useState(0);
@@ -350,6 +343,9 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('gramsleuth.edgeScale', String(edgeScale));
   }, [edgeScale]);
+  useEffect(() => {
+    localStorage.setItem('gramsleuth.usernameTolerance', String(usernameTolerance));
+  }, [usernameTolerance]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -392,8 +388,6 @@ export default function App() {
       }
       if (event.key === 'Escape' && !commandOpen && !snapshotCandidate) {
         event.preventDefault();
-        setSettingsOpen(false);
-        setInterconnectionMenuOpen(false);
         selectNode(null);
         return;
       }
@@ -799,63 +793,6 @@ export default function App() {
             <span>Search graph</span><kbd>Space</kbd>
           </button>
         </div>
-        <div className="topbar-actions">
-          <div className="interconnection-picker">
-            <button
-              type="button"
-              className={`topbar-button interconnection-button ${interconnectionMode !== 'none' ? 'active' : ''}`}
-              aria-expanded={interconnectionMenuOpen}
-              onClick={() => setInterconnectionMenuOpen((open) => !open)}
-              disabled={busy || view.users.length < 2}
-            >
-              <i className="relationship-dot interconnections" aria-hidden="true" />
-              {INTERCONNECTION_MODE_LABELS[interconnectionMode]}
-            </button>
-            {interconnectionMenuOpen && (
-              <div className="layer-mode-menu" role="menu" aria-label="Interconnection display mode">
-                {(Object.keys(INTERCONNECTION_MODE_LABELS) as InterconnectionMode[]).map((mode) => (
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={interconnectionMode === mode}
-                    className={interconnectionMode === mode ? 'selected' : ''}
-                    key={mode}
-                    onClick={() => {
-                      setInterconnectionMode(mode);
-                      setInterconnectionMenuOpen(false);
-                    }}
-                  >
-                    {INTERCONNECTION_MODE_LABELS[mode]}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="settings-anchor">
-            <button className="topbar-button" type="button" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((open) => !open)}>Layout</button>
-            {settingsOpen && (
-              <div className="settings-popover">
-                <label>
-                  <span>Dispersion <b>{dispersion}</b></span>
-                  <input type="range" min="0" max="200" value={dispersion} onChange={(event) => setDispersion(Number(event.target.value))} />
-                </label>
-                <label>
-                  <span>Node size <b>{Math.round(nodeScale * 100)}%</b></span>
-                  <input type="range" min="50" max="300" value={nodeScale * 100} onChange={(event) => setNodeScale(Number(event.target.value) / 100)} />
-                </label>
-                <label>
-                  <span>Line thickness <b>{Math.round(edgeScale * 100)}%</b></span>
-                  <input type="range" min="25" max="400" value={edgeScale * 100} onChange={(event) => setEdgeScale(Number(event.target.value) / 100)} />
-                </label>
-                <div className="popover-actions">
-                  <button type="button" className="secondary-button" onClick={() => setLayoutPaused((paused) => !paused)}>{layoutPaused ? 'Resume' : 'Pause'}</button>
-                  <button type="button" className="secondary-button" onClick={() => graphRef.current?.restartLayout()}>Re-run</button>
-                  <button type="button" className="secondary-button" onClick={() => { setDispersion(52); setNodeScale(1); setEdgeScale(1); }}>Reset</button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
       </header>
 
       <main className={`workspace ${inspectorOpen ? '' : 'inspector-closed'}`}>
@@ -871,6 +808,7 @@ export default function App() {
             dispersion={dispersion}
             nodeScale={nodeScale}
             edgeScale={edgeScale}
+            usernameTolerance={usernameTolerance}
             layoutPaused={layoutPaused}
             onSelect={selectNode}
             onLayoutStateChange={onLayoutStateChange}
@@ -933,19 +871,18 @@ export default function App() {
             dispersion={dispersion}
             nodeScale={nodeScale}
             edgeScale={edgeScale}
+            usernameTolerance={usernameTolerance}
             layoutPaused={layoutPaused}
-            onSetInterconnectionMode={(mode) => {
-              setInterconnectionMode(mode);
-              setInterconnectionMenuOpen(false);
-            }}
+            onSetInterconnectionMode={setInterconnectionMode}
             onSetInterconnectionStrength={(value) => setInterconnectionStrength(
               Number.isFinite(value) ? Math.max(3, Math.floor(value)) : 3)}
             onSetDispersion={setDispersion}
             onSetNodeScale={setNodeScale}
             onSetEdgeScale={setEdgeScale}
+            onSetUsernameTolerance={setUsernameTolerance}
             onToggleLayoutPaused={() => setLayoutPaused((paused) => !paused)}
             onRestartLayout={() => graphRef.current?.restartLayout()}
-            onResetLayout={() => { setDispersion(52); setNodeScale(1); setEdgeScale(1); }}
+            onResetLayout={() => { setDispersion(52); setNodeScale(1); setEdgeScale(1); setUsernameTolerance(8); }}
           />
         )}
       </main>

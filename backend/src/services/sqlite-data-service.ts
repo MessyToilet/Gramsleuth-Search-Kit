@@ -42,6 +42,10 @@ class SqliteUserQueries implements UserQueries {
 class SqliteRelationshipQueries implements RelationshipQueries {
   constructor(private readonly repository: RelationshipRepository) {}
 
+  async findFollowerChanges(subjectId: string) {
+    return this.repository.findFollowerChanges(subjectId);
+  }
+
   async findCurrentFollowing(subjectId: string, page: PageRequest = {}) {
     return this.repository.findCurrentFollowing(subjectId, page);
   }

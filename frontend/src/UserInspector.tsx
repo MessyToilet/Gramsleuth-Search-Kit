@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
-import { getAllRelationships } from './api';
-import type { GraphView, InterconnectionMode, RelationshipLabel, User } from './domain';
+import { getAllRelationships, getFollowerChanges } from './api';
+import type { FollowerChanges, GraphView, InterconnectionMode, RelationshipLabel, User } from './domain';
 import { formatTimestamp, relationshipEdge, userLabel } from './domain';
 
 interface RelationshipState {
@@ -16,6 +16,42 @@ const EMPTY_RELATIONSHIPS: RelationshipState = {
   error: null,
 };
 
+interface ChangesState {
+  readonly value: FollowerChanges | null;
+  readonly loading: boolean;
+  readonly error: string | null;
+}
+
+const EMPTY_CHANGES: ChangesState = { value: null, loading: false, error: null };
+
+function ChangeList({
+  title,
+  users,
+  tone,
+}: {
+  readonly title: string;
+  readonly users: readonly User[];
+  readonly tone: 'followed' | 'unfollowed';
+}) {
+  return (
+    <div className={`change-group ${tone}`}>
+      <h3>{title} <span>{users.length}</span></h3>
+      {users.length === 0 ? (
+        <p className="muted">No users {tone === 'followed' ? 'followed' : 'unfollowed'} this account.</p>
+      ) : (
+        <ul className="relationship-list change-list">
+          {users.map((changedUser) => (
+            <li key={changedUser.id}>
+              <span>{userLabel(changedUser)}</span>
+              <small>{changedUser.name || changedUser.id}</small>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 interface UserInspectorProps {
   readonly user: User | null;
   readonly onMerge: (view: GraphView) => void;
@@ -25,12 +61,14 @@ interface UserInspectorProps {
   readonly dispersion: number;
   readonly nodeScale: number;
   readonly edgeScale: number;
+  readonly usernameTolerance: number;
   readonly layoutPaused: boolean;
   readonly onSetInterconnectionMode: (mode: InterconnectionMode) => void;
   readonly onSetInterconnectionStrength: (value: number) => void;
   readonly onSetDispersion: (value: number) => void;
   readonly onSetNodeScale: (value: number) => void;
   readonly onSetEdgeScale: (value: number) => void;
+  readonly onSetUsernameTolerance: (value: number) => void;
   readonly onToggleLayoutPaused: () => void;
   readonly onRestartLayout: () => void;
   readonly onResetLayout: () => void;
@@ -45,20 +83,23 @@ export function UserInspector({
   dispersion,
   nodeScale,
   edgeScale,
+  usernameTolerance,
   layoutPaused,
   onSetInterconnectionMode,
   onSetInterconnectionStrength,
   onSetDispersion,
   onSetNodeScale,
   onSetEdgeScale,
+  onSetUsernameTolerance,
   onToggleLayoutPaused,
   onRestartLayout,
   onResetLayout,
 }: UserInspectorProps) {
-  const [openSection, setOpenSection] = useState<RelationshipLabel | null>(null);
+  const [openSection, setOpenSection] = useState<RelationshipLabel | 'changes' | null>(null);
   const [emptyLayoutOpen, setEmptyLayoutOpen] = useState(false);
   const [following, setFollowing] = useState<RelationshipState>(EMPTY_RELATIONSHIPS);
   const [followers, setFollowers] = useState<RelationshipState>(EMPTY_RELATIONSHIPS);
+  const [changes, setChanges] = useState<ChangesState>(EMPTY_CHANGES);
   const stateFor = (label: RelationshipLabel): RelationshipState => label === 'following' ? following : followers;
   const setStateFor = (label: RelationshipLabel, value: RelationshipState): void => {
     if (label === 'following') setFollowing(value);
@@ -69,6 +110,7 @@ export function UserInspector({
     setOpenSection(null);
     setFollowing(EMPTY_RELATIONSHIPS);
     setFollowers(EMPTY_RELATIONSHIPS);
+    setChanges(EMPTY_CHANGES);
   }, [user?.id]);
 
   const load = async (label: RelationshipLabel): Promise<void> => {
@@ -95,6 +137,22 @@ export function UserInspector({
     const next = openSection === label ? null : label;
     setOpenSection(next);
     if (next && stateFor(label).items.length === 0 && !stateFor(label).loading) void load(label);
+  };
+
+  const toggleChanges = (): void => {
+    const next = openSection === 'changes' ? null : 'changes';
+    setOpenSection(next);
+    if (next && !changes.value && !changes.loading) {
+      if (!user) return;
+      setChanges({ value: null, loading: true, error: null });
+      void getFollowerChanges(user.id)
+        .then((value) => setChanges({ value, loading: false, error: null }))
+        .catch((error: unknown) => setChanges({
+          value: null,
+          loading: false,
+          error: error instanceof Error ? error.message : 'Unable to load follower changes.',
+        }));
+    }
   };
 
   const addUsers = (label: RelationshipLabel, users: readonly User[]): void => {
@@ -137,6 +195,11 @@ export function UserInspector({
               <label>
                 <span>Line thickness <b>{Math.round(edgeScale * 100)}%</b></span>
                 <input type="range" min="25" max="400" value={edgeScale * 100} onChange={(event) => onSetEdgeScale(Number(event.target.value) / 100)} />
+              </label>
+              <label>
+                <span>Username Tolerance <b>{usernameTolerance === 0 ? 'Always' : usernameTolerance}</b></span>
+                <input type="range" min="0" max="30" value={usernameTolerance} onChange={(event) => onSetUsernameTolerance(Number(event.target.value))} />
+                <small>Lower values keep usernames visible farther out.</small>
               </label>
               <div className="inspector-layout-actions">
                 <button type="button" className="secondary-button" onClick={onToggleLayoutPaused}>{layoutPaused ? 'Resume' : 'Pause'}</button>
@@ -251,6 +314,38 @@ export function UserInspector({
             </section>
           );
         })}
+        <section className="relationship-section">
+          <button
+            type="button"
+            className="relationship-toggle"
+            aria-expanded={openSection === 'changes'}
+            onClick={toggleChanges}
+          >
+            <span className="relationship-title"><b>Changes</b><small>Follower changes since the previous snapshot</small></span>
+            <span className="loaded-count">
+              {changes.value ? `${changes.value.followedBy.length + changes.value.unfollowedBy.length} total` : ''}
+              <b>{openSection === 'changes' ? '−' : '+'}</b>
+            </span>
+          </button>
+          {openSection === 'changes' && (
+            <div className="relationship-content changes-content">
+              {changes.error && <p className="inline-error">{changes.error}</p>}
+              {changes.loading && <p className="loading-line">Loading changes…</p>}
+              {changes.value && changes.value.previousSnapshotAt === null && (
+                <p className="muted">A second follower snapshot is needed before changes can be compared.</p>
+              )}
+              {changes.value && changes.value.previousSnapshotAt !== null && changes.value.currentSnapshotAt !== null && (
+                <>
+                  <p className="change-period">
+                    {formatTimestamp(changes.value.previousSnapshotAt)} to {formatTimestamp(changes.value.currentSnapshotAt)}
+                  </p>
+                  <ChangeList title="Followed" users={changes.value.followedBy} tone="followed" />
+                  <ChangeList title="Unfollowed" users={changes.value.unfollowedBy} tone="unfollowed" />
+                </>
+              )}
+            </div>
+          )}
+        </section>
       </div>
 
       <dl className="observation-details">

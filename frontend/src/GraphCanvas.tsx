@@ -211,6 +211,7 @@ interface GraphCanvasProps {
   readonly dispersion: number;
   readonly nodeScale: number;
   readonly edgeScale: number;
+  readonly usernameTolerance: number;
   readonly layoutPaused: boolean;
   readonly onSelect: (nodeId: string | null, additive?: boolean) => void;
   readonly onLayoutStateChange: (running: boolean) => void;
@@ -273,6 +274,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     dispersion,
     nodeScale,
     edgeScale,
+    usernameTolerance,
     layoutPaused,
     onSelect,
     onLayoutStateChange,
@@ -440,7 +442,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       labelWeight: '600',
       labelSize: 12,
       labelColor: { color: '#000000' },
-      labelRenderedSizeThreshold: 8,
+      labelRenderedSizeThreshold: usernameTolerance,
       hideLabelsOnMove: true,
       stagePadding: 48,
       autoRescale: false,
@@ -459,19 +461,20 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
               ? COLORS.subject
               : connectedSelectionColor(highlightedColorIndex),
             size: data.size * 1.35,
-            highlighted: true,
             zIndex: 3,
           };
         }
         if (mode === 'only') {
+          const hasActiveSelection = highlightedSelectionColorsRef.current.nodes.size > 0;
           const colorIndex = allSelectionColorsRef.current.nodes.get(node) ?? 0;
           return {
             ...data,
             color: data.role === 'subject'
               ? COLORS.subject
-              : connectedSelectionColor(colorIndex),
-            highlighted: true,
-            zIndex: 2,
+              : hasActiveSelection
+                ? '#45534f'
+                : connectedSelectionColor(colorIndex),
+            zIndex: hasActiveSelection ? 0 : 2,
           };
         }
         const activeNodes = selectedIdsRef.current;
@@ -486,7 +489,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
           };
         }
         if ([...activeNodes].some((active) => graph.hasNode(active) && graph.areNeighbors(node, active))) {
-          return { ...data, zIndex: 1 };
+          return { ...data, size: data.size * 1.35, zIndex: 1 };
         }
         return { ...data, color: '#45534f', label: '', zIndex: 0 };
       },
@@ -513,12 +516,13 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
           };
         }
         if (mode === 'only') {
+          const hasActiveSelection = highlightedSelectionColorsRef.current.edges.size > 0;
           const colorIndex = allSelectionColorsRef.current.edges.get(edge) ?? 0;
           return {
             ...data,
-            color: connectedSelectionColor(colorIndex),
-            size: data.size * 1.7,
-            zIndex: 2,
+            color: hasActiveSelection ? '#26312e' : connectedSelectionColor(colorIndex),
+            size: data.size * (hasActiveSelection ? 0.7 : 1.7),
+            zIndex: hasActiveSelection ? 0 : 2,
           };
         }
         if (activeNodes.size === 0) return data;
@@ -700,6 +704,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     });
     rendererRef.current?.refresh();
   }, [edgeScale]);
+
+  useEffect(() => {
+    rendererRef.current?.setSetting('labelRenderedSizeThreshold', usernameTolerance);
+    rendererRef.current?.refresh();
+  }, [usernameTolerance]);
 
   useEffect(() => {
     if (dispersionRef.current === dispersion) return;
