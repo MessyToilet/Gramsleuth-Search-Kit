@@ -232,7 +232,8 @@ provider-specific repositories.
 - Highlights incoming and outgoing edges around every selected node and dims
   unrelated graph elements through Sigma reducers. Graph username labels render
   in black. Direct-neighbor and reciprocal-group usernames use the same
-  zoom-sensitive label threshold, adjustable through Username Tolerance.
+  zoom-sensitive label threshold, adjustable through Username Tolerance. Every
+  rendered username receives a persistent white backing capsule for contrast.
 - Opens or updates a right-side user inspector with username, name, and permanent
   ID in one identity box, bottom-anchored observation timestamps, and
   Followers/Following lists that automatically consume every backend page. Tab
@@ -278,8 +279,8 @@ provider-specific repositories.
   root by username, permanent ID, or name,
   and progressively adds the root plus all current direct connections. Clicking
   later nodes supports inspection and additional directional expansion.
-- Groups Show all, Build, Import snapshot, Export SQL, and Save image immediately
-  after the Gramsleuth title. The inspector can be fully closed, returns its
+- Groups Show all, Build, and Import snapshot after the Gramsleuth title, while
+  Export SQL and Save image align to the right side of the header. The inspector can be fully closed, returns its
   width to the graph, and reopens on user selection. The canvas uses a clean
   gradient background without the former grid pattern.
 - Normalizes every view by permanent ID and directed endpoint pair before

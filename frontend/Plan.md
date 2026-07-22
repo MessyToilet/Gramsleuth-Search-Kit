@@ -848,8 +848,11 @@ The frontend is complete for version 1 when all of the following are true:
   connections render first after the previous graph is cleared, selected users
   can be expanded in either direction,
   and Show all renders every current user and active edge with a completion percentage.
-- Show all, Build, Import snapshot, Export SQL, and Save image are grouped directly
-  after the Gramsleuth title, and the graph background contains no grid pattern.
+- Show all, Build, and Import snapshot are grouped after the Gramsleuth title;
+  Export SQL and Save image align to the right side of the header, and the graph
+  background contains no grid pattern.
+- Every rendered username uses a persistent white backing capsule, and the
+  empty-panel direction hints are enlarged for stronger use of the available space.
 - Permanent Instagram IDs remain exact strings from database through UI and export.
 - All relevant automated tests and the documented manual browser checks pass.
 

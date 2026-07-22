@@ -132,6 +132,12 @@ button:disabled {
   font-size: 11px;
 }
 
+.topbar-export-actions {
+  display: flex;
+  justify-self: end;
+  gap: 7px;
+}
+
 .topbar-search-center {
   width: 190px;
 }
@@ -743,25 +749,27 @@ dd {
 .direction-key {
   display: flex;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
   margin-top: auto;
-  padding-top: 16px;
+  padding: 20px 2px 4px;
   border-top: 1px solid var(--line);
   color: var(--faint);
-  font-size: 8px;
+  font-size: 10px;
+  font-weight: 650;
   white-space: nowrap;
 }
 
 .direction-key span {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .key-line {
   display: inline-block;
-  width: 18px;
-  height: 2px;
+  width: 26px;
+  height: 4px;
+  border-radius: 999px;
 }
 
 .key-line.outgoing { background: var(--amber); }
@@ -1104,6 +1112,10 @@ dd {
     grid-column: 1 / -1;
     justify-self: center;
     transform: none;
+  }
+  .topbar-export-actions {
+    grid-row: 1;
+    grid-column: 2;
   }
   .workspace {
     grid-template-columns: 1fr;

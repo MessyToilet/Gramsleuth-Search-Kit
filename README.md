@@ -204,15 +204,18 @@ connections before unrelated components. Mouse behavior is limited to node
 selection, left-dragging the view, and scrolling to zoom. Layout controls include
 dispersion from 0–200, node size, line thickness, and Username Tolerance for
 controlling how far zoomed-out labels remain visible. Connected-neighbor and
-reciprocal-group usernames follow the same zoom-aware threshold. The centered footer key uses matching
+reciprocal-group usernames follow the same zoom-aware threshold, and every
+visible username has a persistent white background rather than a hover-only
+background. The centered footer key uses matching
 colored dots for Subject, Result, and Connected Selection and labels edge
 direction as `→ Follows`; its shortcut tips include Shift-click multi-select,
 `Ctrl+Z` undo, Escape deselection, standalone Ctrl centering, and Tab panel
 toggle. The inspector keeps Username, Name, and Instagram ID together in one
 identity box and anchors its observation timestamps at the bottom.
 
-The primary data actions—Show all, Build, Import snapshot, Export SQL, and Save
-image—sit immediately to the right of the Gramsleuth title. Starting Build first
+Show all, Build, and Import snapshot sit immediately to the right of the
+Gramsleuth title; Export SQL and Save image occupy the right side of the header.
+Starting Build first
 clears the displayed graph, then opens the root chooser. Tab hides or shows the
 inspector; there is no close button. With no selected user, the inspector exposes
 Layout, all three interconnection modes, and Interconnection Strength. The graph

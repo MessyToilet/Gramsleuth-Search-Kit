@@ -565,8 +565,10 @@ Basic workflow:
 
 The command-palette search input is left-aligned. Press Tab outside editable
 controls to hide or show the inspector and return its width to the graph; the
-panel has no close button. Show all, Build, Import snapshot, Export SQL, and Save image are
-grouped directly after the Gramsleuth title. The graph canvas no longer uses a
+panel has no close button. Show all, Build, and Import snapshot are grouped
+after the Gramsleuth title; Export SQL and Save image are on the right side of
+the header. Visible graph usernames always have a white background for contrast.
+The graph canvas no longer uses a
 grid-pattern background.
 
 Interconnections are enabled by default. Deselect the current user and choose a

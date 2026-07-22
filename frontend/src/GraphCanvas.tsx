@@ -42,6 +42,50 @@ const CONNECTED_SELECTION_COLORS = [
   '#d8c34d',
 ] as const;
 
+interface NodeLabelData {
+  readonly label?: string | null;
+  readonly x: number;
+  readonly y: number;
+  readonly size: number;
+}
+
+interface NodeLabelSettings {
+  readonly labelSize: number;
+  readonly labelFont: string;
+  readonly labelWeight: string;
+}
+
+function drawNodeLabelWithBackground(
+  context: CanvasRenderingContext2D,
+  data: NodeLabelData,
+  settings: NodeLabelSettings,
+): void {
+  if (!data.label) return;
+  const fontSize = settings.labelSize;
+  const textX = data.x + data.size + 5;
+  const textY = data.y + fontSize / 3;
+  context.save();
+  context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`;
+  const metrics = context.measureText(data.label);
+  const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.75;
+  const descent = metrics.actualBoundingBoxDescent || fontSize * 0.25;
+  const horizontalPadding = 4;
+  const verticalPadding = 3;
+  context.fillStyle = 'rgba(255, 255, 255, 0.94)';
+  context.beginPath();
+  context.roundRect(
+    textX - horizontalPadding,
+    textY - ascent - verticalPadding,
+    metrics.width + horizontalPadding * 2,
+    ascent + descent + verticalPadding * 2,
+    4,
+  );
+  context.fill();
+  context.fillStyle = '#000000';
+  context.fillText(data.label, textX, textY);
+  context.restore();
+}
+
 interface SelectionColorIndexes {
   readonly nodes: ReadonlyMap<string, number>;
   readonly edges: ReadonlyMap<string, number>;
@@ -442,6 +486,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       labelWeight: '600',
       labelSize: 12,
       labelColor: { color: '#000000' },
+      defaultDrawNodeLabel: drawNodeLabelWithBackground,
       labelRenderedSizeThreshold: usernameTolerance,
       hideLabelsOnMove: true,
       stagePadding: 48,

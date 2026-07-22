@@ -784,14 +784,16 @@ export default function App() {
               onChange={(event) => void handleSnapshotFile(event.target.files?.[0])}
             />
             <button className="topbar-button" type="button" onClick={() => fileInputRef.current?.click()}>Import snapshot</button>
-            <button className="topbar-button" type="button" onClick={exportSql} disabled={view.users.length === 0}>Export SQL</button>
-            <button className="topbar-button" type="button" onClick={() => void graphRef.current?.exportPng()} disabled={view.users.length === 0}>Save image</button>
           </div>
         </div>
         <div className="topbar-search-center">
           <button className="topbar-button search-action" type="button" onClick={() => openCommand('search')}>
             <span>Search graph</span><kbd>Space</kbd>
           </button>
+        </div>
+        <div className="topbar-export-actions">
+          <button className="topbar-button" type="button" onClick={exportSql} disabled={view.users.length === 0}>Export SQL</button>
+          <button className="topbar-button" type="button" onClick={() => void graphRef.current?.exportPng()} disabled={view.users.length === 0}>Save image</button>
         </div>
       </header>
 
