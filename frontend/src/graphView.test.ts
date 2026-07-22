@@ -57,6 +57,8 @@ describe('relationship layer views', () => {
         layers: [relationshipLayerKey(alice.id, 'followers')],
       },
     ]);
+    expect(following.subjectIds).toEqual([]);
+    expect(followers.subjectIds).toEqual([]);
   });
 
   it('includes both directions only for reciprocal relationships', () => {

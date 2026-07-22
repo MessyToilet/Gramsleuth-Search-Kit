@@ -771,12 +771,13 @@ Additional checks completed:
   verification.
 - Frontend strict TypeScript checking passes.
 - Frontend production bundling succeeds with Vite 8.
-- All 19 frontend unit tests pass for complete paginated relationship/set
+- All 29 frontend unit tests pass for complete paginated relationship/set
   reads, ordered progressive graph construction, force-layout initialization,
   set-view pruning, set-equation
   parsing, arrow-key result navigation, relationship-layer collapse, graph-view
-  normalization, relationship direction, displayed interconnections, edge-layer
-  preservation, large string ID preservation, and SQL text escaping.
+  normalization, relationship direction, reciprocal clique analysis, displayed
+  interconnections, mutual-only layers, recursive-build depth and generated-node
+  roles, edge-layer preservation, large string ID preservation, and SQL text escaping.
 
 ## Known limitations and deferred validation
 
