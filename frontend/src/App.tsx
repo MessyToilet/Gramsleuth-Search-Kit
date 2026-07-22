@@ -160,6 +160,7 @@ export default function App() {
   const [initialGraphLoading, setInitialGraphLoading] = useState(true);
   const [databaseUserCount, setDatabaseUserCount] = useState(0);
   const [renderedNodeCount, setRenderedNodeCount] = useState(0);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
   const viewRef = useRef(view);
   const selectedIdRef = useRef(selectedId);
   const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
@@ -180,6 +181,14 @@ export default function App() {
   const selectedUsers = useMemo(
     () => view.users.filter((user) => selectedIds.has(user.id)),
     [selectedIds, view.users],
+  );
+  const activeRelationshipSubjectIds = useMemo(
+    () => new Set(view.users
+      .filter((user) =>
+        relationshipIsVisible(user.id, 'followers', expandedLayers) ||
+        relationshipIsVisible(user.id, 'following', expandedLayers))
+      .map((user) => user.id)),
+    [expandedLayers, view.users],
   );
 
   const commitGraphView = useCallback((
@@ -251,6 +260,7 @@ export default function App() {
       setSelectedIds(empty);
       return;
     }
+    setInspectorOpen(true);
     if (!additive) {
       const single = new Set([nodeId]);
       selectedIdRef.current = nodeId;
@@ -274,13 +284,17 @@ export default function App() {
   const onLayoutStateChange = useCallback((running: boolean): void => setLayoutRunning(running), []);
   const onBuildProgress = useCallback((rendered: number): void => setRenderedNodeCount(rendered), []);
   const openCommand = useCallback((mode: CommandMode): void => {
+    if (mode === 'build' && viewRef.current.users.length > 0) {
+      commitGraphView(emptyGraphView(), null, new Set(), new Set());
+      setRenderedNodeCount(0);
+    }
     setCommandMode(mode);
     setCommand('');
     setSuggestions([]);
     setActiveSuggestionIndex(-1);
     setCommandOpen(true);
     setNotice(null);
-  }, []);
+  }, [commitGraphView]);
   const rememberSearch = useCallback((value: string): void => {
     const normalized = value.trim();
     if (!normalized) return;
@@ -382,6 +396,23 @@ export default function App() {
         selectNode(null);
         return;
       }
+      if (!commandOpen && !snapshotCandidate && !isEditableTarget(event.target)) {
+        if (!event.ctrlKey && !event.metaKey && !event.altKey && (event.key === '+' || event.code === 'NumpadAdd')) {
+          event.preventDefault();
+          graphRef.current?.zoomIn();
+          return;
+        }
+        if (!event.ctrlKey && !event.metaKey && !event.altKey && (event.key === '-' || event.code === 'NumpadSubtract')) {
+          event.preventDefault();
+          graphRef.current?.zoomOut();
+          return;
+        }
+        if (event.key === 'Backspace') {
+          event.preventDefault();
+          graphRef.current?.fit();
+          return;
+        }
+      }
       if (event.code !== 'Space' || commandOpen || isEditableTarget(event.target)) return;
       event.preventDefault();
       openCommand('search');
@@ -482,6 +513,7 @@ export default function App() {
       user.id,
       new Set([followersLayer, followingLayer]),
     );
+    setInspectorOpen(true);
     finishCommand();
     setNotice({
       kind: 'success',
@@ -538,6 +570,7 @@ export default function App() {
       nextView.subjectIds[0] ?? nextView.resultIds?.[0] ?? null,
       new Set(),
     );
+    setInspectorOpen(true);
     setCommandOpen(false);
     setCommand('');
     setSuggestions([]);
@@ -719,42 +752,79 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="brand" aria-label="Gramsleuth Social Network Analyzer">
-          <div>
-            <strong>Gramsleuth</strong>
-            <span>Social Network Analyzer</span>
+        <div className="topbar-left">
+          <div className="brand" aria-label="Gramsleuth Social Network Analyzer">
+            <div>
+              <strong>Gramsleuth</strong>
+              <span>Social Network Analyzer</span>
+            </div>
+          </div>
+          <div className="topbar-primary-actions">
+            <button
+              className="topbar-button"
+              type="button"
+              onClick={showAllGraph}
+              disabled={!allGraphRef.current || showingAllConnections}
+            >
+              Show all
+            </button>
+            <button
+              className="topbar-button"
+              type="button"
+              onClick={() => openCommand('build')}
+              disabled={!allGraphRef.current}
+            >
+              Build
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              hidden
+              onChange={(event) => void handleSnapshotFile(event.target.files?.[0])}
+            />
+            <button className="topbar-button" type="button" onClick={() => fileInputRef.current?.click()}>Import snapshot</button>
+            <button className="topbar-button" type="button" onClick={exportSql} disabled={view.users.length === 0}>Export SQL</button>
+            <button className="topbar-button" type="button" onClick={() => void graphRef.current?.exportPng()} disabled={view.users.length === 0}>Save image</button>
           </div>
         </div>
-        <div className="topbar-actions">
+        <div className="topbar-search-center">
           <button className="topbar-button search-action" type="button" onClick={() => openCommand('search')}>
             <span>Search graph</span><kbd>Space</kbd>
           </button>
-          <button
-            className="topbar-button"
-            type="button"
-            onClick={showAllGraph}
-            disabled={!allGraphRef.current || showingAllConnections}
-          >
-            Show all
-          </button>
-          <button
-            className="topbar-button"
-            type="button"
-            onClick={() => openCommand('build')}
-            disabled={!allGraphRef.current}
-          >
-            Build
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json,.json"
-            hidden
-            onChange={(event) => void handleSnapshotFile(event.target.files?.[0])}
-          />
-          <button className="topbar-button" type="button" onClick={() => fileInputRef.current?.click()}>Import snapshot</button>
-          <button className="topbar-button" type="button" onClick={exportSql} disabled={view.users.length === 0}>Export SQL</button>
-          <button className="topbar-button" type="button" onClick={() => void graphRef.current?.exportPng()} disabled={view.users.length === 0}>Save image</button>
+        </div>
+        <div className="topbar-actions">
+          <div className="interconnection-picker">
+            <button
+              type="button"
+              className={`topbar-button interconnection-button ${interconnectionMode !== 'none' ? 'active' : ''}`}
+              aria-expanded={interconnectionMenuOpen}
+              onClick={() => setInterconnectionMenuOpen((open) => !open)}
+              disabled={busy || view.users.length < 2}
+            >
+              <i className="relationship-dot interconnections" aria-hidden="true" />
+              {INTERCONNECTION_MODE_LABELS[interconnectionMode]}
+            </button>
+            {interconnectionMenuOpen && (
+              <div className="layer-mode-menu" role="menu" aria-label="Interconnection display mode">
+                {(Object.keys(INTERCONNECTION_MODE_LABELS) as InterconnectionMode[]).map((mode) => (
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={interconnectionMode === mode}
+                    className={interconnectionMode === mode ? 'selected' : ''}
+                    key={mode}
+                    onClick={() => {
+                      setInterconnectionMode(mode);
+                      setInterconnectionMenuOpen(false);
+                    }}
+                  >
+                    {INTERCONNECTION_MODE_LABELS[mode]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="settings-anchor">
             <button className="topbar-button" type="button" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((open) => !open)}>Layout</button>
             {settingsOpen && (
@@ -782,13 +852,14 @@ export default function App() {
         </div>
       </header>
 
-      <main className="workspace">
+      <main className={`workspace ${inspectorOpen ? '' : 'inspector-closed'}`}>
         <section className="graph-pane" aria-label="Graph workspace">
           <GraphCanvas
             ref={graphRef}
             view={view}
             selectedId={selectedId}
             selectedIds={selectedIds}
+            activeSubjectIds={activeRelationshipSubjectIds}
             interconnectionMode={interconnectionMode}
             dispersion={dispersion}
             nodeScale={nodeScale}
@@ -801,9 +872,10 @@ export default function App() {
 
           {view.users.length === 0 && (
             <div className="empty-state">
-              <div className="empty-orbit"><span /><span /><span /></div>
               <div className="eyebrow">{initialGraphLoading ? 'Loading database' : databaseUserCount > 0 ? 'Start an investigation' : 'No graph data'}</div>
-              <h1>{initialGraphLoading ? 'Preparing the network…' : databaseUserCount > 0 ? 'Build outward from a person.' : 'No users have been imported yet.'}</h1>
+              {(initialGraphLoading || databaseUserCount === 0) && (
+                <h1>{initialGraphLoading ? 'Preparing the network…' : 'No users have been imported yet.'}</h1>
+              )}
               <p>{initialGraphLoading ? 'Reading the current users and connections.' : databaseUserCount > 0 ? 'Choose a root user to reveal their network, then select nodes to inspect or expand the next connection layer.' : 'Import a snapshot to populate the graph.'}</p>
               {!initialGraphLoading && databaseUserCount > 0 && (
                 <div className="empty-actions">
@@ -814,31 +886,6 @@ export default function App() {
               {!initialGraphLoading && databaseUserCount === 0 && <button className="primary-button" type="button" onClick={() => fileInputRef.current?.click()}>Import a snapshot</button>}
             </div>
           )}
-
-          <div className="camera-controls" aria-label="Graph camera controls">
-            <button type="button" onClick={() => graphRef.current?.zoomIn()} aria-label="Zoom in">+</button>
-            <button type="button" onClick={() => graphRef.current?.zoomOut()} aria-label="Zoom out">−</button>
-            <button type="button" className="fit-button" onClick={() => graphRef.current?.fit()}>Fit</button>
-          </div>
-
-          <div className="graph-legend">
-            <span><i className="legend-dot subject" /> Subject</span>
-            <span><i className="legend-dot result" /> Result</span>
-            <span><i className="legend-dot interconnected" /> Connected selection</span>
-            <span><i className="legend-arrow">→</i> follows</span>
-          </div>
-
-          <div className="shortcut-hints" aria-label="Keyboard shortcuts">
-            <span className="shortcut-hint">
-              <kbd>Ctrl+Z</kbd><span>Undo</span>
-            </span>
-            <span className="shortcut-hint">
-              <kbd>Esc</kbd><span>Deselect</span>
-            </span>
-            <span className="shortcut-hint">
-              <kbd>Ctrl</kbd><span>Center</span>
-            </span>
-          </div>
 
           {selectedUsers.length > 0 && (
             <div className="quick-expand">
@@ -865,47 +912,18 @@ export default function App() {
                 <i className="relationship-dot outgoing" aria-hidden="true" />
                 Following
               </button>
-              <div className="interconnection-picker">
-                <button
-                  type="button"
-                  className={`relationship-button interconnections ${interconnectionMode !== 'none' ? 'active' : ''}`}
-                  aria-expanded={interconnectionMenuOpen}
-                  onClick={() => setInterconnectionMenuOpen((open) => !open)}
-                  disabled={busy || view.users.length < 2}
-                >
-                  <i className="relationship-dot interconnections" aria-hidden="true" />
-                  {INTERCONNECTION_MODE_LABELS[interconnectionMode]}
-                </button>
-                {interconnectionMenuOpen && (
-                  <div className="layer-mode-menu" role="menu" aria-label="Interconnection display mode">
-                    {(Object.keys(INTERCONNECTION_MODE_LABELS) as InterconnectionMode[]).map((mode) => (
-                      <button
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={interconnectionMode === mode}
-                        className={interconnectionMode === mode ? 'selected' : ''}
-                        key={mode}
-                        onClick={() => {
-                          setInterconnectionMode(mode);
-                          setInterconnectionMenuOpen(false);
-                        }}
-                      >
-                        {INTERCONNECTION_MODE_LABELS[mode]}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
             </div>
           )}
         </section>
 
-        <UserInspector
-          user={selectedUser}
-          onMerge={mergeView}
-          onSelect={selectNode}
-          onClose={() => selectNode(null)}
-        />
+        {inspectorOpen && (
+          <UserInspector
+            user={selectedUser}
+            onMerge={mergeView}
+            onSelect={selectNode}
+            onClose={() => setInspectorOpen(false)}
+          />
+        )}
       </main>
 
       <footer className="statusbar">
@@ -916,7 +934,16 @@ export default function App() {
         <span>{view.edges.length.toLocaleString()} directed edges</span>
         <span>{layoutRunning ? 'Layout running' : layoutPaused ? 'Layout paused' : 'Layout settled'}</span>
         {view.hasMore && <span className="truncated">Bounded result — more data available</span>}
-        <span className="status-hint">Click to select · Shift-click for multiple · drag to pan · Esc deselects · Ctrl centers</span>
+        <div className="footer-relation-key" aria-label="Graph relationship legend">
+          <span className="footer-key-item subject-text"><i className="footer-key-dot subject" aria-hidden="true" />Subject</span>
+          <span>·</span>
+          <span className="footer-key-item result-text"><i className="footer-key-dot result" aria-hidden="true" />Result</span>
+          <span>·</span>
+          <span className="footer-key-item connected-text"><i className="footer-key-dot connected" aria-hidden="true" />Connected Selection</span>
+          <span>·</span>
+          <span className="follows-text">→ Follows</span>
+        </div>
+        <span className="status-hint">+ − zoom · Backspace fit · Shift-click multi-select · Ctrl+Z undo · Esc deselect · Ctrl center</span>
       </footer>
 
       {commandOpen && (

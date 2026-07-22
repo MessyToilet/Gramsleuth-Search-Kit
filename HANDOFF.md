@@ -224,18 +224,21 @@ provider-specific repositories.
   node count on a pannable coordinate plane. Fit computes the displayed bounds;
   standalone Ctrl recenters without altering zoom.
 - Supports click selection, Shift-click multi-selection, mouse-wheel zoom,
-  animated `+`/`-` zoom, Fit, standard left-drag stage panning, Escape
-  deselection, and standalone Ctrl camera centering while the search dialog is
-  closed. Node dragging and custom right-button behavior were removed.
+  keyboard `+`/`-` zoom, Backspace Fit, standard left-drag stage panning,
+  Escape deselection, and standalone Ctrl camera centering while the search
+  dialog is closed. The old on-canvas `+`, `-`, and Fit controls were removed.
+  Node dragging and custom right-button behavior remain disabled.
 - Highlights incoming and outgoing edges around every selected node and dims
   unrelated graph elements through Sigma reducers. Graph username labels render
   in black.
-- Opens or updates a right-side user inspector with username, name, permanent
-  ID, observation timestamps, and Followers/Following lists that automatically
-  consume every backend page.
+- Opens or updates a right-side user inspector with username, name, and permanent
+  ID in one identity box, always-visible observation timestamps, and
+  Followers/Following lists that automatically consume every backend page. The
+  empty inspector prompts the operator to Select User.
 - Opens a Rofi-like command palette with Space without stealing input/button
   behavior. Plain search ranks exact and prefix username, permanent ID, and
-  name matches. Up/Down moves through results and Enter selects the active row.
+  name matches. Its text is left-aligned; Up/Down moves through results and Enter
+  selects the active row.
   The ten most recent successful searches persist locally and appear as reusable
   shortcuts when the palette is empty.
 - Keeps Followers and Following controls visible as independent relationship
@@ -244,18 +247,31 @@ provider-specific repositories.
   complete Shift-click selection, preserve one-way directed edges, and remove
   orphaned relationship nodes when collapsed. Followers use the mint incoming
   marker and Following uses the amber outgoing marker.
-- Adds interconnections among displayed nodes by default and exposes three
-  renderer modes: Regular view, Only interconnections, and No interconnections.
-  Changing modes refreshes edge visibility without rebuilding Graphology or
-  resetting established coordinates. Shift-selected endpoints turn blue when a
-  current directed interconnection exists between them.
+- Renders every user owning at least one active Followers or Following layer in
+  yellow as a Subject, including while that user is selected.
+- Adds interconnections among displayed nodes by default and places the
+  three-mode control immediately to the right of Show all while Search graph
+  remains independently centered:
+  Regular view, Only interconnections, and No interconnections. Only mode also
+  hides isolated nodes. Changing modes refreshes reducer visibility without
+  rebuilding Graphology or resetting established coordinates. Shift-selected
+  endpoints turn blue when a current directed interconnection exists between them.
+- Moves the Subject, Result, Connected Selection, and `→ Follows` key into the
+  centered footer, with matching colored dots for the three node roles. The
+  footer shortcut text includes Shift-click multi-select and `Ctrl+Z` undo; the
+  former floating shortcut boxes and graph legend were removed.
 - Reconciles Graphology incrementally on graph-view changes. Existing nodes keep
   their positions; removed layers drop only affected edges/orphaned nodes, and
   newly expanded nodes retain progressive one-at-a-time construction.
 - Starts with an empty visible graph and a Build action beside Show all. Build
-  opens the centered chooser, selects a root by username, permanent ID, or name,
+  clears the current display before it opens the centered chooser, selects a
+  root by username, permanent ID, or name,
   and progressively adds the root plus all current direct connections. Clicking
   later nodes supports inspection and additional directional expansion.
+- Groups Show all, Build, Import snapshot, Export SQL, and Save image immediately
+  after the Gramsleuth title. The inspector can be fully closed, returns its
+  width to the graph, and reopens on user selection. The canvas uses a clean
+  gradient background without the former grid pattern.
 - Normalizes every view by permanent ID and directed endpoint pair before
   rendering, preventing a chosen root or search result from appearing twice.
 - Reports the progressively rendered node count and its percentage of the

@@ -526,9 +526,9 @@ Basic workflow:
 
 1. Wait for the empty Build screen to appear. The complete current network is
    cached for totals and **Show all**, but it is not drawn automatically.
-2. Choose **Build**, enter a username, Instagram ID, or name, and use Up/Down
-   and Enter to choose the root. The root and all of its current followers and
-   following connections are built one node at a time.
+2. Choose **Build** to clear the displayed graph, enter a username, Instagram ID,
+   or name, and use Up/Down and Enter to choose the root. The root and all of its
+   current followers and following connections are built one node at a time.
 3. Click a node to select it and update the inspector. Shift-click additional
    nodes to toggle them into a multi-selection. Opening Followers or Following
    loads the complete list automatically; there is no `Load more` cap. The
@@ -536,7 +536,8 @@ Basic workflow:
    direction for every selected user. Following contains users each selected
    account follows; Followers contains users who follow it. Collapsing a
    direction removes its edges and any nodes no longer kept by another layer.
-   One-way relationships retain their single directed line.
+   One-way relationships retain their single directed line. A user with either
+   relationship toggle active is marked yellow as a Subject.
 4. Press Space for general search. Searching for a user already on the canvas
    selects and centers it; choosing a user outside the current view starts a new
    root build. Up/Down and Enter work in both search modes, and successful
@@ -544,29 +545,45 @@ Basic workflow:
 5. Choose **Show all** to progressively render every current user and active
    connection. The lower-left node count includes the percentage of the total
    network that has been built so far.
-6. Left-drag to pan the view, and scroll or use `+`/`-` to zoom. Nodes are
+6. Left-drag to pan the view, and scroll or use `+`/`-` to zoom. Press
+   Backspace to fit all displayed nodes. Nodes are
    positioned by the layout and are not draggable. Press Escape outside the
    search dialog to clear the current selection. Press and release Ctrl by
-   itself to center the selected or search-chosen node without changing zoom,
-   or use **Fit** to see the entire displayed graph.
+   itself to center the selected or search-chosen node without changing zoom.
 7. Use the Layout menu to change dispersion, node size, and line thickness.
 8. Use **Export SQL** for a standalone copy of the currently displayed subset,
    or **Save image** for the current graph camera view.
-9. The lower-right corner shows the `Ctrl+Z`/`Cmd+Z` hint. Press the shortcut
+9. The footer shows the `Ctrl+Z`/`Cmd+Z` hint. Press the shortcut
    outside text fields to undo the most recent graph search, expansion, or
    relationship layer toggle. Snapshot imports are database mutations and are
    not undone.
 
-Interconnections are enabled by default. Open the Interconnections control in
-the relationship bar and choose:
+The command-palette search input is left-aligned. The inspector close button
+hides the complete panel and gives its width back to the graph; selecting a user
+opens it again. Show all, Build, Import snapshot, Export SQL, and Save image are
+grouped directly after the Gramsleuth title. The graph canvas no longer uses a
+grid-pattern background.
+
+Interconnections are enabled by default. Open the Interconnections control
+immediately to the right of **Show all** and choose:
 
 - **Regular view** for expanded relationship edges plus interconnections.
-- **Only interconnections** to isolate current edges between displayed users.
+- **Only interconnections** to isolate current edges between displayed users
+  and hide nodes that have no such connection.
 - **No interconnections** to show only regular expanded or query-evidence edges.
 
 Shift-selected users connected to one another by an interconnection turn blue.
 Changing these modes only filters the existing renderer; it does not rebuild the
 graph or reset node positions.
+
+The centered footer relationship key uses matching colored dots for Subject,
+Result, and Connected Selection and labels edge direction as `→ Follows`. The
+footer tips also identify Shift-click multi-select alongside the other keyboard
+controls.
+
+The inspector presents Username, Name, and Instagram ID together in one identity
+box. Its observation timestamps remain visible below the relationship lists
+without a separate disclosure control.
 
 Set-operation views contain only result nodes and users participating in their
 evidence edges. All graph views use an unbounded coordinate plane, so larger

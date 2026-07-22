@@ -159,7 +159,8 @@ shows what percentage of the complete network is currently built.
 Press Space while focus is outside an input or dialog for general search.
 Username and ID prefix matches are ranked alongside exact matches. Use Up/Down
 to move through results and Enter to select the highlighted user. Successful
-queries are retained as recent-search shortcuts in the palette. If the user is
+queries are retained as recent-search shortcuts in the palette, whose input is
+left-aligned for faster scanning. If the user is
 not already visible, the app builds outward from that user. Followers and
 Following lists automatically retrieve all backend pages, and **Show all**
 progressively renders the complete cached graph. The same palette accepts
@@ -180,19 +181,33 @@ changing zoom. Shift-click toggles additional nodes into a multi-selection, and
 Followers or Following can then be expanded or collapsed for the entire group.
 Following always means users the selected account follows; Followers means users
 who follow the selected account. Collapsing either direction also removes nodes
-that are no longer retained by another visible relationship.
+that are no longer retained by another visible relationship. Any user with an
+active Followers or Following layer is rendered in yellow as a Subject.
 
-Interconnections are shown by default. The relationship bar offers **Regular
-view**, **Only interconnections**, and **No interconnections** without rebuilding
-the graph or resetting established node positions. Shift-selected users turn blue
-when a current directed edge connects them. The graph uses an unbounded coordinate
-plane whose natural footprint grows with node count; **Fit** deliberately scales
-the whole displayed graph into view. Each graph starts from the selected user or
+Interconnections are shown by default. The control immediately to the right of
+**Show all** offers **Regular view**, **Only interconnections**, and **No
+interconnections** without rebuilding the graph or resetting established node
+positions. Only interconnections hides nodes with no current edge to another
+displayed node. Shift-selected users turn blue when a directed edge connects them.
+
+The graph uses an unbounded coordinate plane whose natural footprint grows with
+node count. Use `+` and `-` to zoom and Backspace to fit the displayed graph;
+mouse-wheel zoom remains available. Each graph starts from the selected user or
 the alphabetically first user, then reveals one node at a time by walking
 connections before unrelated components. Mouse behavior is limited to node
 selection, left-dragging the view, and scrolling to zoom. Layout controls include
-dispersion, node size, and line thickness. The lower-right hint bar includes
-`Ctrl+Z` undo, Escape deselection, and standalone Ctrl centering.
+dispersion, node size, and line thickness. The centered footer key uses matching
+colored dots for Subject, Result, and Connected Selection and labels edge
+direction as `→ Follows`; its shortcut tips include Shift-click multi-select,
+`Ctrl+Z` undo, Escape deselection, and standalone Ctrl centering. The inspector
+keeps Username, Name, and Instagram ID together in one identity box and always
+shows the observation timestamps below the relationship lists.
+
+The primary data actions—Show all, Build, Import snapshot, Export SQL, and Save
+image—sit immediately to the right of the Gramsleuth title. Starting Build first
+clears the displayed graph, then opens the root chooser. The inspector can be
+closed completely and reopens when a user is selected. The graph background is
+gradient-only, without the former grid pattern.
 
 ## Database deployment modes
 

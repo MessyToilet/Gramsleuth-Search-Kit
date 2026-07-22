@@ -166,6 +166,7 @@ interface GraphCanvasProps {
   readonly view: GraphView;
   readonly selectedId: string | null;
   readonly selectedIds: ReadonlySet<string>;
+  readonly activeSubjectIds: ReadonlySet<string>;
   readonly interconnectionMode: InterconnectionMode;
   readonly dispersion: number;
   readonly nodeScale: number;
@@ -176,8 +177,12 @@ interface GraphCanvasProps {
   readonly onBuildProgress: (renderedNodeCount: number) => void;
 }
 
-function roleFor(view: GraphView, id: string): GraphNodeAttributes['role'] {
-  if (view.subjectIds.includes(id)) return 'subject';
+function roleFor(
+  view: GraphView,
+  id: string,
+  activeSubjectIds: ReadonlySet<string>,
+): GraphNodeAttributes['role'] {
+  if (activeSubjectIds.has(id) || view.subjectIds.includes(id)) return 'subject';
   if (view.resultIds?.includes(id)) return 'result';
   return 'neighbor';
 }
@@ -203,6 +208,11 @@ function hasSelectedInterconnection(
     const other = graph.source(edge) === node ? graph.target(edge) : graph.source(edge);
     return selectedIds.has(other);
   });
+}
+
+function hasInterconnection(graph: AppGraph, node: string): boolean {
+  return graph.edges(node).some((edge) =>
+    graph.getEdgeAttribute(edge, 'layers').includes(INTERCONNECTIONS_LAYER));
 }
 
 function fitCamera(
@@ -239,6 +249,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     view,
     selectedId,
     selectedIds,
+    activeSubjectIds,
     interconnectionMode,
     dispersion,
     nodeScale,
@@ -394,6 +405,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       autoRescale: false,
       autoCenter: true,
       nodeReducer: (node, data) => {
+        if (interconnectionModeRef.current === 'only' && !hasInterconnection(graph, node)) {
+          return { ...data, hidden: true };
+        }
         const activeNodes = selectedIdsRef.current;
         if (activeNodes.size === 0) return data;
         if (activeNodes.has(node)) {
@@ -401,7 +415,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
             hasSelectedInterconnection(graph, node, activeNodes);
           return {
             ...data,
-            color: interconnected ? COLORS.interconnected : COLORS.selected,
+            color: interconnected
+              ? COLORS.interconnected
+              : data.role === 'subject' ? COLORS.subject : COLORS.selected,
             size: data.size * 1.35,
             highlighted: true,
             zIndex: 2,
@@ -499,7 +515,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
     for (const user of view.users) {
       if (!graph.hasNode(user.id)) continue;
-      const role = roleFor(view, user.id);
+      const role = roleFor(view, user.id, activeSubjectIds);
       graph.mergeNodeAttributes(user.id, {
         size: baseSize(role) * nodeScaleRef.current,
         color: COLORS[role],
@@ -554,7 +570,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         rebuildLayout(true);
         return;
       }
-      const role = roleFor(view, step.user.id);
+      const role = roleFor(view, step.user.id, activeSubjectIds);
       const parentPosition = step.parentId && graph.hasNode(step.parentId)
         ? {
             x: graph.getNodeAttribute(step.parentId, 'x'),
@@ -592,7 +608,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       buildTimerRef.current = undefined;
       buildingRef.current = false;
     };
-  }, [view]);
+  }, [activeSubjectIds, view]);
 
   useEffect(() => {
     graphRef.current.forEachNode((node, attributes) => {

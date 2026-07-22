@@ -79,8 +79,10 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
   if (!user) {
     return (
       <aside className="inspector inspector-empty" aria-label="User inspector">
-        <div className="eyebrow">Investigation focus</div>
-        <h2>Select a node</h2>
+        <div className="inspector-heading">
+          <h2>Select User</h2>
+          <button className="icon-button" type="button" onClick={onClose} aria-label="Close inspector">×</button>
+        </div>
         <p>Click any user in the graph to inspect identity details and expand their relationships.</p>
         <div className="direction-key">
           <span><i className="key-line outgoing" /> Selected user follows</span>
@@ -93,30 +95,15 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
   return (
     <aside className="inspector" aria-label={`User inspector for ${userLabel(user)}`}>
       <div className="inspector-heading">
-        <div>
-          <div className="eyebrow">Selected user</div>
-          <h2>{user.username ? `@${user.username}` : user.name || 'Unknown user'}</h2>
-        </div>
+        <div className="eyebrow">Selected User</div>
         <button className="icon-button" type="button" onClick={onClose} aria-label="Close inspector">×</button>
       </div>
 
-      <dl className="identity-grid">
-        <div>
-          <dt>Username</dt>
-          <dd>{user.username ? `@${user.username}` : 'Unknown'}</dd>
-        </div>
-        <div>
-          <dt>Name</dt>
-          <dd>{user.name || 'Unknown'}</dd>
-        </div>
-        <div className="full-row">
-          <dt>Instagram ID</dt>
-          <dd className="id-value">
-            <code>{user.id}</code>
-            <button type="button" className="copy-button" onClick={() => void navigator.clipboard.writeText(user.id)}>Copy</button>
-          </dd>
-        </div>
-      </dl>
+      <div className="identity-card">
+        <p><span>Username:</span> {user.username || 'Unknown'}</p>
+        <p><span>Name:</span> {user.name || 'Unknown'}</p>
+        <p><span>Instagram ID:</span> <code>{user.id}</code></p>
+      </div>
 
       <div className="relationship-sections">
         {(['following', 'followers'] as const).map((label) => {
@@ -177,14 +164,11 @@ export function UserInspector({ user, onMerge, onSelect, onClose }: UserInspecto
         })}
       </div>
 
-      <details className="observation-details">
-        <summary>Observation details</summary>
-        <dl>
-          <div><dt>First seen</dt><dd>{formatTimestamp(user.firstSeenAt)}</dd></div>
-          <div><dt>Last seen</dt><dd>{formatTimestamp(user.lastSeenAt)}</dd></div>
-          <div><dt>Profile updated</dt><dd>{formatTimestamp(user.updatedAt)}</dd></div>
-        </dl>
-      </details>
+      <dl className="observation-details">
+        <div><dt>First seen</dt><dd>{formatTimestamp(user.firstSeenAt)}</dd></div>
+        <div><dt>Last seen</dt><dd>{formatTimestamp(user.lastSeenAt)}</dd></div>
+        <div><dt>Profile updated</dt><dd>{formatTimestamp(user.updatedAt)}</dd></div>
+      </dl>
     </aside>
   );
 }

@@ -8,7 +8,7 @@ This plan is based on `HANDOFF.md`, `GRAMSLEUTH_PROJECT_BRIEF.md`, and the curre
 
 ### Implementation status — July 21, 2026
 
-The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a custom motion-monitored attraction/repulsion simulation without center gravity, left-drag stage panning, click and Shift-click multi-selection, scroll and button zoom, Escape deselection, standalone Ctrl centering, computed Fit, adjustable line thickness, the user inspector, direction-safe group Followers/Following expansion toggles with automatic all-page loading and orphan pruning, default displayed-node interconnections with Regular/Only/None renderer modes and blue connected selections, centered Space-activated username/ID/name and set search with arrow-key result navigation and persistent recent searches, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
+The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a custom motion-monitored attraction/repulsion simulation without center gravity, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, standalone Ctrl centering, Backspace Fit, adjustable line thickness, a fully closable user inspector with a single identity box and always-visible observation data, direction-safe group Followers/Following expansion toggles with automatic all-page loading, orphan pruning, and yellow active-layer subjects, default displayed-node interconnections with Regular/Only/None renderer modes, isolated-node filtering, and blue connected selections, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and persistent recent searches, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
 
 The remaining plan items include nested/mixed AST queries, relationship counts, non-mutating snapshot preflight, canonical server-side SQL export, a no-data-loss ForceAtlas2 large-graph fallback, live browser QA, and end-to-end tests.
 
@@ -66,7 +66,7 @@ Never compile a bearer API key into the frontend bundle. If direct browser authe
 
 ```text
 +--------------------------------------------------------------------------------+
-| Gramsleuth | Import snapshot | Export SQL | Save image | Layout controls | Help |
+| Gramsleuth | Show all | Build | Import | Export | Save | Search | Layers |
 +---------------------------------------------------------------+----------------+
 |                                                               | Selected user  |
 |                                                               | Username       |
@@ -78,10 +78,10 @@ Never compile a bearer API key into the frontend bundle. If direct browser authe
 |                                                               |                |
 |                                                               | panel actions  |
 |                                                               |                |
-|  [ + ]                                                        |                |
-|  [ - ]   [ Fit ]                              nodes / edges    |                |
+|                                                               |                |
+|                                      nodes / edges             |                |
 +---------------------------------------------------------------+----------------+
-|                 Space opens the set-equation palette                           |
+| • Subject · • Result · • Connected Selection · → Follows · keyboard shortcuts |
 +--------------------------------------------------------------------------------+
 ```
 
@@ -359,10 +359,10 @@ Dispersion control maps to repulsion in the interactive tier and to ForceAtlas2'
 ### 8.3 Camera controls
 
 - Mouse wheel or trackpad scroll zooms around the pointer with bounded minimum and maximum ratios.
-- `+` and `-` buttons call animated camera zoom and unzoom.
-- A `Fit` button animates to a camera state that contains the displayed graph.
-- Escape, while the command palette is closed, animates the camera back to the
-  graph center while preserving the current zoom ratio.
+- `+` and `-` keys call animated camera zoom and unzoom outside editable fields.
+- Backspace animates to a camera state that contains the displayed graph.
+- Escape, while the command palette is closed, clears the current selection;
+  standalone Ctrl centers the selected node or graph while preserving zoom.
 - Disable automatic extent fitting during ordinary layout updates. The initial
   footprint and repulsion maintain roughly stable density as the node count
   grows, leaving the surrounding plane available for panning.
@@ -380,7 +380,9 @@ Dispersion control maps to repulsion in the interactive tier and to ForceAtlas2'
 - Outgoing selected edges: one color; incoming selected edges: a second color.
 - Arrowheads always show follower-to-followed direction.
 - Labels render for selected, hovered, subject, and sufficiently large nodes; do not label every dense node.
-- Show a small legend that explains node roles, edge direction, and incoming/outgoing highlight colors.
+- Show a centered footer key with matching colored dots for Subject, Result, and
+  Connected Selection, plus `→ Follows` and concise keyboard tips including
+  Shift-click multi-select.
 - Node base size may derive gently from visible degree, for example `base + sqrt(degree)`, but the user's node-size slider applies a global multiplier. Clamp final sizes to readable minimum and maximum values.
 
 ## 9. User inspector
@@ -637,8 +639,8 @@ Deliverables:
 
 - Implement `GraphController`, Graphology schema, Sigma renderer, directed arrow program, reducers, legend, and merge logic.
 - Add selected/hovered states and node-click inspector updates.
-- Implement node selection, progressive graph construction, wheel zoom, `+`,
-  `-`, Fit, and primary-stage pan.
+- Implement node selection, progressive graph construction, wheel zoom,
+  keyboard `+`/`-`, Backspace Fit, and primary-stage pan.
 - Add Show all restoration and automatic all-page relationship expansion.
 
 Exit criteria:
@@ -793,19 +795,26 @@ The frontend is complete for version 1 when all of the following are true:
 - Follow relationships render once as directed follower-to-followed edges.
 - Nodes appear progressively, attract connected neighbors, repel other nodes,
   and are selected by click rather than dragged.
-- Mouse-wheel/trackpad and `+`/`-` zoom work within sensible limits.
+- Mouse-wheel/trackpad and keyboard `+`/`-` zoom work within sensible limits;
+  Backspace fits the displayed graph.
 - Left-drag pans the view regardless of whether the gesture starts over a node
   or empty canvas.
-- Clicking a node opens or updates a side panel with Username, Name, and Instagram ID.
+- Clicking a node opens or updates a side panel with Username, Name, and Instagram
+  ID together in one identity box, with observation data always visible. Closing
+  the panel returns its space to the graph and selecting a user reopens it.
 - Shift-click toggles multiple selected nodes, and the Followers and Following
   controls operate on the complete selection.
 - Followers and Following lists are independently expandable and load every page.
+- A user with Followers or Following active renders yellow as a Subject.
 - Following lists users the selected account follows; Followers lists users who
   follow it. One-way relationships render one directed edge, and collapsing a
   direction removes nodes no longer owned by another visible layer.
-- Interconnections are shown by default, support Regular/Only/None display modes,
-  and highlight connected Shift-selected users in blue without rebuilding the graph.
+- Interconnections are shown by default from the control immediately to the right
+  of Show all while search remains centered, support Regular/Only/None display
+  modes, hide isolated nodes in Only mode, and highlight connected Shift-selected
+  users in blue without rebuilding the graph.
 - Space opens a Rofi-like palette without interfering with normal text entry.
+- Palette input text is left-aligned.
 - Successful searches are retained locally and reusable from the empty palette.
 - The palette accepts documented set equations and executes them server-side.
 - The current displayed graph can be downloaded as a standalone SQLite SQL file.
@@ -813,8 +822,11 @@ The frontend is complete for version 1 when all of the following are true:
 - A local snapshot can be previewed, validated, confirmed, and imported through the existing transactional backend.
 - Dispersion strength and node-size controls update the live graph.
 - The default state offers a Build root chooser; the root and its complete direct
-  connections render first, selected users can be expanded in either direction,
+  connections render first after the previous graph is cleared, selected users
+  can be expanded in either direction,
   and Show all renders every current user and active edge with a completion percentage.
+- Show all, Build, Import snapshot, Export SQL, and Save image are grouped directly
+  after the Gramsleuth title, and the graph background contains no grid pattern.
 - Permanent Instagram IDs remain exact strings from database through UI and export.
 - All relevant automated tests and the documented manual browser checks pass.
 
