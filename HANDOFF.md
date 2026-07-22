@@ -1,12 +1,12 @@
 # Gramsleuth project handoff
 
-**Handoff date:** July 21, 2026
+**Handoff date:** July 22, 2026
 
 **Backend version:** `0.1.0`
 **Frontend version:** `0.1.0`
 **Status:** Version 1 backend, HTTP API, snapshot producer, and the first usable
 Sigma/Graphology frontend slice are implemented. Live PostgreSQL verification,
-large-graph/browser profiling, nested set expressions, crawler work, and
+large-graph browser profiling, nested set expressions, crawler work, and
 production deployment remain.
 
 ## Executive summary
@@ -211,11 +211,12 @@ provider-specific repositories.
 - Initializes a strict Vite, React, and TypeScript frontend under `frontend/`.
 - Uses permanent Instagram ID strings as Graphology node keys and renders
   directed arrow edges with Sigma.js.
-- Provides a custom animation-frame force simulation with inverse-square global
-  repulsion, edge springs, damping, bounded movement, adjustable 0–200 dispersion,
-  node size, line thickness, pause/resume, motion-based settlement, and a
-  five-second safety stop. It has no center gravity, so the graph can grow to
-  the footprint its topology needs.
+- Uses a two-tier layout controller: exact animation-frame repulsion and edge
+  springs through 400 visible nodes, then the official ForceAtlas2 worker with
+  Barnes-Hut optimization and collision-aware sizing for larger views. Both
+  tiers support adjustable 0–200 dispersion, pause/resume, motion-based
+  settlement, and a five-second safety stop. The worker is refreshed in
+  progressive batches and disposed whenever it is replaced or unmounted.
 - Reveals nodes sequentially at 24 ms intervals. Traversal starts from the
   selected user or alphabetically first user, follows connected neighbors, and
   places unrelated components progressively farther away.
@@ -264,8 +265,9 @@ provider-specific repositories.
   groups. Each selection receives a deterministic palette color; overlapping
   selections may share users. Clicking a user highlights every qualifying group
   containing that user and neutralizes other group colors; Shift-click preserves
-  multiple group selections. Renderer filtering does not rebuild Graphology or reset
-  established coordinates.
+  multiple group selections. Mode changes retain the Graphology data, reflow
+  against only the nodes and edges visible in the chosen mode, and cache settled
+  positions so returning to a previous mode is immediate.
 - Moves the Subject, Result, Connected Selection, and `→ Follows` key into the
   centered footer, with matching colored dots for the three node roles. The
   footer shortcut text includes Shift-click multi-select, Tab panel toggle, and
@@ -794,9 +796,13 @@ Additional checks completed:
 - SQL export is generated from the already loaded displayed subset. It uses
   standalone namespaced tables and is not a canonical database backup or a
   complete relationship-history export.
-- The custom interactive force simulation uses pairwise repulsion and therefore
-  has quadratic work per frame. A Barnes-Hut ForceAtlas2 worker or equivalent
-  no-data-loss fallback remains to be added after profiling complete graphs.
+- The exact layout still has quadratic work per frame, but is limited to at most
+  400 visible nodes. Larger views use a Barnes-Hut ForceAtlas2 worker; the
+  400-node cutoff, 500-node progressive refresh batch, and 80 ms position-sync
+  interval still need profiling against representative production snapshots.
+- Sigma already renders nodes and edges through WebGL. Camera movement hides
+  labels and edges, and zoomed-out views replace arrow programs with the cheaper
+  line program until the camera returns to a detailed zoom level.
 - Snapshot preview performs only safe local summarization; authoritative
   validation occurs on confirmed import. A non-mutating server preflight route
   is still deferred.
@@ -879,8 +885,9 @@ Additional checks completed:
    import, SQL export, and PNG export.
 2. Add Playwright coverage for the accepted interaction flows after live UI
    behavior is confirmed.
-3. Profile realistic complete graphs and add the ForceAtlas2 Barnes-Hut worker
-   fallback or progressive rendering without hiding users or active edges.
+3. Profile realistic complete graphs and tune the implemented hybrid-layout
+   threshold, worker refresh batch, position sync interval, and zoomed-out edge
+   level of detail without hiding users or active relationships at rest.
 4. Add a non-mutating snapshot-validation endpoint before expanding import UX.
 5. Move SQL export to a canonical backend route if it becomes an archival or
    cross-provider interchange feature.

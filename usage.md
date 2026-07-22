@@ -589,9 +589,10 @@ defaults to 3; raise it to 4, 5, or higher to isolate larger groups where every
 pair follows one another. Each maximal Connected Selection receives a different
 color. Clicking a user highlights every qualifying selection containing that
 user and removes color from other reciprocal groups. Shift-click additional
-users to retain multiple reciprocal selections; overlapping groups may share users. Changing modes only filters the
-renderer; it does not rebuild the graph or reset positions. Active Subjects
-remain yellow.
+users to retain multiple reciprocal selections; overlapping groups may share users. Changing modes keeps the loaded
+graph data but re-runs dispersion against that mode's visible relationships.
+Settled positions are cached per mode, so returning to a previously arranged
+mode is immediate. Active Subjects remain yellow.
 
 The centered footer relationship key uses matching colored dots for Subject,
 Result, and Connected Selection and labels edge direction as `→ Follows`. The

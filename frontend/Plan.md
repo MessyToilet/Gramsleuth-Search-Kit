@@ -8,7 +8,7 @@ This plan is based on `HANDOFF.md`, `GRAMSLEUTH_PROJECT_BRIEF.md`, and the curre
 
 ### Implementation status — July 22, 2026
 
-The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a custom motion-monitored attraction/repulsion simulation without center gravity, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, standalone Ctrl centering, Backspace Fit, adjustable line thickness, a Tab-toggleable user inspector with a single identity box and bottom-anchored observation data, direction-safe group Followers/Following expansion toggles with automatic all-page loading, orphan pruning, and yellow active-layer subjects, distinctly colored maximal reciprocal Connected Selections with configurable minimum strength and overlapping membership, Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and refresh-cleared immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–200 dispersion, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
+The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a hybrid motion-monitored layout with exact repulsion for small views and a Barnes-Hut ForceAtlas2 worker for large views, view-specific reflow with per-mode position caching, WebGL edge level of detail, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, standalone Ctrl centering, Backspace Fit, adjustable line thickness, a Tab-toggleable user inspector with a single identity box and bottom-anchored observation data, direction-safe group Followers/Following expansion toggles with automatic all-page loading, orphan pruning, and yellow active-layer subjects, distinctly colored maximal reciprocal Connected Selections with configurable minimum strength and overlapping membership, Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and refresh-cleared immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–200 dispersion, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
 
 The current refinement keeps view and layout controls out of the header, applies
 one adjustable zoom-aware username threshold to connected neighbors and
@@ -16,7 +16,7 @@ reciprocal groups, focuses reciprocal colors on the clicked group or
 Shift-clicked groups, and exposes follower Changes from the latest two relevant
 subject snapshots.
 
-The remaining plan items include nested/mixed AST queries, relationship counts, non-mutating snapshot preflight, canonical server-side SQL export, a no-data-loss ForceAtlas2 large-graph fallback, live browser QA, and end-to-end tests.
+The remaining plan items include nested/mixed AST queries, relationship counts, non-mutating snapshot preflight, canonical server-side SQL export, live large-graph profiling, browser QA, and end-to-end tests.
 
 ## 2. Non-negotiable project rules
 
@@ -349,7 +349,12 @@ Plain text without operators should act as user search rather than a syntax erro
 Use two layout tiers behind one `LayoutController` interface:
 
 1. **Interactive force tier** for graphs below a profiled complexity threshold. Use the custom animation-frame controller with spring attraction on edges, inverse-square global node repulsion, damping, bounded per-frame movement, and no center gravity so connected nodes cluster while unrelated components spread.
-2. **Large graph tier** once profiling shows the interactive tier misses frame targets. Use ForceAtlas2 in a worker with Barnes-Hut optimization and `adjustSizes: true` while preserving the same attraction/repulsion behavior.
+2. **Large graph tier** above 400 visible nodes. Use ForceAtlas2 in a worker with Barnes-Hut optimization and `adjustSizes: true` while preserving the same attraction/repulsion behavior. Progressive construction refreshes the worker graph every 500 nodes and copies positions back in batches instead of blocking React or Sigma.
+
+Regular, No Interconnections, Only Interconnections, and Clean resolve their own
+visible layout topology. Switching modes cancels the obsolete controller,
+restores a bounded per-mode position cache when available, and otherwise runs a
+fresh layout without rebuilding the loaded Graphology records.
 
 Layout lifecycle:
 
@@ -561,7 +566,7 @@ Initial targets, to be adjusted after profiling with real data:
 
 - 60 frames per second while panning/zooming a 1,000-node, 5,000-edge settled graph on a typical development machine.
 - No main-thread task longer than 100 ms during a normal graph load.
-- Interactive force layout for views up to a profiled threshold; ForceAtlas2 worker beyond it.
+- Interactive force layout through 400 visible nodes; ForceAtlas2 worker beyond it, pending production-data tuning.
 - Soft warning at 1,500 visible nodes or 7,500 edges.
 - API pages capped at the backend maximum of 200.
 
@@ -665,9 +670,9 @@ Exit criteria:
 
 Deliverables:
 
-- Implement the interactive attraction/repulsion force controller.
-- Add the ForceAtlas2 worker fallback and threshold switch.
-- Add convergence/settle lifecycle, reheat triggers, layout status, pause/resume, and reduced-motion behavior.
+- Implement the interactive attraction/repulsion force controller. **Implemented.**
+- Add the ForceAtlas2 worker fallback and threshold switch. **Implemented at 400 visible nodes.**
+- Add convergence/settle lifecycle, reheat triggers, layout status, and pause/resume. **Implemented; reduced-motion handling remains.**
 - Add dispersion and node-size controls with reset behavior and preference persistence.
 - Profile real sample graphs and tune thresholds/presets.
 
@@ -865,7 +870,7 @@ The frontend is complete for version 1 when all of the following are true:
 
 | Risk | Mitigation |
 |---|---|
-| Organic force layout becomes expensive on dense complete graphs | Profile thresholds, switch to a Barnes-Hut ForceAtlas2 worker or progressive no-data-loss rendering, and stop after settling |
+| Organic force layout becomes expensive on dense complete graphs | The exact tier stops at 400 visible nodes; larger views use a Barnes-Hut ForceAtlas2 worker, batched position sync, and automatic settlement. Profile the threshold and cadence on real snapshots. |
 | Set-query result users do not explain why they matched | Return directed evidence edges with every graph-query page and merge them before display |
 | Frontend SQL generation produces incorrect escaping or stale data | Generate SQL on the backend after re-querying canonical records |
 | Exported subgraph is mistaken for full relationship history | Use standalone export tables and explicit subset/query/truncation metadata |

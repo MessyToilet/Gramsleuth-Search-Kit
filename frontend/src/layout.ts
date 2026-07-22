@@ -1,4 +1,5 @@
 import type { GraphView, User } from './domain';
+import type { ForceAtlas2Settings } from 'graphology-layout-forceatlas2';
 
 export interface Position {
   readonly x: number;
@@ -129,5 +130,25 @@ export function forceSettings(_nodeCount: number, dispersion: number): GraphForc
     repulsion: 1800 + Math.pow(normalized, 2) * 11_000,
     damping: 0.72,
     maxMove: 10,
+  };
+}
+
+/** Large-view settings run in a worker so layout work cannot block the UI. */
+export function forceAtlasSettings(
+  nodeCount: number,
+  dispersion: number,
+): ForceAtlas2Settings {
+  const normalized = Math.max(0, Math.min(200, dispersion)) / 100;
+
+  return {
+    adjustSizes: true,
+    barnesHutOptimize: true,
+    barnesHutTheta: 0.5,
+    edgeWeightInfluence: 1,
+    gravity: 0.01,
+    linLogMode: true,
+    scalingRatio: 7 + Math.pow(normalized, 2) * 18,
+    slowDown: Math.max(3, 1 + Math.log(Math.max(2, nodeCount))),
+    strongGravityMode: false,
   };
 }

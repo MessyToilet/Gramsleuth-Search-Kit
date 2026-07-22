@@ -1,8 +1,9 @@
 import { downloadAsPNG } from '@sigma/export-image';
 import { DirectedGraph } from 'graphology';
+import FA2LayoutSupervisor from 'graphology-layout-forceatlas2/worker';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import Sigma from 'sigma';
-import { drawDiscNodeHover, EdgeArrowProgram } from 'sigma/rendering';
+import { drawDiscNodeHover, EdgeArrowProgram, EdgeLineProgram } from 'sigma/rendering';
 import type { SigmaNodeEventPayload } from 'sigma/types';
 
 import type {
@@ -19,7 +20,13 @@ import {
   followEdgeKey,
 } from './interconnections';
 import type { GraphForceSettings } from './layout';
-import { forceSettings, graphBuildOrder, growthPosition } from './layout';
+import { forceAtlasSettings, forceSettings, graphBuildOrder, growthPosition } from './layout';
+
+const WORKER_LAYOUT_THRESHOLD = 400;
+const WORKER_LAYOUT_REFRESH_BATCH = 500;
+const WORKER_POSITION_SYNC_MS = 80;
+const LAYOUT_CACHE_LIMIT = 8;
+const EDGE_LOD_CAMERA_RATIO = 1.2;
 
 const COLORS = {
   subject: '#f2b84b',
@@ -74,13 +81,25 @@ interface LayoutController {
   kill(): void;
 }
 
+interface LayoutTopology {
+  readonly key: string;
+  readonly nodeIds: ReadonlySet<string>;
+  readonly edgeKeys: ReadonlySet<string>;
+}
+
+interface PositionCache {
+  readonly nodeIds: readonly string[];
+  readonly coordinates: Float32Array;
+}
+
 interface Velocity {
   x: number;
   y: number;
 }
 
-function createLayoutController(
+function createExactLayoutController(
   graph: AppGraph,
+  getTopology: () => LayoutTopology,
   settings: GraphForceSettings,
 ): LayoutController {
   const velocities = new Map<string, Velocity>();
@@ -89,7 +108,8 @@ function createLayoutController(
 
   const runFrame = (): void => {
     if (!running) return;
-    const nodes = graph.nodes();
+    const topology = getTopology();
+    const nodes = [...topology.nodeIds].filter((node) => graph.hasNode(node));
     const forces = new Map<string, Velocity>();
     for (const node of nodes) forces.set(node, { x: 0, y: 0 });
 
@@ -127,7 +147,10 @@ function createLayoutController(
       }
     }
 
-    graph.forEachEdge((_edge, _attributes, source, target) => {
+    for (const edge of topology.edgeKeys) {
+      if (!graph.hasEdge(edge)) continue;
+      const source = graph.source(edge);
+      const target = graph.target(edge);
       const dx = graph.getNodeAttribute(target, 'x') - graph.getNodeAttribute(source, 'x');
       const dy = graph.getNodeAttribute(target, 'y') - graph.getNodeAttribute(source, 'y');
       const distance = Math.max(1, Math.hypot(dx, dy));
@@ -144,9 +167,9 @@ function createLayoutController(
         targetForce.x -= forceX;
         targetForce.y -= forceY;
       }
-    });
+    }
 
-    graph.updateEachNodeAttributes((node, attributes) => {
+    const moveNode = (node: string, attributes: GraphNodeAttributes): GraphNodeAttributes => {
       const previous = velocities.get(node) ?? { x: 0, y: 0 };
       const force = forces.get(node) ?? { x: 0, y: 0 };
       let velocityX = (previous.x + force.x) * settings.damping;
@@ -162,10 +185,18 @@ function createLayoutController(
         x: attributes.x + velocityX,
         y: attributes.y + velocityY,
       };
-    }, { attributes: ['x', 'y'] });
+    };
+    if (nodes.length === graph.order) {
+      graph.updateEachNodeAttributes(moveNode, { attributes: ['x', 'y'] });
+    } else {
+      for (const node of nodes) {
+        const next = moveNode(node, graph.getNodeAttributes(node));
+        graph.mergeNodeAttributes(node, { x: next.x, y: next.y });
+      }
+    }
 
     for (const node of velocities.keys()) {
-      if (!graph.hasNode(node)) velocities.delete(node);
+      if (!graph.hasNode(node) || !topology.nodeIds.has(node)) velocities.delete(node);
     }
     frameId = window.requestAnimationFrame(runFrame);
   };
@@ -189,6 +220,104 @@ function createLayoutController(
       velocities.clear();
     },
   };
+}
+
+interface WorkerNodeAttributes extends Record<string, unknown> {
+  x: number;
+  y: number;
+  size: number;
+  fixed: boolean;
+}
+
+interface WorkerEdgeAttributes extends Record<string, unknown> {
+  weight: number;
+}
+
+function createWorkerLayoutController(
+  graph: AppGraph,
+  topology: LayoutTopology,
+  dispersion: number,
+): LayoutController {
+  const workerGraph = new DirectedGraph<WorkerNodeAttributes, WorkerEdgeAttributes>({
+    allowSelfLoops: false,
+    multi: false,
+  });
+  for (const node of topology.nodeIds) {
+    if (!graph.hasNode(node)) continue;
+    const attributes = graph.getNodeAttributes(node);
+    workerGraph.addNode(node, {
+      x: attributes.x,
+      y: attributes.y,
+      size: attributes.size,
+      fixed: attributes.fixed,
+    });
+  }
+  for (const edge of topology.edgeKeys) {
+    if (!graph.hasEdge(edge)) continue;
+    const source = graph.source(edge);
+    const target = graph.target(edge);
+    if (!workerGraph.hasNode(source) || !workerGraph.hasNode(target)) continue;
+    workerGraph.addDirectedEdgeWithKey(edge, source, target, { weight: 1 });
+  }
+
+  const supervisor = new FA2LayoutSupervisor<WorkerNodeAttributes, WorkerEdgeAttributes>(
+    workerGraph,
+    { settings: forceAtlasSettings(workerGraph.order, dispersion) },
+  );
+  let syncTimer: number | undefined;
+
+  const syncPositions = (): void => {
+    if (workerGraph.order === graph.order) {
+      graph.updateEachNodeAttributes((node, attributes) => ({
+        ...attributes,
+        x: workerGraph.getNodeAttribute(node, 'x'),
+        y: workerGraph.getNodeAttribute(node, 'y'),
+      }), { attributes: ['x', 'y'] });
+      return;
+    }
+    workerGraph.forEachNode((node, attributes) => {
+      if (graph.hasNode(node)) {
+        graph.mergeNodeAttributes(node, { x: attributes.x, y: attributes.y });
+      }
+    });
+  };
+
+  return {
+    isRunning: () => supervisor.isRunning(),
+    start: () => {
+      if (supervisor.isRunning()) return;
+      supervisor.start();
+      syncTimer = window.setInterval(syncPositions, WORKER_POSITION_SYNC_MS);
+    },
+    stop: () => {
+      supervisor.stop();
+      window.clearInterval(syncTimer);
+      syncTimer = undefined;
+      syncPositions();
+    },
+    kill: () => {
+      window.clearInterval(syncTimer);
+      syncTimer = undefined;
+      syncPositions();
+      supervisor.kill();
+    },
+  };
+}
+
+function createLayoutController(
+  graph: AppGraph,
+  getTopology: () => LayoutTopology,
+  dispersion: number,
+  dynamicTopology: boolean,
+): LayoutController {
+  const topology = getTopology();
+  return topology.nodeIds.size > WORKER_LAYOUT_THRESHOLD
+    ? createWorkerLayoutController(graph, topology, dispersion)
+    : createExactLayoutController(
+        graph,
+        dynamicTopology ? getTopology : () => topology,
+        forceSettings(topology.nodeIds.size, dispersion),
+      );
 }
 
 export interface GraphCanvasHandle {
@@ -307,6 +436,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   const selectedRef = useRef<string | null>(selectedId);
   const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
   const interconnectionModeRef = useRef<InterconnectionMode>(interconnectionMode);
+  const interconnectionStrengthRef = useRef(interconnectionStrength);
   const cleanModeRef = useRef(cleanMode);
   const pausedRef = useRef(layoutPaused);
   const restartLayoutRef = useRef<() => void>(() => undefined);
@@ -316,6 +446,10 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   const dispersionRef = useRef(dispersion);
   const nodeScaleRef = useRef(nodeScale);
   const edgeScaleRef = useRef(edgeScale);
+  const simplifiedEdgesRef = useRef(false);
+  const layoutCacheRef = useRef<Map<string, PositionCache>>(new Map());
+  const activeLayoutKeyRef = useRef<string | null>(null);
+  const activeLayoutNodeIdsRef = useRef<ReadonlySet<string>>(new Set());
   const interconnectionAnalysis = useMemo(
     () => analyzeInterconnections(view.edges, interconnectionStrength),
     [interconnectionStrength, view.edges],
@@ -339,6 +473,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     }
     return nodeIds;
   }, [highlightedSelections, selectedIds]);
+  const layoutModeKey = cleanMode
+    ? `clean:${[...cleanNodeIds].sort().join(',')}`
+    : interconnectionMode === 'only'
+      ? `only:${interconnectionStrength}`
+      : interconnectionMode;
   const interconnectionAnalysisRef = useRef(interconnectionAnalysis);
   const allSelectionColorsRef = useRef(allSelectionColors);
   const highlightedSelectionColorsRef = useRef(highlightedSelectionColors);
@@ -347,6 +486,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   selectedRef.current = selectedId;
   selectedIdsRef.current = selectedIds;
   interconnectionModeRef.current = interconnectionMode;
+  interconnectionStrengthRef.current = interconnectionStrength;
   cleanModeRef.current = cleanMode;
   pausedRef.current = layoutPaused;
   interconnectionAnalysisRef.current = interconnectionAnalysis;
@@ -357,18 +497,113 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   nodeScaleRef.current = nodeScale;
   edgeScaleRef.current = edgeScale;
 
-  const rebuildLayout = (monitor = true): void => {
+  const resolveLayoutTopology = (): LayoutTopology => {
+    const graph = graphRef.current;
+    const analysis = interconnectionAnalysisRef.current;
+    const mode = cleanModeRef.current ? 'regular' : interconnectionModeRef.current;
+    const nodeIds = cleanModeRef.current
+      ? new Set([...cleanNodeIdsRef.current].filter((node) => graph.hasNode(node)))
+      : mode === 'only'
+        ? new Set([...analysis.nodeIds].filter((node) => graph.hasNode(node)))
+        : new Set(graph.nodes());
+    const edgeKeys = new Set<string>();
+    graph.forEachEdge((edge, attributes, source, target) => {
+      if (!nodeIds.has(source) || !nodeIds.has(target)) return;
+      const layers = attributes.layers ?? [];
+      const regularConnection = layers.length === 0 || layers.some(
+        (layer) => layer !== INTERCONNECTIONS_LAYER,
+      );
+      if (mode === 'only' && !analysis.edgeKeys.has(edge)) return;
+      if (mode === 'none' && !regularConnection) return;
+      edgeKeys.add(edge);
+    });
+    const key = cleanModeRef.current
+      ? `clean:${[...nodeIds].sort().join(',')}`
+      : mode === 'only'
+        ? `only:${interconnectionStrengthRef.current}`
+        : mode;
+    return { key, nodeIds, edgeKeys };
+  };
+
+  const rememberLayoutPositions = (key: string, nodeIds: ReadonlySet<string>): void => {
+    const graph = graphRef.current;
+    const cachedNodeIds: string[] = [];
+    const coordinates: number[] = [];
+    for (const node of nodeIds) {
+      if (!graph.hasNode(node)) continue;
+      cachedNodeIds.push(node);
+      coordinates.push(
+        graph.getNodeAttribute(node, 'x'),
+        graph.getNodeAttribute(node, 'y'),
+      );
+    }
+    const cache = layoutCacheRef.current;
+    cache.delete(key);
+    cache.set(key, {
+      nodeIds: cachedNodeIds,
+      coordinates: Float32Array.from(coordinates),
+    });
+    while (cache.size > LAYOUT_CACHE_LIMIT) {
+      const oldest = cache.keys().next().value as string | undefined;
+      if (!oldest) break;
+      cache.delete(oldest);
+    }
+  };
+
+  const restoreLayoutPositions = (key: string): boolean => {
+    const cached = layoutCacheRef.current.get(key);
+    if (!cached) return false;
+    const graph = graphRef.current;
+    if (cached.nodeIds.length === graph.order) {
+      const indexes = new Map(cached.nodeIds.map((node, index) => [node, index]));
+      graph.updateEachNodeAttributes((node, attributes) => {
+        const index = indexes.get(node);
+        return index === undefined ? attributes : {
+          ...attributes,
+          x: cached.coordinates[index * 2] ?? attributes.x,
+          y: cached.coordinates[index * 2 + 1] ?? attributes.y,
+        };
+      }, { attributes: ['x', 'y'] });
+      return true;
+    }
+    cached.nodeIds.forEach((node, index) => {
+      if (!graph.hasNode(node)) return;
+      graph.mergeNodeAttributes(node, {
+        x: cached.coordinates[index * 2] ?? graph.getNodeAttribute(node, 'x'),
+        y: cached.coordinates[index * 2 + 1] ?? graph.getNodeAttribute(node, 'y'),
+      });
+    });
+    return true;
+  };
+
+  const rebuildLayout = (monitor = true, reuseCached = false): void => {
     window.clearTimeout(settleTimerRef.current);
     settleTimerRef.current = undefined;
     layoutRef.current?.kill();
     layoutRef.current = null;
     const graph = graphRef.current;
-    if (graph.order < 2 || pausedRef.current) {
+    const previousKey = activeLayoutKeyRef.current;
+    if (previousKey) {
+      rememberLayoutPositions(previousKey, activeLayoutNodeIdsRef.current);
+    }
+    const topology = resolveLayoutTopology();
+    const restored = previousKey !== topology.key && reuseCached
+      ? restoreLayoutPositions(topology.key)
+      : false;
+    activeLayoutKeyRef.current = topology.key;
+    activeLayoutNodeIdsRef.current = topology.nodeIds;
+    if (topology.nodeIds.size < 2 || pausedRef.current || restored) {
       onLayoutStateChange(false);
+      rendererRef.current?.refresh();
       return;
     }
 
-    const layout = createLayoutController(graph, forceSettings(graph.order, dispersion));
+    const layout = createLayoutController(
+      graph,
+      resolveLayoutTopology,
+      dispersionRef.current,
+      buildingRef.current,
+    );
     layoutRef.current = layout;
     onLayoutStateChange(true);
     layout.start();
@@ -376,9 +611,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     if (!monitor) return;
 
     let previousPositions = new Map<string, { x: number; y: number }>();
-    graph.forEachNode((node, attributes) => {
+    for (const node of activeLayoutNodeIdsRef.current) {
+      if (!graph.hasNode(node)) continue;
+      const attributes = graph.getNodeAttributes(node);
       previousPositions.set(node, { x: attributes.x, y: attributes.y });
-    });
+    }
     let stableSamples = 0;
     const startedAt = performance.now();
     const monitorSettlement = (): void => {
@@ -386,7 +623,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       let totalMovement = 0;
       let measuredNodes = 0;
       const nextPositions = new Map<string, { x: number; y: number }>();
-      graph.forEachNode((node, attributes) => {
+      for (const node of activeLayoutNodeIdsRef.current) {
+        if (!graph.hasNode(node)) continue;
+        const attributes = graph.getNodeAttributes(node);
         const next = { x: attributes.x, y: attributes.y };
         const previous = previousPositions.get(node);
         if (previous) {
@@ -394,14 +633,17 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
           measuredNodes += 1;
         }
         nextPositions.set(node, next);
-      });
+      }
       previousPositions = nextPositions;
       const averageMovement = measuredNodes > 0 ? totalMovement / measuredNodes : 0;
       stableSamples = averageMovement < 0.003 ? stableSamples + 1 : 0;
 
       if (stableSamples >= 6 || performance.now() - startedAt >= 5000) {
         layout.stop();
-        if (layoutRef.current === layout) onLayoutStateChange(false);
+        if (layoutRef.current === layout) {
+          rememberLayoutPositions(topology.key, topology.nodeIds);
+          onLayoutStateChange(false);
+        }
         settleTimerRef.current = undefined;
         return;
       }
@@ -478,7 +720,10 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     const graph = graphRef.current;
     const renderer = new Sigma<GraphNodeAttributes, GraphEdgeAttributes>(graph, container, {
       defaultEdgeType: 'arrow',
-      edgeProgramClasses: { arrow: EdgeArrowProgram as never },
+      edgeProgramClasses: {
+        arrow: EdgeArrowProgram as never,
+        line: EdgeLineProgram as never,
+      },
       enableCameraRotation: false,
       minCameraRatio: 0.03,
       labelFont: 'Inter, ui-sans-serif, system-ui, sans-serif',
@@ -494,6 +739,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         context.fill();
       },
       labelRenderedSizeThreshold: usernameTolerance,
+      hideEdgesOnMove: true,
       hideLabelsOnMove: true,
       stagePadding: 48,
       autoRescale: false,
@@ -600,11 +846,23 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     const onClickStage = (): void => onSelect(null);
     const onEnterNode = (): void => { container.style.cursor = 'pointer'; };
     const onLeaveNode = (): void => { container.style.removeProperty('cursor'); };
+    const camera = renderer.getCamera();
+    const updateEdgeDetail = (): void => {
+      const simplified = camera.getState().ratio >= EDGE_LOD_CAMERA_RATIO;
+      if (simplifiedEdgesRef.current === simplified) return;
+      simplifiedEdgesRef.current = simplified;
+      graph.updateEachEdgeAttributes((_edge, attributes) => ({
+        ...attributes,
+        type: simplified ? 'line' : 'arrow',
+      }), { attributes: ['type'] });
+    };
 
     renderer.on('clickNode', onClickNode);
     renderer.on('clickStage', onClickStage);
     renderer.on('enterNode', onEnterNode);
     renderer.on('leaveNode', onLeaveNode);
+    camera.on('updated', updateEdgeDetail);
+    updateEdgeDetail();
 
     return () => {
       window.clearTimeout(buildTimerRef.current);
@@ -614,6 +872,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       settleTimerRef.current = undefined;
       layoutRef.current?.kill();
       layoutRef.current = null;
+      camera.off('updated', updateEdgeDetail);
       renderer.kill();
       rendererRef.current = null;
     };
@@ -645,6 +904,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     if (topologyChanged) {
       layoutRef.current?.kill();
       layoutRef.current = null;
+      layoutCacheRef.current.clear();
+      activeLayoutKeyRef.current = null;
+      activeLayoutNodeIdsRef.current = new Set();
     }
     for (const node of nodesToRemove) {
       if (graph.hasNode(node)) graph.dropNode(node);
@@ -678,7 +940,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         followerId: edge.followerId,
         followedId: edge.followedId,
         layers: edge.layers ?? [],
-        type: 'arrow',
+        type: simplifiedEdgesRef.current ? 'line' : 'arrow',
       };
       if (graph.hasEdge(key)) graph.replaceEdgeAttributes(key, attributes);
       else graph.addDirectedEdgeWithKey(key, edge.followerId, edge.followedId, attributes);
@@ -734,7 +996,12 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       };
       graph.addNode(step.user.id, attributes);
       for (const edge of incidentEdges.get(step.user.id) ?? []) syncEdge(edge);
-      if (graph.order >= 2 && !pausedRef.current && !layoutRef.current?.isRunning()) {
+      const shouldStartLayout = graph.order >= 2 && !layoutRef.current?.isRunning();
+      const shouldRefreshWorker = graph.order === WORKER_LAYOUT_THRESHOLD + 1 || (
+        graph.order > WORKER_LAYOUT_THRESHOLD &&
+        graph.order % WORKER_LAYOUT_REFRESH_BATCH === 0
+      );
+      if (!pausedRef.current && (shouldStartLayout || shouldRefreshWorker)) {
         rebuildLayout(false);
       }
       stepIndex += 1;
@@ -772,8 +1039,18 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   useEffect(() => {
     if (dispersionRef.current === dispersion) return;
     dispersionRef.current = dispersion;
+    layoutCacheRef.current.clear();
+    activeLayoutKeyRef.current = null;
+    activeLayoutNodeIdsRef.current = new Set();
     rebuildLayout(!buildingRef.current);
   }, [dispersion]);
+
+  const previousLayoutModeKeyRef = useRef(layoutModeKey);
+  useEffect(() => {
+    if (previousLayoutModeKeyRef.current === layoutModeKey) return;
+    previousLayoutModeKeyRef.current = layoutModeKey;
+    rebuildLayout(!buildingRef.current, true);
+  }, [layoutModeKey]);
 
   useEffect(() => {
     rendererRef.current?.refresh();

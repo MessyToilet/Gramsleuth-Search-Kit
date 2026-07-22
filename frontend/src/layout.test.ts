@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { forceSettings, graphBuildOrder, growthPosition } from './layout';
+import { forceAtlasSettings, forceSettings, graphBuildOrder, growthPosition } from './layout';
 
 const alice = {
   id: '100', username: 'alice', name: 'Alice', metadata: null,
@@ -51,6 +51,14 @@ describe('force layout setup', () => {
   it('supports stronger dispersion through the expanded slider range', () => {
     expect(forceSettings(20, 200).repulsion).toBeGreaterThan(forceSettings(20, 100).repulsion);
     expect(forceSettings(20, 250).repulsion).toBe(forceSettings(20, 200).repulsion);
+  });
+
+  it('uses Barnes-Hut worker settings for large views', () => {
+    const normal = forceAtlasSettings(5000, 100);
+    const dispersed = forceAtlasSettings(5000, 200);
+    expect(normal.barnesHutOptimize).toBe(true);
+    expect(normal.adjustSizes).toBe(true);
+    expect(dispersed.scalingRatio).toBeGreaterThan(normal.scalingRatio ?? 0);
   });
 
   it('places connected growth near its parent and unrelated components farther away', () => {

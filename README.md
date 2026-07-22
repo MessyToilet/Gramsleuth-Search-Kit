@@ -42,8 +42,9 @@ Implemented:
 - HTTP API with health/readiness, user, relationship, graph, and snapshot routes
 - Request IDs, structured request logs, JSON errors, body limits, optional
   bearer authentication, and graceful shutdown
-- Sigma.js and Graphology frontend with progressively revealed directed nodes
-  and edges, force-directed dispersion, camera controls, and a responsive user
+- Sigma.js WebGL and Graphology frontend with progressively revealed directed
+  nodes and edges, view-specific force-directed dispersion, a Barnes-Hut
+  ForceAtlas2 worker for large views, camera controls, and a responsive user
   inspector
 - Space-activated user and set-operation search, complete relationship loading,
   transactional snapshot import, retained SQL-export support, and current-camera
@@ -629,8 +630,8 @@ account and relationship data and should remain in ignored local data storage.
    disaster-recovery procedures; local SQLite backup and verification commands
    are implemented.
 6. Profile the Sigma/Graphology frontend with representative complete graphs,
-   add browser end-to-end tests, and implement a no-data-loss ForceAtlas2 or
-   progressive-rendering fallback.
+   tune the implemented ForceAtlas2 worker threshold/sync cadence and edge level
+   of detail, and add browser end-to-end tests.
 7. Add a validated nested set-expression AST endpoint if mixed or nested
    equations are required.
 8. Move displayed-subgraph SQL generation to a canonical backend export route

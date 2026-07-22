@@ -93,7 +93,7 @@ export interface GraphEdgeAttributes extends Record<string, unknown> {
   followerId: InstagramId;
   followedId: InstagramId;
   layers: readonly string[];
-  type: 'arrow';
+  type: 'arrow' | 'line';
 }
 
 export function isInstagramId(value: string): boolean {
