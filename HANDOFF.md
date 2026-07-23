@@ -284,6 +284,9 @@ provider-specific repositories.
 - Reconciles Graphology incrementally on graph-view changes. Existing nodes keep
   their positions; removed layers drop only affected edges/orphaned nodes, and
   newly expanded nodes retain progressive one-at-a-time construction.
+- Empty-view transitions used by Clear and Build stop the active layout first,
+  then issue one aggregate Graphology clear event. This avoids Sigma reindexing
+  after every removed node or edge when a large graph is discarded.
 - Starts with an empty visible graph and a Build action beside Show all. Build
   clears the current display before it opens the centered chooser, selects a
   root by username, permanent ID, or name,
@@ -771,13 +774,14 @@ Additional checks completed:
   verification.
 - Frontend strict TypeScript checking passes.
 - Frontend production bundling succeeds with Vite 8.
-- All 29 frontend unit tests pass for complete paginated relationship/set
+- All 31 frontend unit tests pass for complete paginated relationship/set
   reads, ordered progressive graph construction, force-layout initialization,
   set-view pruning, set-equation
   parsing, arrow-key result navigation, relationship-layer collapse, graph-view
   normalization, relationship direction, reciprocal clique analysis, displayed
   interconnections, mutual-only layers, recursive-build depth and generated-node
-  roles, edge-layer preservation, large string ID preservation, and SQL text escaping.
+  roles, atomic large-graph clearing, edge-layer preservation, large string ID
+  preservation, and SQL text escaping.
 
 ## Known limitations and deferred validation
 

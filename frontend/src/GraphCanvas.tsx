@@ -20,6 +20,7 @@ import {
   connectedSelectionsFor,
   followEdgeKey,
 } from './interconnections';
+import { clearGraphAtomically } from './graphReconcile';
 import type { GraphForceSettings } from './layout';
 import { forceAtlasSettings, forceSettings, graphBuildOrder, growthPosition } from './layout';
 
@@ -916,6 +917,18 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     window.clearTimeout(settleTimerRef.current);
     settleTimerRef.current = undefined;
     buildingRef.current = false;
+
+    if (view.users.length === 0) {
+      layoutRef.current?.kill();
+      layoutRef.current = null;
+      layoutCacheRef.current.clear();
+      activeLayoutKeyRef.current = null;
+      activeLayoutNodeIdsRef.current = new Set();
+      clearGraphAtomically(graph);
+      onBuildProgress(0);
+      onLayoutStateChange(false);
+      return;
+    }
 
     const desiredNodeIds = new Set(view.users.map((user) => user.id));
     const desiredEdges = new Map(view.edges.map((edge) => [
