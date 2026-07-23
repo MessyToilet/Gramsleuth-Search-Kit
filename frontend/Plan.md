@@ -8,7 +8,7 @@ This plan is based on `HANDOFF.md`, `GRAMSLEUTH_PROJECT_BRIEF.md`, and the curre
 
 ### Implementation status — July 22, 2026
 
-The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a hybrid motion-monitored layout with exact repulsion for small views and a Barnes-Hut ForceAtlas2 worker for large views, view-specific reflow with per-mode position caching, WebGL edge level of detail, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, Ctrl+A Subject selection, Backspace Fit, adjustable line thickness, a Tab-toggleable user inspector with a single identity box and bottom-anchored observation data, a header relationship-layer toolbar with direction-safe Followers/Following expansion, reciprocal-only Mutual filtering, all-node fallback scope, orphan pruning, and yellow active-layer subjects, distinctly colored maximal reciprocal Connected Selections with configurable minimum strength and overlapping membership, Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and refresh-cleared immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–200 dispersion, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
+The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a hybrid motion-monitored layout with exact unconnected-pair repulsion for small views and a Barnes-Hut ForceAtlas2 worker for large views, view-specific reflow with per-mode position caching, antialiased thickness-aware WebGL edge level of detail, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, Ctrl+A Subject selection, Backspace Fit, adjustable line thickness, a Tab-toggleable user inspector with a single identity box and bottom-anchored observation data, a header relationship-layer toolbar with direction-safe Followers/Following expansion, reciprocal-only Mutual filtering, all-node fallback scope, orphan pruning, and yellow active-layer subjects, distinctly colored maximal reciprocal Connected Selections with configurable minimum strength and overlapping membership, Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and refresh-cleared immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–300 dispersion and 0–200 attraction, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
 
 The current refinement places the wider centered search between Show all and
 the Pause/Re-run/Reset actions, applies one adjustable zoom-aware username
@@ -44,7 +44,7 @@ The frontend must preserve these backend invariants:
 - React for the application shell, panels, command palette, and controls.
 - Sigma.js directly, rather than hiding it behind a large React wrapper, so camera, pointer, reducer, and image-export behavior remain explicit.
 - A directed, non-multi Graphology graph with self-loops disabled.
-- A small custom animation-frame force controller for progressive interactive views, using edge springs, global node repulsion, damping, and no center gravity.
+- A small custom animation-frame force controller for progressive interactive views, using connected-edge attraction, repulsion only between unconnected pairs, damping, and no center gravity.
 - `graphology-layout-forceatlas2` in a worker, with Barnes-Hut optimization, as the large-view fallback.
 - `@sigma/export-image` when its installed release is compatible with the selected Sigma release. Pin compatible versions in the lockfile and prove image export in the initial compatibility spike.
 - TanStack Query for API requests, pagination, cancellation, and cache invalidation.
@@ -350,8 +350,8 @@ Plain text without operators should act as user search rather than a syntax erro
 
 Use two layout tiers behind one `LayoutController` interface:
 
-1. **Interactive force tier** for graphs below a profiled complexity threshold. Use the custom animation-frame controller with spring attraction on edges, inverse-square global node repulsion, damping, bounded per-frame movement, and no center gravity so connected nodes cluster while unrelated components spread.
-2. **Large graph tier** above 400 visible nodes. Use ForceAtlas2 in a worker with Barnes-Hut optimization and `adjustSizes: true` while preserving the same attraction/repulsion behavior. Progressive construction refreshes the worker graph every 500 nodes and copies positions back in batches instead of blocking React or Sigma.
+1. **Interactive force tier** for graphs below a profiled complexity threshold. Use the custom animation-frame controller with inverse-square repulsion only between pairs without a displayed edge, one-way spring attraction on connected pairs, damping, bounded per-frame movement, and no center gravity so connected nodes cluster while unrelated components spread.
+2. **Large graph tier** above 400 visible nodes. Use ForceAtlas2 in a worker with Barnes-Hut optimization and `adjustSizes: true`. Map the attraction control to edge weight so connected pairs retain a net pull while the worker approximates scalable repulsion. Progressive construction refreshes the worker graph every 500 nodes and copies positions back in batches instead of blocking React or Sigma.
 
 Regular, No Interconnections, Only Interconnections, and Clean resolve their own
 visible layout topology. Switching modes cancels the obsolete controller,
@@ -361,13 +361,17 @@ fresh layout without rebuilding the loaded Graphology records.
 Layout lifecycle:
 
 - Initialize positions before starting either algorithm; never start every node at `(0, 0)`.
-- Start while nodes and edges are progressively added; reheat after graph replacement or dispersion changes.
+- Start while nodes and edges are progressively added; reheat after graph replacement, dispersion changes, or attraction changes.
 - Stop automatically after convergence or a maximum settle window so the application does not continuously consume CPU.
 - Provide a visible `Layout running/settled` indicator and a pause/resume control.
 - Honor `prefers-reduced-motion` by using a short non-animated settle or a deterministic static layout.
 - Dispose supervisors/workers and event listeners on graph replacement and component unmount.
 
-Dispersion control maps to repulsion in the interactive tier and to ForceAtlas2's `scalingRatio` in the large tier. Use a UI range of 0–200 and translate it through a nonlinear curve so the lower half remains useful while the upper half can separate unusually dense graphs. Keep gravity and attraction in a tested preset; an `Advanced` disclosure may expose them later.
+Dispersion maps to unconnected-pair repulsion in the interactive tier and to
+ForceAtlas2's `scalingRatio` in the large tier. Attraction maps to edge spring
+strength in the interactive tier and edge weight in the worker tier. Give
+Dispersion a 0–300 range and Attraction a 0–200 range; Attraction defaults to
+100. Keep gravity in a tested preset.
 
 ### 8.3 Camera controls
 
@@ -466,7 +470,8 @@ Structure the dialog around a `SnapshotSource` interface. The only source in ver
 Place compact controls under Layout in the no-selection inspector. The header
 contains primary data actions, the centered search action, and the relationship-layer toolbar:
 
-- Dispersion strength: 0–200, default 52.
+- Dispersion strength: 0–300, default 52.
+- Attraction strength: 0–200, default 100; affects connected pairs only.
 - Node size: 50%-300%, default 100%.
 - Line thickness: 25%-400%, default 100%.
 - Username Tolerance: 0-30, default 8; lower values retain zoomed-out labels.
@@ -675,7 +680,7 @@ Deliverables:
 - Implement the interactive attraction/repulsion force controller. **Implemented.**
 - Add the ForceAtlas2 worker fallback and threshold switch. **Implemented at 400 visible nodes.**
 - Add convergence/settle lifecycle, reheat triggers, layout status, and pause/resume. **Implemented; reduced-motion handling remains.**
-- Add dispersion and node-size controls with reset behavior and preference persistence.
+- Add dispersion, attraction, and node-size controls with reset behavior and preference persistence. **Implemented.**
 - Profile real sample graphs and tune thresholds/presets.
 
 Exit criteria:
@@ -856,7 +861,7 @@ The frontend is complete for version 1 when all of the following are true:
 - The current displayed graph can be downloaded as a standalone SQLite SQL file.
 - The current graph camera view can be saved as PNG.
 - A local snapshot can be previewed, validated, confirmed, and imported through the existing transactional backend.
-- Dispersion strength through 200 and node-size controls update the live graph.
+- Dispersion strength through 300 and node-size controls update the live graph.
 - The default state offers a Build root chooser; the root and its network to the
   default-1 configurable recursion depth render after the previous graph is cleared, selected users
   can be expanded in either direction,

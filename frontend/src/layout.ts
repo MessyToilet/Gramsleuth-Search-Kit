@@ -20,6 +20,14 @@ export interface GraphForceSettings {
   readonly maxMove: number;
 }
 
+export function shouldRepelPair(
+  connectedNeighbors: ReadonlyMap<string, ReadonlySet<string>>,
+  left: string,
+  right: string,
+): boolean {
+  return !connectedNeighbors.get(left)?.has(right);
+}
+
 function mix(value: number): number {
   let mixed = value >>> 0;
   mixed ^= mixed >>> 16;
@@ -121,16 +129,25 @@ export function growthPosition(
   };
 }
 
-export function forceSettings(_nodeCount: number, dispersion: number): GraphForceSettings {
-  const normalized = Math.max(0, Math.min(200, dispersion)) / 100;
+export function forceSettings(
+  _nodeCount: number,
+  dispersion: number,
+  attraction = 100,
+): GraphForceSettings {
+  const normalized = Math.max(0, Math.min(300, dispersion)) / 100;
+  const normalizedAttraction = Math.max(0, Math.min(200, attraction)) / 100;
 
   return {
     springLength: 135,
-    springStrength: 0.0045,
+    springStrength: 0.0045 * normalizedAttraction,
     repulsion: 1800 + Math.pow(normalized, 2) * 11_000,
     damping: 0.72,
     maxMove: 10,
   };
+}
+
+export function forceAtlasEdgeWeight(attraction: number): number {
+  return Math.max(0, Math.min(200, attraction)) / 100;
 }
 
 /** Large-view settings run in a worker so layout work cannot block the UI. */
@@ -138,7 +155,7 @@ export function forceAtlasSettings(
   nodeCount: number,
   dispersion: number,
 ): ForceAtlas2Settings {
-  const normalized = Math.max(0, Math.min(200, dispersion)) / 100;
+  const normalized = Math.max(0, Math.min(300, dispersion)) / 100;
 
   return {
     adjustSizes: true,

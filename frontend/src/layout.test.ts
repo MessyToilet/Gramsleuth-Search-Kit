@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { forceAtlasSettings, forceSettings, graphBuildOrder, growthPosition } from './layout';
+import {
+  forceAtlasEdgeWeight,
+  forceAtlasSettings,
+  forceSettings,
+  graphBuildOrder,
+  growthPosition,
+  shouldRepelPair,
+} from './layout';
 
 const alice = {
   id: '100', username: 'alice', name: 'Alice', metadata: null,
@@ -49,13 +56,34 @@ describe('force layout setup', () => {
   });
 
   it('supports stronger dispersion through the expanded slider range', () => {
-    expect(forceSettings(20, 200).repulsion).toBeGreaterThan(forceSettings(20, 100).repulsion);
-    expect(forceSettings(20, 250).repulsion).toBe(forceSettings(20, 200).repulsion);
+    expect(forceSettings(20, 300).repulsion).toBeGreaterThan(forceSettings(20, 200).repulsion);
+    expect(forceSettings(20, 350).repulsion).toBe(forceSettings(20, 300).repulsion);
+  });
+
+  it('scales connected-node attraction independently of dispersion', () => {
+    expect(forceSettings(20, 100, 0).springStrength).toBe(0);
+    expect(forceSettings(20, 100, 100).springStrength).toBeCloseTo(0.0045);
+    expect(forceSettings(20, 100, 200).springStrength)
+      .toBeGreaterThan(forceSettings(20, 100, 100).springStrength);
+    expect(forceAtlasEdgeWeight(0)).toBe(0);
+    expect(forceAtlasEdgeWeight(100)).toBe(1);
+    expect(forceAtlasEdgeWeight(250)).toBe(2);
+  });
+
+  it('repels only pairs without a direct connection', () => {
+    const connectedNeighbors = new Map([
+      ['100', new Set(['200'])],
+      ['200', new Set(['100'])],
+      ['300', new Set<string>()],
+    ]);
+    expect(shouldRepelPair(connectedNeighbors, '100', '200')).toBe(false);
+    expect(shouldRepelPair(connectedNeighbors, '200', '100')).toBe(false);
+    expect(shouldRepelPair(connectedNeighbors, '100', '300')).toBe(true);
   });
 
   it('uses Barnes-Hut worker settings for large views', () => {
     const normal = forceAtlasSettings(5000, 100);
-    const dispersed = forceAtlasSettings(5000, 200);
+    const dispersed = forceAtlasSettings(5000, 300);
     expect(normal.barnesHutOptimize).toBe(true);
     expect(normal.adjustSizes).toBe(true);
     expect(dispersed.scalingRatio).toBeGreaterThan(normal.scalingRatio ?? 0);

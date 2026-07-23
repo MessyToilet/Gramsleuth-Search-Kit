@@ -161,6 +161,7 @@ export default function App() {
   const [provider, setProvider] = useState<'sqlite' | 'postgresql' | null>(null);
   const [connected, setConnected] = useState(false);
   const [dispersion, setDispersion] = useState(() => Number(localStorage.getItem('gramsleuth.dispersion') ?? 52));
+  const [attraction, setAttraction] = useState(() => Number(localStorage.getItem('gramsleuth.attraction') ?? 100));
   const [nodeScale, setNodeScale] = useState(() => Number(localStorage.getItem('gramsleuth.nodeScale') ?? 1));
   const [edgeScale, setEdgeScale] = useState(() => Number(localStorage.getItem('gramsleuth.edgeScale') ?? 1));
   const [usernameTolerance, setUsernameTolerance] = useState(() => Number(localStorage.getItem('gramsleuth.usernameTolerance') ?? 8));
@@ -527,6 +528,9 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('gramsleuth.dispersion', String(dispersion));
   }, [dispersion]);
+  useEffect(() => {
+    localStorage.setItem('gramsleuth.attraction', String(attraction));
+  }, [attraction]);
   useEffect(() => {
     localStorage.setItem('gramsleuth.nodeScale', String(nodeScale));
   }, [nodeScale]);
@@ -1012,7 +1016,7 @@ export default function App() {
           <button
             className="topbar-button"
             type="button"
-            onClick={() => { setDispersion(52); setNodeScale(1); setEdgeScale(1); setUsernameTolerance(8); }}
+            onClick={() => { setDispersion(52); setAttraction(100); setNodeScale(1); setEdgeScale(1); setUsernameTolerance(8); }}
           >
             Reset
           </button>
@@ -1081,6 +1085,7 @@ export default function App() {
             plainInterconnectionIds={plainInterconnectionIds}
             colorRegularInterconnections={colorRegularInterconnections}
             dispersion={dispersion}
+            attraction={attraction}
             nodeScale={nodeScale}
             edgeScale={edgeScale}
             usernameTolerance={usernameTolerance}
@@ -1121,6 +1126,7 @@ export default function App() {
             colorRegularInterconnections={colorRegularInterconnections}
             reciprocalGroups={reciprocalGroups}
             dispersion={dispersion}
+            attraction={attraction}
             nodeScale={nodeScale}
             edgeScale={edgeScale}
             usernameTolerance={usernameTolerance}
@@ -1130,6 +1136,7 @@ export default function App() {
             onToggleRegularInterconnectionColors={toggleRegularInterconnectionColors}
             onToggleReciprocalGroupColor={toggleReciprocalGroupColor}
             onSetDispersion={setDispersion}
+            onSetAttraction={setAttraction}
             onSetNodeScale={setNodeScale}
             onSetEdgeScale={setEdgeScale}
             onSetUsernameTolerance={setUsernameTolerance}

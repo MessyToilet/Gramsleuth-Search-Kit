@@ -211,17 +211,23 @@ provider-specific repositories.
 - Initializes a strict Vite, React, and TypeScript frontend under `frontend/`.
 - Uses permanent Instagram ID strings as Graphology node keys and renders
   directed arrow edges with Sigma.js.
-- Uses a two-tier layout controller: exact animation-frame repulsion and edge
-  springs through 400 visible nodes, then the official ForceAtlas2 worker with
+- Uses a two-tier layout controller: exact animation-frame conditional repulsion
+  and edge attraction through 400 visible nodes, then the official ForceAtlas2 worker with
   Barnes-Hut optimization and collision-aware sizing for larger views. Both
-  tiers support adjustable 0–200 dispersion, pause/resume, motion-based
+  tiers support adjustable 0–300 dispersion and 0–200 attraction, pause/resume, motion-based
   settlement, and a five-second safety stop. The worker is refreshed in
   progressive batches and disposed whenever it is replaced or unmounted.
 - Reveals nodes sequentially at 24 ms intervals. Traversal starts from the
   selected user or alphabetically first user, follows connected neighbors, and
   places unrelated components progressively farther away.
-- Uses edge attraction with global node repulsion and no center gravity, keeping
-  connected users near one another while unrelated components spread freely.
+- The exact layout repels only pairs without a displayed connection. Connected
+  pairs instead receive an adjustable one-way attraction force and no short-range
+  spring repulsion, keeping related users together while unrelated users spread.
+  Large views approximate the same behavior by mapping Attraction to ForceAtlas2
+  edge weight while Barnes-Hut handles scalable repulsion in its worker.
+- Renders both arrow and zoomed-out simplified edges with thickness-aware,
+  antialiased triangle shaders. The former raw WebGL line fallback ignored the
+  Line thickness setting and produced hard pixel stair-steps.
 - Disables Sigma's automatic extent rescaling so graph footprint grows with
   node count on a pannable coordinate plane. Fit computes the displayed bounds.
 - Supports click selection, Shift-click multi-selection, mouse-wheel zoom,
@@ -774,7 +780,7 @@ Additional checks completed:
   verification.
 - Frontend strict TypeScript checking passes.
 - Frontend production bundling succeeds with Vite 8.
-- All 31 frontend unit tests pass for complete paginated relationship/set
+- All 33 frontend unit tests pass for complete paginated relationship/set
   reads, ordered progressive graph construction, force-layout initialization,
   set-view pruning, set-equation
   parsing, arrow-key result navigation, relationship-layer collapse, graph-view

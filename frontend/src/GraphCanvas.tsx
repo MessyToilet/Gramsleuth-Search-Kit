@@ -3,7 +3,7 @@ import { DirectedGraph } from 'graphology';
 import FA2LayoutSupervisor from 'graphology-layout-forceatlas2/worker';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import Sigma from 'sigma';
-import { drawDiscNodeHover, EdgeArrowProgram, EdgeLineProgram } from 'sigma/rendering';
+import { drawDiscNodeHover, EdgeArrowProgram, EdgeRectangleProgram } from 'sigma/rendering';
 import type { SigmaNodeEventPayload } from 'sigma/types';
 
 import type {
@@ -22,13 +22,21 @@ import {
 } from './interconnections';
 import { clearGraphAtomically } from './graphReconcile';
 import type { GraphForceSettings } from './layout';
-import { forceAtlasSettings, forceSettings, graphBuildOrder, growthPosition } from './layout';
+import {
+  forceAtlasEdgeWeight,
+  forceAtlasSettings,
+  forceSettings,
+  graphBuildOrder,
+  growthPosition,
+  shouldRepelPair,
+} from './layout';
 
 const WORKER_LAYOUT_THRESHOLD = 400;
 const WORKER_LAYOUT_REFRESH_BATCH = 500;
 const WORKER_POSITION_SYNC_MS = 80;
 const LAYOUT_CACHE_LIMIT = 8;
 const EDGE_LOD_CAMERA_RATIO = 1.2;
+const EDGE_BASE_SIZE = 1.35;
 
 const COLORS = {
   subject: '#f2b84b',
@@ -98,7 +106,18 @@ function createExactLayoutController(
     const topology = getTopology();
     const nodes = [...topology.nodeIds].filter((node) => graph.hasNode(node));
     const forces = new Map<string, Velocity>();
-    for (const node of nodes) forces.set(node, { x: 0, y: 0 });
+    const connectedNeighbors = new Map<string, Set<string>>();
+    for (const node of nodes) {
+      forces.set(node, { x: 0, y: 0 });
+      connectedNeighbors.set(node, new Set());
+    }
+    for (const edge of topology.edgeKeys) {
+      if (!graph.hasEdge(edge)) continue;
+      const source = graph.source(edge);
+      const target = graph.target(edge);
+      connectedNeighbors.get(source)?.add(target);
+      connectedNeighbors.get(target)?.add(source);
+    }
 
     for (let leftIndex = 0; leftIndex < nodes.length; leftIndex += 1) {
       const left = nodes[leftIndex];
@@ -108,6 +127,7 @@ function createExactLayoutController(
       for (let rightIndex = leftIndex + 1; rightIndex < nodes.length; rightIndex += 1) {
         const right = nodes[rightIndex];
         if (!right) continue;
+        if (!shouldRepelPair(connectedNeighbors, left, right)) continue;
         let dx = graph.getNodeAttribute(right, 'x') - leftX;
         let dy = graph.getNodeAttribute(right, 'y') - leftY;
         let distanceSquared = dx * dx + dy * dy;
@@ -141,7 +161,7 @@ function createExactLayoutController(
       const dx = graph.getNodeAttribute(target, 'x') - graph.getNodeAttribute(source, 'x');
       const dy = graph.getNodeAttribute(target, 'y') - graph.getNodeAttribute(source, 'y');
       const distance = Math.max(1, Math.hypot(dx, dy));
-      const magnitude = (distance - settings.springLength) * settings.springStrength;
+      const magnitude = Math.max(0, distance - settings.springLength) * settings.springStrength;
       const forceX = (dx / distance) * magnitude;
       const forceY = (dy / distance) * magnitude;
       const sourceForce = forces.get(source);
@@ -224,6 +244,7 @@ function createWorkerLayoutController(
   graph: AppGraph,
   topology: LayoutTopology,
   dispersion: number,
+  attraction: number,
 ): LayoutController {
   const workerGraph = new DirectedGraph<WorkerNodeAttributes, WorkerEdgeAttributes>({
     allowSelfLoops: false,
@@ -244,7 +265,9 @@ function createWorkerLayoutController(
     const source = graph.source(edge);
     const target = graph.target(edge);
     if (!workerGraph.hasNode(source) || !workerGraph.hasNode(target)) continue;
-    workerGraph.addDirectedEdgeWithKey(edge, source, target, { weight: 1 });
+    workerGraph.addDirectedEdgeWithKey(edge, source, target, {
+      weight: forceAtlasEdgeWeight(attraction),
+    });
   }
 
   const supervisor = new FA2LayoutSupervisor<WorkerNodeAttributes, WorkerEdgeAttributes>(
@@ -295,15 +318,16 @@ function createLayoutController(
   graph: AppGraph,
   getTopology: () => LayoutTopology,
   dispersion: number,
+  attraction: number,
   dynamicTopology: boolean,
 ): LayoutController {
   const topology = getTopology();
   return topology.nodeIds.size > WORKER_LAYOUT_THRESHOLD
-    ? createWorkerLayoutController(graph, topology, dispersion)
+    ? createWorkerLayoutController(graph, topology, dispersion, attraction)
     : createExactLayoutController(
         graph,
         dynamicTopology ? getTopology : () => topology,
-        forceSettings(topology.nodeIds.size, dispersion),
+        forceSettings(topology.nodeIds.size, dispersion, attraction),
       );
 }
 
@@ -327,6 +351,7 @@ interface GraphCanvasProps {
   readonly plainInterconnectionIds: ReadonlySet<string>;
   readonly colorRegularInterconnections: boolean;
   readonly dispersion: number;
+  readonly attraction: number;
   readonly nodeScale: number;
   readonly edgeScale: number;
   readonly usernameTolerance: number;
@@ -410,6 +435,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     plainInterconnectionIds,
     colorRegularInterconnections,
     dispersion,
+    attraction,
     nodeScale,
     edgeScale,
     usernameTolerance,
@@ -437,6 +463,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   const buildTimerRef = useRef<number | undefined>(undefined);
   const buildingRef = useRef(false);
   const dispersionRef = useRef(dispersion);
+  const attractionRef = useRef(attraction);
   const nodeScaleRef = useRef(nodeScale);
   const edgeScaleRef = useRef(edgeScale);
   const simplifiedEdgesRef = useRef(false);
@@ -622,6 +649,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       graph,
       resolveLayoutTopology,
       dispersionRef.current,
+      attractionRef.current,
       buildingRef.current,
     );
     layoutRef.current = layout;
@@ -716,8 +744,10 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       defaultEdgeType: 'arrow',
       edgeProgramClasses: {
         arrow: EdgeArrowProgram as never,
-        line: EdgeLineProgram as never,
+        line: EdgeRectangleProgram as never,
       },
+      minEdgeThickness: 0.6,
+      antiAliasingFeather: 1,
       enableCameraRotation: false,
       minCameraRatio: 0.03,
       labelFont: 'Inter, ui-sans-serif, system-ui, sans-serif',
@@ -980,7 +1010,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       const key = followEdgeKey(edge.followerId, edge.followedId);
       const attributes: GraphEdgeAttributes = {
         color: COLORS.edge,
-        size: 1.1 * edgeScaleRef.current,
+        size: EDGE_BASE_SIZE * edgeScaleRef.current,
         followerId: edge.followerId,
         followedId: edge.followedId,
         layers: edge.layers ?? [],
@@ -1070,7 +1100,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
   useEffect(() => {
     graphRef.current.forEachEdge((edge) => {
-      graphRef.current.setEdgeAttribute(edge, 'size', 1.1 * edgeScale);
+      graphRef.current.setEdgeAttribute(edge, 'size', EDGE_BASE_SIZE * edgeScale);
     });
     rendererRef.current?.refresh();
   }, [edgeScale]);
@@ -1088,6 +1118,15 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     activeLayoutNodeIdsRef.current = new Set();
     rebuildLayout(!buildingRef.current);
   }, [dispersion]);
+
+  useEffect(() => {
+    if (attractionRef.current === attraction) return;
+    attractionRef.current = attraction;
+    layoutCacheRef.current.clear();
+    activeLayoutKeyRef.current = null;
+    activeLayoutNodeIdsRef.current = new Set();
+    rebuildLayout(!buildingRef.current);
+  }, [attraction]);
 
   const previousLayoutModeKeyRef = useRef(layoutModeKey);
   useEffect(() => {

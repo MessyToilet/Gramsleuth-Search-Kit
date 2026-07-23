@@ -560,8 +560,11 @@ Basic workflow:
    search dialog to clear the current selection. Press Ctrl+A to select every
    displayed Subject.
 7. Deselect the current user, open Layout in the inspector, and adjust dispersion
-   from 0–200, node size, line thickness, or Username Tolerance. Lower username
-   tolerance values retain labels farther out; zero disables the size threshold.
+   from 0–300, attraction from 0–200, node size, line thickness, or Username Tolerance.
+   Dispersion separates users that have no displayed connection; Attraction pulls
+   connected users together and defaults to 100. Lower username tolerance values
+   retain labels farther out; zero disables the size threshold. Line thickness
+   remains active at every zoom level and uses antialiased edge rendering.
 8. Use **Clear** to remove all displayed nodes without deleting stored data.
    Use **Clean** to temporarily show selected nodes and every reciprocal group
    containing them. Clean can be applied again to that subset; selecting a new
@@ -603,6 +606,11 @@ users to retain multiple reciprocal selections; overlapping groups may share use
 graph data but re-runs dispersion against that mode's visible relationships.
 Settled positions are cached per mode, so returning to a previously arranged
 mode is immediate. Active Subjects remain yellow.
+
+For views through 400 visible nodes, connected pairs are excluded from direct
+repulsion and receive only the adjustable attraction force. Larger views use the
+worker layout and translate Attraction into edge weight so connections retain a
+net pull without blocking the interface.
 
 Regular View can optionally color every reciprocal group. For a selected user,
 open **Reciprocal Groups** to toggle each containing group's edges between its

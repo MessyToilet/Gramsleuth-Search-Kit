@@ -43,7 +43,8 @@ Implemented:
 - Request IDs, structured request logs, JSON errors, body limits, optional
   bearer authentication, and graceful shutdown
 - Sigma.js WebGL and Graphology frontend with progressively revealed directed
-  nodes and edges, view-specific force-directed dispersion, a Barnes-Hut
+  nodes and edges, unconnected-pair repulsion, adjustable connected-node
+  attraction, view-specific force-directed dispersion, a Barnes-Hut
   ForceAtlas2 worker for large views, camera controls, and a responsive user
   inspector
 - Space-activated user and set-operation search, complete relationship loading,
@@ -207,13 +208,17 @@ node count. Use `+` and `-` to zoom and Backspace to fit the displayed graph;
 mouse-wheel zoom remains available. Each graph starts from the selected user or
 the alphabetically first user, then reveals one node at a time by walking
 connections before unrelated components. Mouse behavior is limited to node
-selection, left-dragging the view, and scrolling to zoom. Layout controls include
-dispersion from 0–200, node size, line thickness, and Username Tolerance for
+selection, left-dragging the view, and scrolling to zoom. The exact layout only
+repels node pairs without a displayed connection; connected pairs pull together
+without a short-range spring push. Layout controls include dispersion from
+0–300, attraction from 0–200, node size, line thickness, and Username Tolerance for
 controlling how far zoomed-out labels remain visible. Connected-neighbor and
 reciprocal-group usernames follow the same zoom-aware threshold, and every
 eligible node participates in label rendering without Sigma's low-density
 omissions. Every visible username has a persistent white background rather than a hover-only
-background. The centered footer key uses matching
+background. Edges use antialiased, thickness-aware WebGL geometry at every zoom
+level, so Line thickness remains effective after simplified edge rendering begins.
+The centered footer key uses matching
 colored dots for Subject, Result, and Connected Selection and labels edge
 direction as `→ Follows`; its shortcut tips include Shift-click multi-select,
 Ctrl+A Subject selection, `Ctrl+Z` undo, Escape deselection, and Tab panel

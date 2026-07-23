@@ -70,6 +70,7 @@ interface UserInspectorProps {
   readonly colorRegularInterconnections: boolean;
   readonly reciprocalGroups: readonly ReciprocalGroupOption[];
   readonly dispersion: number;
+  readonly attraction: number;
   readonly nodeScale: number;
   readonly edgeScale: number;
   readonly usernameTolerance: number;
@@ -79,6 +80,7 @@ interface UserInspectorProps {
   readonly onToggleRegularInterconnectionColors: () => void;
   readonly onToggleReciprocalGroupColor: (selectionId: string) => void;
   readonly onSetDispersion: (value: number) => void;
+  readonly onSetAttraction: (value: number) => void;
   readonly onSetNodeScale: (value: number) => void;
   readonly onSetEdgeScale: (value: number) => void;
   readonly onSetUsernameTolerance: (value: number) => void;
@@ -94,6 +96,7 @@ export function UserInspector({
   colorRegularInterconnections,
   reciprocalGroups,
   dispersion,
+  attraction,
   nodeScale,
   edgeScale,
   usernameTolerance,
@@ -103,6 +106,7 @@ export function UserInspector({
   onToggleRegularInterconnectionColors,
   onToggleReciprocalGroupColor,
   onSetDispersion,
+  onSetAttraction,
   onSetNodeScale,
   onSetEdgeScale,
   onSetUsernameTolerance,
@@ -220,7 +224,12 @@ export function UserInspector({
             <div className="inspector-layout-controls">
               <label>
                 <span>Dispersion <b>{dispersion}</b></span>
-                <input type="range" min="0" max="200" value={dispersion} onChange={(event) => onSetDispersion(Number(event.target.value))} />
+                <input type="range" min="0" max="300" value={dispersion} onChange={(event) => onSetDispersion(Number(event.target.value))} />
+              </label>
+              <label>
+                <span>Attraction <b>{attraction}</b></span>
+                <input type="range" min="0" max="200" value={attraction} onChange={(event) => onSetAttraction(Number(event.target.value))} />
+                <small>Connected users pull together; unrelated users repel. Default: 100.</small>
               </label>
               <label>
                 <span>Node size <b>{Math.round(nodeScale * 100)}%</b></span>
