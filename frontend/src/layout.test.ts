@@ -9,6 +9,7 @@ import {
   growthPosition,
   shouldRepelPair,
   usesWorkerLayout,
+  workerPositionSyncMs,
 } from './layout';
 
 const alice = {
@@ -73,14 +74,12 @@ describe('force layout setup', () => {
   });
 
   it('repels only pairs without a direct connection', () => {
-    const connectedNeighbors = new Map([
-      ['100', new Set(['200'])],
-      ['200', new Set(['100'])],
-      ['300', new Set<string>()],
-    ]);
-    expect(shouldRepelPair(connectedNeighbors, '100', '200')).toBe(false);
-    expect(shouldRepelPair(connectedNeighbors, '200', '100')).toBe(false);
-    expect(shouldRepelPair(connectedNeighbors, '100', '300')).toBe(true);
+    const connectedPairs = new Uint8Array(3 * 3);
+    connectedPairs[0 * 3 + 1] = 1;
+    connectedPairs[1 * 3 + 0] = 1;
+    expect(shouldRepelPair(connectedPairs, 3, 0, 1)).toBe(false);
+    expect(shouldRepelPair(connectedPairs, 3, 1, 0)).toBe(false);
+    expect(shouldRepelPair(connectedPairs, 3, 0, 2)).toBe(true);
   });
 
   it('uses Barnes-Hut worker settings for large views', () => {
@@ -94,6 +93,14 @@ describe('force layout setup', () => {
   it('moves medium and large views off the rendering thread', () => {
     expect(usesWorkerLayout(EXACT_LAYOUT_NODE_LIMIT)).toBe(false);
     expect(usesWorkerLayout(EXACT_LAYOUT_NODE_LIMIT + 1)).toBe(true);
+  });
+
+  it('reduces worker-to-renderer synchronization as size grows and motion settles', () => {
+    expect(workerPositionSyncMs(300)).toBe(80);
+    expect(workerPositionSyncMs(2_000)).toBe(180);
+    expect(workerPositionSyncMs(10_000)).toBe(250);
+    expect(workerPositionSyncMs(2_000, 0.1)).toBe(270);
+    expect(workerPositionSyncMs(2_000, 0.001)).toBe(360);
   });
 
   it('places connected growth near its parent and unrelated components farther away', () => {

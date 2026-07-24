@@ -220,6 +220,9 @@ eligible node participates in label rendering without Sigma's low-density
 omissions. Every visible username has a persistent white background rather than a hover-only
 background. Edges use antialiased, thickness-aware WebGL geometry at every zoom
 level, so Line thickness remains effective after simplified edge rendering begins.
+The small-graph solver reuses packed physics buffers instead of rebuilding maps
+each frame. Larger layouts synchronize worker positions less often as graph size
+increases or movement settles, keeping rendering and input responsive.
 The centered footer key uses matching
 colored dots for Subject, Result, and Connected Selection and labels edge
 direction as `→ Follows`; its shortcut tips include Shift-click multi-select,

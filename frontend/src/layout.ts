@@ -27,11 +27,31 @@ export function usesWorkerLayout(nodeCount: number): boolean {
 }
 
 export function shouldRepelPair(
-  connectedNeighbors: ReadonlyMap<string, ReadonlySet<string>>,
-  left: string,
-  right: string,
+  connectedPairs: Uint8Array,
+  nodeCount: number,
+  leftIndex: number,
+  rightIndex: number,
 ): boolean {
-  return !connectedNeighbors.get(left)?.has(right);
+  return connectedPairs[leftIndex * nodeCount + rightIndex] === 0;
+}
+
+export function workerPositionSyncMs(
+  nodeCount: number,
+  averageMovement = Number.POSITIVE_INFINITY,
+): number {
+  const sizeInterval = nodeCount <= 500
+    ? 80
+    : nodeCount <= 1_500
+      ? 120
+      : nodeCount <= 5_000
+        ? 180
+        : 250;
+  const activityMultiplier = averageMovement < 0.02
+    ? 2
+    : averageMovement < 0.2
+      ? 1.5
+      : 1;
+  return Math.min(400, Math.round(sizeInterval * activityMultiplier));
 }
 
 function mix(value: number): number {

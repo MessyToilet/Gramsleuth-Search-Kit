@@ -31,10 +31,10 @@ import {
   growthPosition,
   shouldRepelPair,
   usesWorkerLayout,
+  workerPositionSyncMs,
 } from './layout';
 
 const WORKER_LAYOUT_REFRESH_BATCH = 120;
-const WORKER_POSITION_SYNC_MS = 80;
 const LAYOUT_CACHE_LIMIT = 8;
 const EDGE_LOD_CAMERA_RATIO = 1.2;
 const EDGE_BASE_SIZE = 1.35;
@@ -88,9 +88,79 @@ interface PositionCache {
   readonly coordinates: Float32Array;
 }
 
-interface Velocity {
-  x: number;
-  y: number;
+interface ExactLayoutBuffers {
+  readonly topologyKey: string;
+  readonly topologyNodeCount: number;
+  readonly topologyEdgeCount: number;
+  readonly nodes: readonly string[];
+  readonly nodeIndexes: ReadonlyMap<string, number>;
+  readonly edgeIndexes: Int32Array;
+  readonly connectedPairs: Uint8Array;
+  readonly positions: Float32Array;
+  readonly velocities: Float32Array;
+  readonly forces: Float32Array;
+  readonly fixed: Uint8Array;
+}
+
+function buildExactLayoutBuffers(
+  graph: AppGraph,
+  topology: LayoutTopology,
+  previous: ExactLayoutBuffers | null,
+): ExactLayoutBuffers {
+  const nodes = [...topology.nodeIds].filter((node) => graph.hasNode(node));
+  const nodeIndexes = new Map(nodes.map((node, index) => [node, index]));
+  const positions = new Float32Array(nodes.length * 2);
+  const velocities = new Float32Array(nodes.length * 2);
+  const forces = new Float32Array(nodes.length * 2);
+  const fixed = new Uint8Array(nodes.length);
+
+  nodes.forEach((node, index) => {
+    const offset = index * 2;
+    const attributes = graph.getNodeAttributes(node);
+    positions[offset] = attributes.x;
+    positions[offset + 1] = attributes.y;
+    fixed[index] = attributes.fixed ? 1 : 0;
+    const previousIndex = previous?.nodeIndexes.get(node);
+    if (previous && previousIndex !== undefined) {
+      velocities[offset] = previous.velocities[previousIndex * 2] ?? 0;
+      velocities[offset + 1] = previous.velocities[previousIndex * 2 + 1] ?? 0;
+    }
+  });
+
+  const connectedPairs = new Uint8Array(nodes.length * nodes.length);
+  const edgeIndexes: number[] = [];
+  for (const edge of topology.edgeKeys) {
+    if (!graph.hasEdge(edge)) continue;
+    const sourceIndex = nodeIndexes.get(graph.source(edge));
+    const targetIndex = nodeIndexes.get(graph.target(edge));
+    if (sourceIndex === undefined || targetIndex === undefined) continue;
+    edgeIndexes.push(sourceIndex, targetIndex);
+    connectedPairs[sourceIndex * nodes.length + targetIndex] = 1;
+    connectedPairs[targetIndex * nodes.length + sourceIndex] = 1;
+  }
+
+  return {
+    topologyKey: topology.key,
+    topologyNodeCount: topology.nodeIds.size,
+    topologyEdgeCount: topology.edgeKeys.size,
+    nodes,
+    nodeIndexes,
+    edgeIndexes: Int32Array.from(edgeIndexes),
+    connectedPairs,
+    positions,
+    velocities,
+    forces,
+    fixed,
+  };
+}
+
+function exactLayoutBuffersMatch(
+  buffers: ExactLayoutBuffers,
+  topology: LayoutTopology,
+): boolean {
+  return buffers.topologyKey === topology.key &&
+    buffers.topologyNodeCount === topology.nodeIds.size &&
+    buffers.topologyEdgeCount === topology.edgeKeys.size;
 }
 
 function createExactLayoutController(
@@ -98,39 +168,50 @@ function createExactLayoutController(
   getTopology: () => LayoutTopology,
   settings: GraphForceSettings,
 ): LayoutController {
-  const velocities = new Map<string, Velocity>();
+  let buffers: ExactLayoutBuffers | null = null;
+  let cachedTopology: LayoutTopology | null = null;
+  let observedGraphOrder = -1;
+  let observedGraphSize = -1;
   let frameId: number | null = null;
   let running = false;
 
   const runFrame = (): void => {
     if (!running) return;
-    const topology = getTopology();
-    const nodes = [...topology.nodeIds].filter((node) => graph.hasNode(node));
-    const forces = new Map<string, Velocity>();
-    const connectedNeighbors = new Map<string, Set<string>>();
-    for (const node of nodes) {
-      forces.set(node, { x: 0, y: 0 });
-      connectedNeighbors.set(node, new Set());
+    if (
+      !cachedTopology ||
+      observedGraphOrder !== graph.order ||
+      observedGraphSize !== graph.size
+    ) {
+      cachedTopology = getTopology();
+      observedGraphOrder = graph.order;
+      observedGraphSize = graph.size;
     }
-    for (const edge of topology.edgeKeys) {
-      if (!graph.hasEdge(edge)) continue;
-      const source = graph.source(edge);
-      const target = graph.target(edge);
-      connectedNeighbors.get(source)?.add(target);
-      connectedNeighbors.get(target)?.add(source);
+    const topology = cachedTopology;
+    if (!buffers || !exactLayoutBuffersMatch(buffers, topology)) {
+      buffers = buildExactLayoutBuffers(graph, topology, buffers);
     }
+    const {
+      nodes,
+      nodeIndexes,
+      edgeIndexes,
+      connectedPairs,
+      positions,
+      velocities,
+      forces,
+      fixed,
+    } = buffers;
+    const nodeCount = nodes.length;
+    forces.fill(0);
 
-    for (let leftIndex = 0; leftIndex < nodes.length; leftIndex += 1) {
-      const left = nodes[leftIndex];
-      if (!left) continue;
-      const leftX = graph.getNodeAttribute(left, 'x');
-      const leftY = graph.getNodeAttribute(left, 'y');
-      for (let rightIndex = leftIndex + 1; rightIndex < nodes.length; rightIndex += 1) {
-        const right = nodes[rightIndex];
-        if (!right) continue;
-        if (!shouldRepelPair(connectedNeighbors, left, right)) continue;
-        let dx = graph.getNodeAttribute(right, 'x') - leftX;
-        let dy = graph.getNodeAttribute(right, 'y') - leftY;
+    for (let leftIndex = 0; leftIndex < nodeCount; leftIndex += 1) {
+      const leftOffset = leftIndex * 2;
+      const leftX = positions[leftOffset] ?? 0;
+      const leftY = positions[leftOffset + 1] ?? 0;
+      for (let rightIndex = leftIndex + 1; rightIndex < nodeCount; rightIndex += 1) {
+        if (!shouldRepelPair(connectedPairs, nodeCount, leftIndex, rightIndex)) continue;
+        const rightOffset = rightIndex * 2;
+        let dx = (positions[rightOffset] ?? 0) - leftX;
+        let dy = (positions[rightOffset + 1] ?? 0) - leftY;
         let distanceSquared = dx * dx + dy * dy;
         if (distanceSquared < 1) {
           const angle = ((leftIndex + 1) * 2.399963 + rightIndex) % (Math.PI * 2);
@@ -142,69 +223,70 @@ function createExactLayoutController(
         const magnitude = settings.repulsion / Math.max(distanceSquared, 64);
         const forceX = (dx / distance) * magnitude;
         const forceY = (dy / distance) * magnitude;
-        const leftForce = forces.get(left);
-        const rightForce = forces.get(right);
-        if (leftForce) {
-          leftForce.x -= forceX;
-          leftForce.y -= forceY;
-        }
-        if (rightForce) {
-          rightForce.x += forceX;
-          rightForce.y += forceY;
-        }
+        forces[leftOffset] = (forces[leftOffset] ?? 0) - forceX;
+        forces[leftOffset + 1] = (forces[leftOffset + 1] ?? 0) - forceY;
+        forces[rightOffset] = (forces[rightOffset] ?? 0) + forceX;
+        forces[rightOffset + 1] = (forces[rightOffset + 1] ?? 0) + forceY;
       }
     }
 
-    for (const edge of topology.edgeKeys) {
-      if (!graph.hasEdge(edge)) continue;
-      const source = graph.source(edge);
-      const target = graph.target(edge);
-      const dx = graph.getNodeAttribute(target, 'x') - graph.getNodeAttribute(source, 'x');
-      const dy = graph.getNodeAttribute(target, 'y') - graph.getNodeAttribute(source, 'y');
+    for (let edgeOffset = 0; edgeOffset < edgeIndexes.length; edgeOffset += 2) {
+      const sourceIndex = edgeIndexes[edgeOffset];
+      const targetIndex = edgeIndexes[edgeOffset + 1];
+      if (sourceIndex === undefined || targetIndex === undefined) continue;
+      const sourceOffset = sourceIndex * 2;
+      const targetOffset = targetIndex * 2;
+      const dx = (positions[targetOffset] ?? 0) - (positions[sourceOffset] ?? 0);
+      const dy = (positions[targetOffset + 1] ?? 0) - (positions[sourceOffset + 1] ?? 0);
       const distance = Math.max(1, Math.hypot(dx, dy));
       const magnitude = Math.max(0, distance - settings.springLength) * settings.springStrength;
       const forceX = (dx / distance) * magnitude;
       const forceY = (dy / distance) * magnitude;
-      const sourceForce = forces.get(source);
-      const targetForce = forces.get(target);
-      if (sourceForce) {
-        sourceForce.x += forceX;
-        sourceForce.y += forceY;
-      }
-      if (targetForce) {
-        targetForce.x -= forceX;
-        targetForce.y -= forceY;
-      }
+      forces[sourceOffset] = (forces[sourceOffset] ?? 0) + forceX;
+      forces[sourceOffset + 1] = (forces[sourceOffset + 1] ?? 0) + forceY;
+      forces[targetOffset] = (forces[targetOffset] ?? 0) - forceX;
+      forces[targetOffset + 1] = (forces[targetOffset + 1] ?? 0) - forceY;
     }
 
-    const moveNode = (node: string, attributes: GraphNodeAttributes): GraphNodeAttributes => {
-      const previous = velocities.get(node) ?? { x: 0, y: 0 };
-      const force = forces.get(node) ?? { x: 0, y: 0 };
-      let velocityX = (previous.x + force.x) * settings.damping;
-      let velocityY = (previous.y + force.y) * settings.damping;
+    for (let index = 0; index < nodeCount; index += 1) {
+      const offset = index * 2;
+      if (fixed[index]) {
+        velocities[offset] = 0;
+        velocities[offset + 1] = 0;
+        continue;
+      }
+      let velocityX = ((velocities[offset] ?? 0) + (forces[offset] ?? 0)) * settings.damping;
+      let velocityY = ((velocities[offset + 1] ?? 0) + (forces[offset + 1] ?? 0)) * settings.damping;
       const speed = Math.hypot(velocityX, velocityY);
       if (speed > settings.maxMove) {
         velocityX = (velocityX / speed) * settings.maxMove;
         velocityY = (velocityY / speed) * settings.maxMove;
       }
-      velocities.set(node, { x: velocityX, y: velocityY });
-      return {
-        ...attributes,
-        x: attributes.x + velocityX,
-        y: attributes.y + velocityY,
-      };
-    };
-    if (nodes.length === graph.order) {
-      graph.updateEachNodeAttributes(moveNode, { attributes: ['x', 'y'] });
-    } else {
-      for (const node of nodes) {
-        const next = moveNode(node, graph.getNodeAttributes(node));
-        graph.mergeNodeAttributes(node, { x: next.x, y: next.y });
-      }
+      velocities[offset] = velocityX;
+      velocities[offset + 1] = velocityY;
+      positions[offset] = (positions[offset] ?? 0) + velocityX;
+      positions[offset + 1] = (positions[offset + 1] ?? 0) + velocityY;
     }
 
-    for (const node of velocities.keys()) {
-      if (!graph.hasNode(node) || !topology.nodeIds.has(node)) velocities.delete(node);
+    if (nodeCount === graph.order) {
+      graph.updateEachNodeAttributes((node, attributes) => {
+        const index = nodeIndexes.get(node);
+        if (index === undefined) return attributes;
+        const offset = index * 2;
+        return {
+          ...attributes,
+          x: positions[offset] ?? attributes.x,
+          y: positions[offset + 1] ?? attributes.y,
+        };
+      }, { attributes: ['x', 'y'] });
+    } else {
+      nodes.forEach((node, index) => {
+        const offset = index * 2;
+        graph.mergeNodeAttributes(node, {
+          x: positions[offset] ?? graph.getNodeAttribute(node, 'x'),
+          y: positions[offset + 1] ?? graph.getNodeAttribute(node, 'y'),
+        });
+      });
     }
     frameId = window.requestAnimationFrame(runFrame);
   };
@@ -225,7 +307,7 @@ function createExactLayoutController(
       running = false;
       if (frameId !== null) window.cancelAnimationFrame(frameId);
       frameId = null;
-      velocities.clear();
+      buffers = null;
     },
   };
 }
@@ -275,22 +357,67 @@ function createWorkerLayoutController(
     workerGraph,
     { settings: forceAtlasSettings(workerGraph.order, dispersion) },
   );
+  const workerNodeIds = workerGraph.nodes();
+  const workerNodeIndexes = new Map(workerNodeIds.map((node, index) => [node, index]));
+  const workerPositions = new Float32Array(workerNodeIds.length * 2);
+  const lastSyncedPositions = new Float32Array(workerNodeIds.length * 2);
+  workerNodeIds.forEach((node, index) => {
+    const offset = index * 2;
+    const attributes = workerGraph.getNodeAttributes(node);
+    workerPositions[offset] = attributes.x;
+    workerPositions[offset + 1] = attributes.y;
+    lastSyncedPositions[offset] = attributes.x;
+    lastSyncedPositions[offset + 1] = attributes.y;
+  });
   let syncTimer: number | undefined;
 
-  const syncPositions = (): void => {
-    if (workerGraph.order === graph.order) {
-      graph.updateEachNodeAttributes((node, attributes) => ({
-        ...attributes,
-        x: workerGraph.getNodeAttribute(node, 'x'),
-        y: workerGraph.getNodeAttribute(node, 'y'),
-      }), { attributes: ['x', 'y'] });
-      return;
-    }
+  const syncPositions = (): number => {
+    let totalMovement = 0;
+    let measuredNodes = 0;
     workerGraph.forEachNode((node, attributes) => {
-      if (graph.hasNode(node)) {
-        graph.mergeNodeAttributes(node, { x: attributes.x, y: attributes.y });
-      }
+      const index = workerNodeIndexes.get(node);
+      if (index === undefined) return;
+      const offset = index * 2;
+      const previousX = lastSyncedPositions[offset] ?? attributes.x;
+      const previousY = lastSyncedPositions[offset + 1] ?? attributes.y;
+      workerPositions[offset] = attributes.x;
+      workerPositions[offset + 1] = attributes.y;
+      lastSyncedPositions[offset] = attributes.x;
+      lastSyncedPositions[offset + 1] = attributes.y;
+      totalMovement += Math.hypot(attributes.x - previousX, attributes.y - previousY);
+      measuredNodes += 1;
     });
+
+    if (workerNodeIds.length === graph.order) {
+      graph.updateEachNodeAttributes((node, attributes) => {
+        const index = workerNodeIndexes.get(node);
+        if (index === undefined) return attributes;
+        const offset = index * 2;
+        return {
+          ...attributes,
+          x: workerPositions[offset] ?? attributes.x,
+          y: workerPositions[offset + 1] ?? attributes.y,
+        };
+      }, { attributes: ['x', 'y'] });
+    } else {
+      workerNodeIds.forEach((node, index) => {
+        if (!graph.hasNode(node)) return;
+        const offset = index * 2;
+        graph.mergeNodeAttributes(node, {
+          x: workerPositions[offset] ?? graph.getNodeAttribute(node, 'x'),
+          y: workerPositions[offset + 1] ?? graph.getNodeAttribute(node, 'y'),
+        });
+      });
+    }
+    return measuredNodes > 0 ? totalMovement / measuredNodes : 0;
+  };
+
+  const scheduleSync = (averageMovement = Number.POSITIVE_INFINITY): void => {
+    syncTimer = window.setTimeout(() => {
+      syncTimer = undefined;
+      if (!supervisor.isRunning()) return;
+      scheduleSync(syncPositions());
+    }, workerPositionSyncMs(workerGraph.order, averageMovement));
   };
 
   return {
@@ -298,16 +425,16 @@ function createWorkerLayoutController(
     start: () => {
       if (supervisor.isRunning()) return;
       supervisor.start();
-      syncTimer = window.setInterval(syncPositions, WORKER_POSITION_SYNC_MS);
+      scheduleSync();
     },
     stop: () => {
       supervisor.stop();
-      window.clearInterval(syncTimer);
+      window.clearTimeout(syncTimer);
       syncTimer = undefined;
       syncPositions();
     },
     kill: () => {
-      window.clearInterval(syncTimer);
+      window.clearTimeout(syncTimer);
       syncTimer = undefined;
       syncPositions();
       supervisor.kill();

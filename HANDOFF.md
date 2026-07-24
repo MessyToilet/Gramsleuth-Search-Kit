@@ -217,6 +217,13 @@ provider-specific repositories.
   tiers support adjustable 0–300 dispersion and 0–200 attraction, pause/resume, motion-based
   settlement, and a five-second safety stop. The worker is refreshed in
   progressive batches and disposed whenever it is replaced or unmounted.
+- The exact tier caches its indexed topology until node or edge counts change
+  and reuses packed typed buffers for positions, velocities, forces, edges, and
+  connected-pair flags. This removes per-frame map construction and nested
+  Graphology coordinate lookups from the quadratic force loop.
+- Worker-to-renderer position sync uses reusable packed position buffers and an
+  adaptive 80–400 ms cadence based on graph size and recent movement, followed
+  by an immediate final sync when the layout stops or is replaced.
 - Reveals nodes sequentially at 24 ms intervals. Traversal starts from the
   selected user or alphabetically first user, follows connected neighbors, and
   places unrelated components progressively farther away.
@@ -781,14 +788,15 @@ Additional checks completed:
   verification.
 - Frontend strict TypeScript checking passes.
 - Frontend production bundling succeeds with Vite 8.
-- All 34 frontend unit tests pass for complete paginated relationship/set
+- All 35 frontend unit tests pass for complete paginated relationship/set
   reads, ordered progressive graph construction, force-layout initialization,
   set-view pruning, set-equation
   parsing, arrow-key result navigation, relationship-layer collapse, graph-view
   normalization, relationship direction, reciprocal clique analysis, displayed
   interconnections, mutual-only layers, recursive-build depth and generated-node
-  roles, atomic large-graph clearing, edge-layer preservation, large string ID
-  preservation, and SQL text escaping.
+  roles, indexed connected-pair repulsion, adaptive worker sync cadence, atomic
+  large-graph clearing, edge-layer preservation, large string ID preservation,
+  and SQL text escaping.
 
 ## Known limitations and deferred validation
 
@@ -830,8 +838,8 @@ Additional checks completed:
 - The exact layout still has quadratic work per frame, but is limited to at most
   180 visible nodes. Larger views use a Barnes-Hut ForceAtlas2 worker, whose
   recursive spatial grouping approximates distant forces off the rendering
-  thread. The 180-node cutoff, 120-node progressive refresh batch, and 80 ms
-  position-sync interval still need profiling against representative snapshots.
+  thread. The 180-node cutoff, 120-node progressive refresh batch, and adaptive
+  80–400 ms position-sync cadence still need profiling against representative snapshots.
 - Sigma already renders nodes and edges through WebGL. Camera movement hides
   labels and edges, and zoomed-out views replace arrow programs with the cheaper
   antialiased rectangle program until the camera returns to a detailed zoom level.

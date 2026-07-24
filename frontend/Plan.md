@@ -350,8 +350,8 @@ Plain text without operators should act as user search rather than a syntax erro
 
 Use two layout tiers behind one `LayoutController` interface:
 
-1. **Interactive force tier** for graphs below a profiled complexity threshold. Use the custom animation-frame controller with inverse-square repulsion only between pairs without a displayed edge, one-way spring attraction on connected pairs, damping, bounded per-frame movement, and no center gravity so connected nodes cluster while unrelated components spread.
-2. **Large graph tier** above 180 visible nodes. Use ForceAtlas2 in a worker with Barnes-Hut optimization and `adjustSizes: true`. Its recursive spatial grouping approximates distant forces without comparing every node pair on the rendering thread. Map the attraction control to edge weight so connected pairs retain a net pull while the worker approximates scalable repulsion. Progressive construction refreshes the worker graph every 120 nodes and copies positions back in batches instead of blocking React or Sigma.
+1. **Interactive force tier** for graphs below a profiled complexity threshold. Use the custom animation-frame controller with inverse-square repulsion only between pairs without a displayed edge, one-way spring attraction on connected pairs, damping, bounded per-frame movement, and no center gravity so connected nodes cluster while unrelated components spread. Cache indexed topology between mutations and reuse packed typed arrays for positions, velocity, force, edge indexes, and connected-pair flags.
+2. **Large graph tier** above 180 visible nodes. Use ForceAtlas2 in a worker with Barnes-Hut optimization and `adjustSizes: true`. Its recursive spatial grouping approximates distant forces without comparing every node pair on the rendering thread. Map the attraction control to edge weight so connected pairs retain a net pull while the worker approximates scalable repulsion. Progressive construction refreshes the worker graph every 120 nodes. Reuse packed sync buffers and adapt worker-to-renderer position copies from 80–400 ms according to graph size and movement, with an immediate final sync.
 
 Regular, No Interconnections, Only Interconnections, and Clean resolve their own
 visible layout topology. Switching modes cancels the obsolete controller,
@@ -679,6 +679,8 @@ Deliverables:
 
 - Implement the interactive attraction/repulsion force controller. **Implemented.**
 - Add the ForceAtlas2 worker fallback and threshold switch. **Implemented at 180 visible nodes.**
+- Cache indexed exact-layout topology, reuse packed force buffers, and adapt
+  packed worker position sync to graph size and motion. **Implemented.**
 - Add convergence/settle lifecycle, reheat triggers, layout status, and pause/resume. **Implemented; reduced-motion handling remains.**
 - Add dispersion, attraction, and node-size controls with reset behavior and preference persistence. **Implemented.**
 - Profile real sample graphs and tune thresholds/presets.
@@ -809,6 +811,8 @@ Exit criteria:
 - Measure renderer frame time and memory at 100/500, 1,000/5,000, 1,500/7,500, and 3,000/15,000 node/edge scales.
 - Measure time to first render, layout convergence, graph merge, inspector selection, and export.
 - Confirm search input and UI controls remain responsive while the layout worker runs.
+- Compare exact-layout allocation and frame time before/after packed-buffer reuse,
+  and verify adaptive worker sync reaches its final coordinates on stop.
 - Confirm old workers, renderer canvases, request caches, and object URLs are released after graph reset and export.
 
 ## 16. Acceptance checklist
@@ -887,7 +891,7 @@ The frontend is complete for version 1 when all of the following are true:
 
 | Risk | Mitigation |
 |---|---|
-| Organic force layout becomes expensive on dense complete graphs | The exact tier stops at 180 visible nodes; larger views use a recursively grouped Barnes-Hut ForceAtlas2 worker, 120-node progressive refreshes, batched position sync, and automatic settlement. Profile the threshold and cadence on real snapshots. |
+| Organic force layout becomes expensive on dense complete graphs | The exact tier caches indexed topology, reuses packed buffers, and stops at 180 visible nodes; larger views use a recursively grouped Barnes-Hut ForceAtlas2 worker, 120-node progressive refreshes, adaptive 80–400 ms packed position sync, and automatic settlement. Profile the threshold and cadence on real snapshots. |
 | Set-query result users do not explain why they matched | Return directed evidence edges with every graph-query page and merge them before display |
 | Frontend SQL generation produces incorrect escaping or stale data | Generate SQL on the backend after re-querying canonical records |
 | Exported subgraph is mistaken for full relationship history | Use standalone export tables and explicit subset/query/truncation metadata |

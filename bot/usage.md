@@ -613,7 +613,9 @@ worker layout and translate Attraction into edge weight so connections retain a
 net pull without blocking the interface. The worker uses recursive Barnes–Hut
 spatial groups rather than comparing every node pair. During progressive builds,
 the percentage beside the layout status shows how much of the requested view is
-currently rendered.
+currently rendered. Small layouts reuse cached packed physics buffers; large
+layouts automatically reduce worker position-copy frequency as size grows or
+motion settles, with a final position copy when layout completes.
 
 Regular View can optionally color every reciprocal group. For a selected user,
 open **Reciprocal Groups** to toggle each containing group's edges between its
