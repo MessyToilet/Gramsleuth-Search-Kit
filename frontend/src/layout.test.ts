@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  collapsePhysicsEdges,
+  collectionDelta,
   EXACT_LAYOUT_NODE_LIMIT,
   forceAtlasEdgeWeight,
+  forceAtlasIterationsPerPublish,
+  forceAtlasPublishDelayMs,
   forceAtlasSettings,
   forceSettings,
   graphBuildOrder,
@@ -26,6 +30,25 @@ const carol = {
 };
 
 describe('force layout setup', () => {
+  it('finds incremental topology additions and removals', () => {
+    expect(collectionDelta(['a', 'b'], new Set(['b', 'c']))).toEqual({
+      add: ['c'],
+      remove: ['a'],
+    });
+  });
+
+  it('collapses reciprocal arrows to one weighted physics edge', () => {
+    expect(collapsePhysicsEdges([
+      ['a', 'b'],
+      ['b', 'a'],
+      ['b', 'c'],
+      ['b', 'c'],
+    ])).toEqual([
+      { source: 'a', target: 'b', multiplicity: 2 },
+      { source: 'b', target: 'c', multiplicity: 1 },
+    ]);
+  });
+
   it('starts alphabetically and walks connected users before unrelated users', () => {
     const steps = graphBuildOrder({
       users: [carol, bob, alice],
@@ -83,11 +106,22 @@ describe('force layout setup', () => {
   });
 
   it('uses Barnes-Hut worker settings for large views', () => {
+    const small = forceAtlasSettings(500, 100);
     const normal = forceAtlasSettings(5000, 100);
     const dispersed = forceAtlasSettings(5000, 300);
     expect(normal.barnesHutOptimize).toBe(true);
-    expect(normal.adjustSizes).toBe(true);
+    expect(small.adjustSizes).toBe(true);
+    expect(normal.adjustSizes).toBe(false);
+    expect(normal.barnesHutTheta).toBeGreaterThan(small.barnesHutTheta ?? 0);
     expect(dispersed.scalingRatio).toBeGreaterThan(normal.scalingRatio ?? 0);
+  });
+
+  it('batches and paces worker output more aggressively for large views', () => {
+    expect(forceAtlasIterationsPerPublish(500)).toBe(1);
+    expect(forceAtlasIterationsPerPublish(3_000)).toBe(4);
+    expect(forceAtlasIterationsPerPublish(10_000)).toBe(8);
+    expect(forceAtlasPublishDelayMs(500)).toBeLessThan(forceAtlasPublishDelayMs(3_000));
+    expect(forceAtlasPublishDelayMs(3_000)).toBeLessThan(forceAtlasPublishDelayMs(10_000));
   });
 
   it('moves medium and large views off the rendering thread', () => {

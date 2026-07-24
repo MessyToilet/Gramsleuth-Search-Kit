@@ -44,7 +44,7 @@ Implemented:
   bearer authentication, and graceful shutdown
 - Sigma.js WebGL and Graphology frontend with progressively revealed directed
   nodes and edges, unconnected-pair repulsion, adjustable connected-node
-  attraction, view-specific force-directed dispersion, a Barnes-Hut
+  attraction, view-specific force-directed dispersion, a controlled Barnes-Hut
   ForceAtlas2 worker for large views, camera controls, and a responsive user
   inspector
 - Space-activated user and set-operation search, complete relationship loading,
@@ -221,8 +221,14 @@ omissions. Every visible username has a persistent white background rather than 
 background. Edges use antialiased, thickness-aware WebGL geometry at every zoom
 level, so Line thickness remains effective after simplified edge rendering begins.
 The small-graph solver reuses packed physics buffers instead of rebuilding maps
-each frame. Larger layouts synchronize worker positions less often as graph size
-increases or movement settles, keeping rendering and input responsive.
+each frame. Larger layouts compute several ForceAtlas2 iterations for each
+published worker result, yield briefly between batches, and synchronize renderer
+positions less often as graph size increases or movement settles. Barnes-Hut
+accuracy relaxes as the graph grows, collision-size adjustment is skipped above
+2,500 nodes, and two reciprocal arrows share one weighted physics spring while
+remaining separate directed edges on screen. Progressive large graphs retain
+their layout controller and refresh compact worker matrices in topology batches,
+keeping rendering and input responsive.
 The centered footer key uses matching
 colored dots for Subject, Result, and Connected Selection and labels edge
 direction as `→ Follows`; its shortcut tips include Shift-click multi-select,
@@ -657,7 +663,7 @@ account and relationship data and should remain in ignored local data storage.
    disaster-recovery procedures; local SQLite backup and verification commands
    are implemented.
 6. Profile the Sigma/Graphology frontend with representative complete graphs,
-   tune the implemented ForceAtlas2 worker threshold/sync cadence and edge level
+   tune the implemented ForceAtlas2 worker threshold, batch/yield/sync cadence and edge level
    of detail, and add browser end-to-end tests.
 7. Add a validated nested set-expression AST endpoint if mixed or nested
    equations are required.

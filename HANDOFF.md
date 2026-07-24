@@ -212,11 +212,15 @@ provider-specific repositories.
 - Uses permanent Instagram ID strings as Graphology node keys and renders
   directed arrow edges with Sigma.js.
 - Uses a two-tier layout controller: exact animation-frame conditional repulsion
-  and edge attraction through 180 visible nodes, then the official ForceAtlas2 worker with
-  Barnes-Hut optimization and collision-aware sizing for larger views. Both
+  and edge attraction through 180 visible nodes, then a controlled ForceAtlas2
+  worker with Barnes-Hut optimization for larger views. Both
   tiers support adjustable 0–300 dispersion and 0–200 attraction, pause/resume, motion-based
-  settlement, and a five-second safety stop. The worker is refreshed in
-  progressive batches and disposed whenever it is replaced or unmounted.
+  settlement, and a five-second safety stop. The large tier runs multiple
+  ForceAtlas2 iterations before publishing one packed position result, then
+  briefly yields between batches. Progressive construction retains the same
+  controller and rebuilds compact worker matrices only every 120 added nodes.
+  Reciprocal rendered arrows share one weighted physics spring, so direction is
+  preserved visually without paying for duplicate attraction calculations.
 - The exact tier caches its indexed topology until node or edge counts change
   and reuses packed typed buffers for positions, velocities, forces, edges, and
   connected-pair flags. This removes per-frame map construction and nested
@@ -224,6 +228,10 @@ provider-specific repositories.
 - Worker-to-renderer position sync uses reusable packed position buffers and an
   adaptive 80–400 ms cadence based on graph size and recent movement, followed
   by an immediate final sync when the layout stops or is replaced.
+- Barnes-Hut accuracy is size-aware: its theta rises from 0.5 to 1 as graphs
+  grow, and collision-size adjustment is disabled above 2,500 nodes. At roughly
+  3,000 nodes, four iterations are computed per publication with a 32 ms yield,
+  reducing worker messages and preventing physics from monopolizing a CPU core.
 - Reveals nodes sequentially at 24 ms intervals. Traversal starts from the
   selected user or alphabetically first user, follows connected neighbors, and
   places unrelated components progressively farther away.
@@ -788,15 +796,16 @@ Additional checks completed:
   verification.
 - Frontend strict TypeScript checking passes.
 - Frontend production bundling succeeds with Vite 8.
-- All 35 frontend unit tests pass for complete paginated relationship/set
+- All 38 frontend unit tests pass for complete paginated relationship/set
   reads, ordered progressive graph construction, force-layout initialization,
   set-view pruning, set-equation
   parsing, arrow-key result navigation, relationship-layer collapse, graph-view
   normalization, relationship direction, reciprocal clique analysis, displayed
   interconnections, mutual-only layers, recursive-build depth and generated-node
-  roles, indexed connected-pair repulsion, adaptive worker sync cadence, atomic
-  large-graph clearing, edge-layer preservation, large string ID preservation,
-  and SQL text escaping.
+  roles, indexed connected-pair repulsion, incremental topology deltas, adaptive
+  worker sync cadence and publication batching, reciprocal physics-edge collapse,
+  atomic large-graph clearing, edge-layer preservation,
+  large string ID preservation, and SQL text escaping.
 
 ## Known limitations and deferred validation
 
@@ -836,10 +845,11 @@ Additional checks completed:
   standalone namespaced tables and is not a canonical database backup or a
   complete relationship-history export.
 - The exact layout still has quadratic work per frame, but is limited to at most
-  180 visible nodes. Larger views use a Barnes-Hut ForceAtlas2 worker, whose
-  recursive spatial grouping approximates distant forces off the rendering
-  thread. The 180-node cutoff, 120-node progressive refresh batch, and adaptive
-  80–400 ms position-sync cadence still need profiling against representative snapshots.
+  180 visible nodes. Larger views use a controlled Barnes-Hut ForceAtlas2 worker,
+  whose recursive spatial grouping approximates distant forces off the rendering
+  thread. The 180-node cutoff, 120-node topology batch, size-aware Barnes-Hut
+  accuracy, batched publication/yield cadence, and adaptive 80–400 ms renderer
+  sync still need profiling against representative snapshots.
 - Sigma already renders nodes and edges through WebGL. Camera movement hides
   labels and edges, and zoomed-out views replace arrow programs with the cheaper
   antialiased rectangle program until the camera returns to a detailed zoom level.
@@ -926,8 +936,8 @@ Additional checks completed:
 2. Add Playwright coverage for the accepted interaction flows after live UI
    behavior is confirmed.
 3. Profile realistic complete graphs and tune the implemented hybrid-layout
-   threshold, worker refresh batch, position sync interval, and zoomed-out edge
-   level of detail without hiding users or active relationships at rest.
+   threshold, incremental topology batch, adaptive position-sync cadence, and
+   zoomed-out edge level of detail without hiding users or active relationships at rest.
 4. Add a non-mutating snapshot-validation endpoint before expanding import UX.
 5. Move SQL export to a canonical backend route if it becomes an archival or
    cross-provider interchange feature.

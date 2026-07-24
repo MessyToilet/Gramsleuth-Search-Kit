@@ -614,8 +614,13 @@ net pull without blocking the interface. The worker uses recursive Barnes–Hut
 spatial groups rather than comparing every node pair. During progressive builds,
 the percentage beside the layout status shows how much of the requested view is
 currently rendered. Small layouts reuse cached packed physics buffers; large
-layouts automatically reduce worker position-copy frequency as size grows or
-motion settles, with a final position copy when layout completes.
+layouts compute several iterations before publishing a packed result, briefly
+yield between batches, and automatically reduce renderer position-copy frequency
+as size grows or motion settles, with a final position copy when layout completes.
+Barnes-Hut accuracy becomes more approximate as the graph grows, and reciprocal
+arrows share one weighted physics spring while remaining separate arrows on the
+screen. Once a build enters the large-layout tier, subsequent topology batches
+retain the same layout controller and refresh its compact worker matrices.
 
 Regular View can optionally color every reciprocal group. For a selected user,
 open **Reciprocal Groups** to toggle each containing group's edges between its

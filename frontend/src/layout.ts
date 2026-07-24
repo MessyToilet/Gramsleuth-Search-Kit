@@ -22,6 +22,59 @@ export interface GraphForceSettings {
 
 export const EXACT_LAYOUT_NODE_LIMIT = 180;
 
+export interface CollectionDelta {
+  readonly add: readonly string[];
+  readonly remove: readonly string[];
+}
+
+export interface CollapsedPhysicsEdge {
+  readonly source: string;
+  readonly target: string;
+  readonly multiplicity: 1 | 2;
+}
+
+export function collectionDelta(
+  current: Iterable<string>,
+  desired: ReadonlySet<string>,
+): CollectionDelta {
+  const currentSet = new Set(current);
+  return {
+    add: [...desired].filter((key) => !currentSet.has(key)),
+    remove: [...currentSet].filter((key) => !desired.has(key)),
+  };
+}
+
+/**
+ * ForceAtlas2 does not need two springs for a reciprocal relationship. Keep a
+ * single physical edge and preserve direction count as a weight multiplier;
+ * the rendering graph still owns both directed arrows.
+ */
+export function collapsePhysicsEdges(
+  edges: Iterable<readonly [string, string]>,
+): readonly CollapsedPhysicsEdge[] {
+  const pairs = new Map<
+    string,
+    { source: string; target: string; directions: Set<0 | 1> }
+  >();
+
+  for (const [rawSource, rawTarget] of edges) {
+    if (rawSource === rawTarget) continue;
+    const forward = rawSource.localeCompare(rawTarget) <= 0;
+    const source = forward ? rawSource : rawTarget;
+    const target = forward ? rawTarget : rawSource;
+    const key = `${source.length}:${source}${target}`;
+    const pair = pairs.get(key) ?? { source, target, directions: new Set<0 | 1>() };
+    pair.directions.add(forward ? 0 : 1);
+    pairs.set(key, pair);
+  }
+
+  return [...pairs.values()].map(({ source, target, directions }) => ({
+    source,
+    target,
+    multiplicity: directions.size > 1 ? 2 : 1,
+  }));
+}
+
 export function usesWorkerLayout(nodeCount: number): boolean {
   return nodeCount > EXACT_LAYOUT_NODE_LIMIT;
 }
@@ -52,6 +105,24 @@ export function workerPositionSyncMs(
       ? 1.5
       : 1;
   return Math.min(400, Math.round(sizeInterval * activityMultiplier));
+}
+
+/** Number of simulation steps performed before one worker message is emitted. */
+export function forceAtlasIterationsPerPublish(nodeCount: number): number {
+  if (nodeCount <= 500) return 1;
+  if (nodeCount <= 1_500) return 2;
+  if (nodeCount <= 3_500) return 4;
+  if (nodeCount <= 8_000) return 6;
+  return 8;
+}
+
+/** Briefly yields between worker batches so physics cannot monopolize a core. */
+export function forceAtlasPublishDelayMs(nodeCount: number): number {
+  if (nodeCount <= 500) return 8;
+  if (nodeCount <= 1_500) return 16;
+  if (nodeCount <= 3_500) return 32;
+  if (nodeCount <= 8_000) return 50;
+  return 66;
 }
 
 function mix(value: number): number {
@@ -184,9 +255,17 @@ export function forceAtlasSettings(
   const normalized = Math.max(0, Math.min(300, dispersion)) / 100;
 
   return {
-    adjustSizes: true,
+    // Pairwise collision adjustment becomes expensive and is visually
+    // redundant once Barnes-Hut is arranging thousands of small nodes.
+    adjustSizes: nodeCount <= 2_500,
     barnesHutOptimize: true,
-    barnesHutTheta: 0.5,
+    barnesHutTheta: nodeCount <= 1_000
+      ? 0.5
+      : nodeCount <= 2_500
+        ? 0.65
+        : nodeCount <= 5_000
+          ? 0.8
+          : 1,
     edgeWeightInfluence: 1,
     gravity: 0.01,
     linLogMode: true,

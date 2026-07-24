@@ -1,6 +1,5 @@
 import { downloadAsPNG } from '@sigma/export-image';
 import { DirectedGraph } from 'graphology';
-import FA2LayoutSupervisor from 'graphology-layout-forceatlas2/worker';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import Sigma from 'sigma';
 import { drawDiscNodeHover, EdgeArrowProgram, EdgeRectangleProgram } from 'sigma/rendering';
@@ -23,8 +22,11 @@ import {
 import { clearGraphAtomically } from './graphReconcile';
 import type { GraphForceSettings } from './layout';
 import {
+  collapsePhysicsEdges,
   EXACT_LAYOUT_NODE_LIMIT,
   forceAtlasEdgeWeight,
+  forceAtlasIterationsPerPublish,
+  forceAtlasPublishDelayMs,
   forceAtlasSettings,
   forceSettings,
   graphBuildOrder,
@@ -75,6 +77,7 @@ interface LayoutController {
   start(): void;
   stop(): void;
   kill(): void;
+  updateTopology?(topology: LayoutTopology): void;
 }
 
 interface LayoutTopology {
@@ -312,15 +315,69 @@ function createExactLayoutController(
   };
 }
 
-interface WorkerNodeAttributes extends Record<string, unknown> {
-  x: number;
-  y: number;
-  size: number;
-  fixed: boolean;
+const FORCE_ATLAS_NODE_STRIDE = 10;
+const FORCE_ATLAS_EDGE_STRIDE = 3;
+
+interface ForceAtlasMatrices {
+  readonly nodeIds: readonly string[];
+  readonly nodeIndexes: ReadonlyMap<string, number>;
+  readonly nodes: Float32Array;
+  readonly edges: Float32Array;
 }
 
-interface WorkerEdgeAttributes extends Record<string, unknown> {
-  weight: number;
+interface ForceAtlasWorkerResponse {
+  readonly generation: number;
+  readonly nodes: Float32Array;
+}
+
+function buildForceAtlasMatrices(
+  graph: AppGraph,
+  topology: LayoutTopology,
+  attraction: number,
+): ForceAtlasMatrices {
+  const nodeIds = [...topology.nodeIds].filter((node) => graph.hasNode(node));
+  const nodeIndexes = new Map(nodeIds.map((node, index) => [node, index]));
+  const nodes = new Float32Array(nodeIds.length * FORCE_ATLAS_NODE_STRIDE);
+
+  nodeIds.forEach((node, index) => {
+    const offset = index * FORCE_ATLAS_NODE_STRIDE;
+    const attributes = graph.getNodeAttributes(node);
+    nodes[offset] = attributes.x;
+    nodes[offset + 1] = attributes.y;
+    nodes[offset + 6] = 1;
+    nodes[offset + 7] = 1;
+    nodes[offset + 8] = attributes.size || 1;
+    nodes[offset + 9] = attributes.fixed ? 1 : 0;
+  });
+
+  const renderedPairs: Array<readonly [string, string]> = [];
+  for (const edge of topology.edgeKeys) {
+    if (!graph.hasEdge(edge)) continue;
+    const source = graph.source(edge);
+    const target = graph.target(edge);
+    if (!nodeIndexes.has(source) || !nodeIndexes.has(target)) continue;
+    renderedPairs.push([source, target]);
+  }
+  const physicalEdges = collapsePhysicsEdges(renderedPairs);
+  const edges = new Float32Array(physicalEdges.length * FORCE_ATLAS_EDGE_STRIDE);
+  const baseWeight = forceAtlasEdgeWeight(attraction);
+
+  physicalEdges.forEach((edge, index) => {
+    const sourceIndex = nodeIndexes.get(edge.source);
+    const targetIndex = nodeIndexes.get(edge.target);
+    if (sourceIndex === undefined || targetIndex === undefined) return;
+    const sourceOffset = sourceIndex * FORCE_ATLAS_NODE_STRIDE;
+    const targetOffset = targetIndex * FORCE_ATLAS_NODE_STRIDE;
+    const weight = baseWeight * edge.multiplicity;
+    nodes[sourceOffset + 6] = (nodes[sourceOffset + 6] ?? 1) + weight;
+    nodes[targetOffset + 6] = (nodes[targetOffset + 6] ?? 1) + weight;
+    const edgeOffset = index * FORCE_ATLAS_EDGE_STRIDE;
+    edges[edgeOffset] = sourceOffset;
+    edges[edgeOffset + 1] = targetOffset;
+    edges[edgeOffset + 2] = weight;
+  });
+
+  return { nodeIds, nodeIndexes, nodes, edges };
 }
 
 function createWorkerLayoutController(
@@ -329,62 +386,48 @@ function createWorkerLayoutController(
   dispersion: number,
   attraction: number,
 ): LayoutController {
-  const workerGraph = new DirectedGraph<WorkerNodeAttributes, WorkerEdgeAttributes>({
-    allowSelfLoops: false,
-    multi: false,
-  });
-  for (const node of topology.nodeIds) {
-    if (!graph.hasNode(node)) continue;
-    const attributes = graph.getNodeAttributes(node);
-    workerGraph.addNode(node, {
-      x: attributes.x,
-      y: attributes.y,
-      size: attributes.size,
-      fixed: attributes.fixed,
-    });
-  }
-  for (const edge of topology.edgeKeys) {
-    if (!graph.hasEdge(edge)) continue;
-    const source = graph.source(edge);
-    const target = graph.target(edge);
-    if (!workerGraph.hasNode(source) || !workerGraph.hasNode(target)) continue;
-    workerGraph.addDirectedEdgeWithKey(edge, source, target, {
-      weight: forceAtlasEdgeWeight(attraction),
-    });
-  }
-
-  const supervisor = new FA2LayoutSupervisor<WorkerNodeAttributes, WorkerEdgeAttributes>(
-    workerGraph,
-    { settings: forceAtlasSettings(workerGraph.order, dispersion) },
-  );
-  const workerNodeIds = workerGraph.nodes();
-  const workerNodeIndexes = new Map(workerNodeIds.map((node, index) => [node, index]));
-  const workerPositions = new Float32Array(workerNodeIds.length * 2);
-  const lastSyncedPositions = new Float32Array(workerNodeIds.length * 2);
-  workerNodeIds.forEach((node, index) => {
-    const offset = index * 2;
-    const attributes = workerGraph.getNodeAttributes(node);
-    workerPositions[offset] = attributes.x;
-    workerPositions[offset + 1] = attributes.y;
-    lastSyncedPositions[offset] = attributes.x;
-    lastSyncedPositions[offset + 1] = attributes.y;
-  });
+  let currentTopology = topology;
+  let matrices = buildForceAtlasMatrices(graph, currentTopology, attraction);
+  let workerNodeIds = matrices.nodeIds;
+  let workerNodeIndexes = matrices.nodeIndexes;
+  let nodeMatrix: Float32Array | null = matrices.nodes;
+  let edgeMatrix: Float32Array | null = matrices.edges;
+  let workerPositions = new Float32Array(workerNodeIds.length * 2);
+  let lastSyncedPositions = new Float32Array(workerNodeIds.length * 2);
+  let simulationWorker: Worker | null = null;
+  let computeTimer: number | undefined;
   let syncTimer: number | undefined;
+  let running = false;
+  let inFlight = false;
+  let generation = 0;
+  let mustSendEdges = true;
 
-  const syncPositions = (): number => {
-    let totalMovement = 0;
-    let measuredNodes = 0;
-    workerGraph.forEachNode((node, attributes) => {
-      const index = workerNodeIndexes.get(node);
-      if (index === undefined) return;
+  const seedPositionBuffers = (): void => {
+    workerNodeIds.forEach((node, index) => {
+      const attributes = graph.getNodeAttributes(node);
       const offset = index * 2;
-      const previousX = lastSyncedPositions[offset] ?? attributes.x;
-      const previousY = lastSyncedPositions[offset + 1] ?? attributes.y;
       workerPositions[offset] = attributes.x;
       workerPositions[offset + 1] = attributes.y;
       lastSyncedPositions[offset] = attributes.x;
       lastSyncedPositions[offset + 1] = attributes.y;
-      totalMovement += Math.hypot(attributes.x - previousX, attributes.y - previousY);
+    });
+  };
+  seedPositionBuffers();
+
+  const syncPositions = (): number => {
+    let totalMovement = 0;
+    let measuredNodes = 0;
+    workerNodeIds.forEach((node, index) => {
+      if (!graph.hasNode(node)) return;
+      const offset = index * 2;
+      const attributes = graph.getNodeAttributes(node);
+      const nextX = workerPositions[offset] ?? attributes.x;
+      const nextY = workerPositions[offset + 1] ?? attributes.y;
+      const previousX = lastSyncedPositions[offset] ?? nextX;
+      const previousY = lastSyncedPositions[offset + 1] ?? nextY;
+      lastSyncedPositions[offset] = nextX;
+      lastSyncedPositions[offset + 1] = nextY;
+      totalMovement += Math.hypot(nextX - previousX, nextY - previousY);
       measuredNodes += 1;
     });
 
@@ -415,30 +458,129 @@ function createWorkerLayoutController(
   const scheduleSync = (averageMovement = Number.POSITIVE_INFINITY): void => {
     syncTimer = window.setTimeout(() => {
       syncTimer = undefined;
-      if (!supervisor.isRunning()) return;
+      if (!running) return;
       scheduleSync(syncPositions());
-    }, workerPositionSyncMs(workerGraph.order, averageMovement));
+    }, workerPositionSyncMs(workerNodeIds.length, averageMovement));
+  };
+
+  const clearComputeTimer = (): void => {
+    window.clearTimeout(computeTimer);
+    computeTimer = undefined;
+  };
+
+  const terminateSimulationWorker = (): void => {
+    clearComputeTimer();
+    generation += 1;
+    simulationWorker?.terminate();
+    simulationWorker = null;
+    inFlight = false;
+  };
+
+  const captureWorkerPositions = (returnedNodes: Float32Array): void => {
+    workerNodeIds.forEach((_node, index) => {
+      const matrixOffset = index * FORCE_ATLAS_NODE_STRIDE;
+      const positionOffset = index * 2;
+      workerPositions[positionOffset] = returnedNodes[matrixOffset] ?? 0;
+      workerPositions[positionOffset + 1] = returnedNodes[matrixOffset + 1] ?? 0;
+    });
+  };
+
+  const ensureSimulationWorker = (): Worker => {
+    if (simulationWorker) return simulationWorker;
+    const nextWorker = new Worker(new URL('./forceAtlasWorker.ts', import.meta.url), {
+      type: 'module',
+    });
+    nextWorker.onmessage = ({ data }: MessageEvent<ForceAtlasWorkerResponse>): void => {
+      if (data.generation !== generation) return;
+      inFlight = false;
+      nodeMatrix = data.nodes;
+      captureWorkerPositions(data.nodes);
+      if (!running) return;
+      computeTimer = window.setTimeout(
+        dispatchIterations,
+        forceAtlasPublishDelayMs(workerNodeIds.length),
+      );
+    };
+    simulationWorker = nextWorker;
+    return nextWorker;
+  };
+
+  const dispatchIterations = (): void => {
+    computeTimer = undefined;
+    if (!running || inFlight || !nodeMatrix) return;
+    const nextWorker = ensureSimulationWorker();
+    const transferredNodes = nodeMatrix;
+    nodeMatrix = null;
+    const request = {
+      generation,
+      iterations: forceAtlasIterationsPerPublish(workerNodeIds.length),
+      settings: forceAtlasSettings(workerNodeIds.length, dispersion),
+      nodes: transferredNodes,
+      ...(mustSendEdges && edgeMatrix ? { edges: edgeMatrix } : {}),
+    };
+    const transfers: Transferable[] = [transferredNodes.buffer];
+    if (request.edges) {
+      transfers.push(request.edges.buffer);
+      edgeMatrix = null;
+      mustSendEdges = false;
+    }
+    inFlight = true;
+    nextWorker.postMessage(request, transfers);
+  };
+
+  const rebuildSimulation = (): void => {
+    matrices = buildForceAtlasMatrices(graph, currentTopology, attraction);
+    workerNodeIds = matrices.nodeIds;
+    workerNodeIndexes = matrices.nodeIndexes;
+    nodeMatrix = matrices.nodes;
+    edgeMatrix = matrices.edges;
+    workerPositions = new Float32Array(workerNodeIds.length * 2);
+    lastSyncedPositions = new Float32Array(workerNodeIds.length * 2);
+    mustSendEdges = true;
+    seedPositionBuffers();
+  };
+
+  const updateWorkerTopology = (nextTopology: LayoutTopology): void => {
+    if (
+      nextTopology.key === currentTopology.key &&
+      nextTopology.nodeIds.size === currentTopology.nodeIds.size &&
+      nextTopology.edgeKeys.size === currentTopology.edgeKeys.size
+    ) return;
+    syncPositions();
+    terminateSimulationWorker();
+    currentTopology = nextTopology;
+    rebuildSimulation();
+    if (running) dispatchIterations();
   };
 
   return {
-    isRunning: () => supervisor.isRunning(),
+    isRunning: () => running,
     start: () => {
-      if (supervisor.isRunning()) return;
-      supervisor.start();
+      if (running) return;
+      running = true;
+      if (!nodeMatrix) rebuildSimulation();
+      dispatchIterations();
       scheduleSync();
     },
     stop: () => {
-      supervisor.stop();
+      if (!running) return;
+      running = false;
       window.clearTimeout(syncTimer);
       syncTimer = undefined;
       syncPositions();
+      terminateSimulationWorker();
+      rebuildSimulation();
     },
     kill: () => {
+      running = false;
       window.clearTimeout(syncTimer);
       syncTimer = undefined;
       syncPositions();
-      supervisor.kill();
+      terminateSimulationWorker();
+      nodeMatrix = null;
+      edgeMatrix = null;
     },
+    updateTopology: updateWorkerTopology,
   };
 }
 
@@ -751,6 +893,56 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     return true;
   };
 
+  const monitorLayoutSettlement = (
+    layout: LayoutController,
+    topology: LayoutTopology,
+  ): void => {
+    window.clearTimeout(settleTimerRef.current);
+    let previousPositions = new Map<string, { x: number; y: number }>();
+    for (const node of topology.nodeIds) {
+      if (!graphRef.current.hasNode(node)) continue;
+      const attributes = graphRef.current.getNodeAttributes(node);
+      previousPositions.set(node, { x: attributes.x, y: attributes.y });
+    }
+    let stableSamples = 0;
+    const startedAt = performance.now();
+    const monitorSettlement = (): void => {
+      if (layoutRef.current !== layout || !layout.isRunning()) {
+        settleTimerRef.current = undefined;
+        return;
+      }
+      let totalMovement = 0;
+      let measuredNodes = 0;
+      const nextPositions = new Map<string, { x: number; y: number }>();
+      for (const node of topology.nodeIds) {
+        if (!graphRef.current.hasNode(node)) continue;
+        const attributes = graphRef.current.getNodeAttributes(node);
+        const next = { x: attributes.x, y: attributes.y };
+        const previous = previousPositions.get(node);
+        if (previous) {
+          totalMovement += Math.hypot(next.x - previous.x, next.y - previous.y);
+          measuredNodes += 1;
+        }
+        nextPositions.set(node, next);
+      }
+      previousPositions = nextPositions;
+      const averageMovement = measuredNodes > 0 ? totalMovement / measuredNodes : 0;
+      stableSamples = averageMovement < 0.003 ? stableSamples + 1 : 0;
+
+      if (stableSamples >= 6 || performance.now() - startedAt >= 5000) {
+        layout.stop();
+        if (layoutRef.current === layout) {
+          rememberLayoutPositions(topology.key, topology.nodeIds);
+          onLayoutStateChange(false);
+        }
+        settleTimerRef.current = undefined;
+        return;
+      }
+      settleTimerRef.current = window.setTimeout(monitorSettlement, 120);
+    };
+    settleTimerRef.current = window.setTimeout(monitorSettlement, 120);
+  };
+
   const rebuildLayout = (monitor = true, reuseCached = false): void => {
     window.clearTimeout(settleTimerRef.current);
     settleTimerRef.current = undefined;
@@ -785,47 +977,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     layout.start();
 
     if (!monitor) return;
-
-    let previousPositions = new Map<string, { x: number; y: number }>();
-    for (const node of activeLayoutNodeIdsRef.current) {
-      if (!graph.hasNode(node)) continue;
-      const attributes = graph.getNodeAttributes(node);
-      previousPositions.set(node, { x: attributes.x, y: attributes.y });
-    }
-    let stableSamples = 0;
-    const startedAt = performance.now();
-    const monitorSettlement = (): void => {
-      if (layoutRef.current !== layout || !layout.isRunning()) return;
-      let totalMovement = 0;
-      let measuredNodes = 0;
-      const nextPositions = new Map<string, { x: number; y: number }>();
-      for (const node of activeLayoutNodeIdsRef.current) {
-        if (!graph.hasNode(node)) continue;
-        const attributes = graph.getNodeAttributes(node);
-        const next = { x: attributes.x, y: attributes.y };
-        const previous = previousPositions.get(node);
-        if (previous) {
-          totalMovement += Math.hypot(next.x - previous.x, next.y - previous.y);
-          measuredNodes += 1;
-        }
-        nextPositions.set(node, next);
-      }
-      previousPositions = nextPositions;
-      const averageMovement = measuredNodes > 0 ? totalMovement / measuredNodes : 0;
-      stableSamples = averageMovement < 0.003 ? stableSamples + 1 : 0;
-
-      if (stableSamples >= 6 || performance.now() - startedAt >= 5000) {
-        layout.stop();
-        if (layoutRef.current === layout) {
-          rememberLayoutPositions(topology.key, topology.nodeIds);
-          onLayoutStateChange(false);
-        }
-        settleTimerRef.current = undefined;
-        return;
-      }
-      settleTimerRef.current = window.setTimeout(monitorSettlement, 120);
-    };
-    settleTimerRef.current = window.setTimeout(monitorSettlement, 120);
+    monitorLayoutSettlement(layout, topology);
   };
   restartLayoutRef.current = () => rebuildLayout(!buildingRef.current);
 
@@ -1171,7 +1323,18 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       if (!step) {
         buildingRef.current = false;
         buildTimerRef.current = undefined;
-        rebuildLayout(true);
+        const activeLayout = layoutRef.current;
+        if (!pausedRef.current && usesWorkerLayout(graph.order) && activeLayout?.updateTopology) {
+          const topology = resolveLayoutTopology();
+          activeLayout.updateTopology(topology);
+          activeLayoutKeyRef.current = topology.key;
+          activeLayoutNodeIdsRef.current = topology.nodeIds;
+          if (!activeLayout.isRunning()) activeLayout.start();
+          onLayoutStateChange(true);
+          monitorLayoutSettlement(activeLayout, topology);
+        } else {
+          rebuildLayout(true);
+        }
         return;
       }
       const role = roleFor(view, step.user.id, activeSubjectIds);
@@ -1199,12 +1362,25 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       graph.addNode(step.user.id, attributes);
       for (const edge of incidentEdges.get(step.user.id) ?? []) syncEdge(edge);
       const shouldStartLayout = graph.order >= 2 && !layoutRef.current?.isRunning();
-      const shouldRefreshWorker = graph.order === EXACT_LAYOUT_NODE_LIMIT + 1 || (
+      const shouldSwitchToWorker = graph.order === EXACT_LAYOUT_NODE_LIMIT + 1;
+      const shouldIncrementWorker = (
         usesWorkerLayout(graph.order) &&
         graph.order % WORKER_LAYOUT_REFRESH_BATCH === 0
       );
-      if (!pausedRef.current && (shouldStartLayout || shouldRefreshWorker)) {
-        rebuildLayout(false);
+      if (!pausedRef.current) {
+        if (shouldStartLayout || shouldSwitchToWorker) {
+          rebuildLayout(false);
+        } else if (shouldIncrementWorker) {
+          const topology = resolveLayoutTopology();
+          const activeLayout = layoutRef.current;
+          if (activeLayout?.updateTopology) {
+            activeLayout.updateTopology(topology);
+            activeLayoutKeyRef.current = topology.key;
+            activeLayoutNodeIdsRef.current = topology.nodeIds;
+          } else {
+            rebuildLayout(false);
+          }
+        }
       }
       stepIndex += 1;
       onBuildProgress(graph.order);

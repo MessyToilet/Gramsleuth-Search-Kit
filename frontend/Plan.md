@@ -351,7 +351,7 @@ Plain text without operators should act as user search rather than a syntax erro
 Use two layout tiers behind one `LayoutController` interface:
 
 1. **Interactive force tier** for graphs below a profiled complexity threshold. Use the custom animation-frame controller with inverse-square repulsion only between pairs without a displayed edge, one-way spring attraction on connected pairs, damping, bounded per-frame movement, and no center gravity so connected nodes cluster while unrelated components spread. Cache indexed topology between mutations and reuse packed typed arrays for positions, velocity, force, edge indexes, and connected-pair flags.
-2. **Large graph tier** above 180 visible nodes. Use ForceAtlas2 in a worker with Barnes-Hut optimization and `adjustSizes: true`. Its recursive spatial grouping approximates distant forces without comparing every node pair on the rendering thread. Map the attraction control to edge weight so connected pairs retain a net pull while the worker approximates scalable repulsion. Progressive construction refreshes the worker graph every 120 nodes. Reuse packed sync buffers and adapt worker-to-renderer position copies from 80–400 ms according to graph size and movement, with an immediate final sync.
+2. **Large graph tier** above 180 visible nodes. Use ForceAtlas2 in a controlled worker with Barnes-Hut optimization. Its recursive spatial grouping approximates distant forces without comparing every node pair on the rendering thread. Relax Barnes-Hut theta from 0.5 toward 1 as graph size grows and disable collision-size adjustment above 2,500 nodes. Map the attraction control to edge weight so connected pairs retain a net pull while the worker approximates scalable repulsion. Collapse reciprocal arrows to one weighted physics spring while keeping both directed rendered edges. Keep one layout controller after the tier transition, refreshing compact topology matrices every 120 progressive nodes and once for the final partial batch. Run 1–8 iterations per published worker result with an 8–66 ms size-aware yield, reuse packed sync buffers, and adapt worker-to-renderer position copies from 80–400 ms according to graph size and movement, with an immediate final sync.
 
 Regular, No Interconnections, Only Interconnections, and Clean resolve their own
 visible layout topology. Switching modes cancels the obsolete controller,
@@ -681,6 +681,10 @@ Deliverables:
 - Add the ForceAtlas2 worker fallback and threshold switch. **Implemented at 180 visible nodes.**
 - Cache indexed exact-layout topology, reuse packed force buffers, and adapt
   packed worker position sync to graph size and motion. **Implemented.**
+- Batch 1–8 ForceAtlas2 iterations per worker publication, add size-aware CPU
+  yields and Barnes-Hut accuracy, and collapse reciprocal physics edges. **Implemented.**
+- Refresh progressive large-graph topology matrices every 120 nodes while
+  reusing the controller through final settlement. **Implemented.**
 - Add convergence/settle lifecycle, reheat triggers, layout status, and pause/resume. **Implemented; reduced-motion handling remains.**
 - Add dispersion, attraction, and node-size controls with reset behavior and preference persistence. **Implemented.**
 - Profile real sample graphs and tune thresholds/presets.
@@ -891,7 +895,7 @@ The frontend is complete for version 1 when all of the following are true:
 
 | Risk | Mitigation |
 |---|---|
-| Organic force layout becomes expensive on dense complete graphs | The exact tier caches indexed topology, reuses packed buffers, and stops at 180 visible nodes; larger views use a recursively grouped Barnes-Hut ForceAtlas2 worker, 120-node progressive refreshes, adaptive 80–400 ms packed position sync, and automatic settlement. Profile the threshold and cadence on real snapshots. |
+| Organic force layout becomes expensive on dense complete graphs | The exact tier caches indexed topology, reuses packed buffers, and stops at 180 visible nodes; larger views preserve one controller, refresh topology matrices every 120 nodes, collapse reciprocal physics springs, batch worker publications with size-aware yields and Barnes-Hut accuracy, use adaptive 80–400 ms packed position sync, and settle automatically. Profile the threshold and cadence on real snapshots. |
 | Set-query result users do not explain why they matched | Return directed evidence edges with every graph-query page and merge them before display |
 | Frontend SQL generation produces incorrect escaping or stale data | Generate SQL on the backend after re-querying canonical records |
 | Exported subgraph is mistaken for full relationship history | Use standalone export tables and explicit subset/query/truncation metadata |
