@@ -10,7 +10,7 @@ import {
   importSnapshot,
   searchUsers,
 } from './api';
-import type { GraphCanvasHandle } from './GraphCanvas';
+import type { GraphCanvasHandle, GraphPositionSnapshot } from './GraphCanvas';
 import { GraphCanvas } from './GraphCanvas';
 import type { GraphView, InterconnectionMode, RelationshipLayerLabel, SnapshotPreview, User } from './domain';
 import { INTERCONNECTIONS_LAYER, relationshipLayerKey, userLabel } from './domain';
@@ -51,7 +51,8 @@ interface SnapshotCandidate {
   readonly value: SnapshotPreview;
 }
 
-interface GraphHistoryEntry {
+interface GraphStateHistoryEntry {
+  readonly kind: 'graph-state';
   readonly view: GraphView;
   readonly selectedId: string | null;
   readonly selectedIds: readonly string[];
@@ -69,7 +70,19 @@ interface GraphHistoryEntry {
   readonly activeLayerSubjectIds: readonly string[];
 }
 
+interface NodeMoveHistoryEntry {
+  readonly kind: 'node-move';
+  readonly positions: GraphPositionSnapshot;
+}
+
+type GraphHistoryEntry = GraphStateHistoryEntry | NodeMoveHistoryEntry;
+
 type CommandMode = 'search' | 'build';
+
+const SET_EQUATION_EXAMPLES = [
+  'following(@alice) & following(@bob)',
+  'followers(@alice) - followers(@bob)',
+] as const;
 
 function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (
@@ -153,6 +166,7 @@ function cleanScopeForSelection(
 export default function App() {
   const graphRef = useRef<GraphCanvasHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const commandInputRef = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<GraphView>(() => emptyGraphView());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -270,6 +284,7 @@ export default function App() {
     historyRef.current = [
       ...historyRef.current.slice(-49),
       {
+        kind: 'graph-state',
         view: viewRef.current,
         selectedId: selectedIdRef.current,
         selectedIds: [...selectedIdsRef.current],
@@ -286,6 +301,14 @@ export default function App() {
         recursionDepth: recursionDepthRef.current,
         activeLayerSubjectIds: [...activeLayerSubjectIdsRef.current],
       },
+    ];
+  }, []);
+
+  const rememberNodeMovement = useCallback((positions: GraphPositionSnapshot): void => {
+    if (positions.length === 0) return;
+    historyRef.current = [
+      ...historyRef.current.slice(-49),
+      { kind: 'node-move', positions },
     ];
   }, []);
 
@@ -321,6 +344,11 @@ export default function App() {
   const undoGraphOperation = useCallback((): void => {
     const previous = historyRef.current.pop();
     if (!previous) return;
+    if (previous.kind === 'node-move') {
+      graphRef.current?.restoreNodePositions(previous.positions);
+      setNotice({ kind: 'info', message: 'Undid the last node movement.' });
+      return;
+    }
     viewRef.current = previous.view;
     selectedIdRef.current = previous.selectedId;
     const selected = new Set(previous.selectedIds);
@@ -837,9 +865,6 @@ export default function App() {
     setNotice(null);
     try {
       if (looksLikeSetExpression(sourceCommand)) {
-        if (commandMode === 'build') {
-          throw new Error('Build mode needs one user. Choose a username, Instagram ID, or name.');
-        }
         await executeEquation(sourceCommand);
         rememberSearch(searchText);
         return;
@@ -1186,6 +1211,7 @@ export default function App() {
             onSelect={selectNode}
             onLayoutStateChange={onLayoutStateChange}
             onBuildProgress={onBuildProgress}
+            onNodeMoveStart={rememberNodeMovement}
           />
 
           {view.users.length === 0 && (
@@ -1268,6 +1294,7 @@ export default function App() {
             <div className="command-input-row">
               <span className="prompt-mark">›</span>
               <input
+                ref={commandInputRef}
                 autoFocus
                 value={command}
                 onChange={(event) => {
@@ -1301,8 +1328,8 @@ export default function App() {
                     void executeCommand();
                   }
                 }}
-                placeholder={commandMode === 'build' ? 'Choose root by @username, Instagram ID, or name…' : 'Search @username, Instagram ID, name, or set equation…'}
-                aria-label={commandMode === 'build' ? 'Choose a root user' : 'Search users or enter a set equation'}
+                placeholder={commandMode === 'build' ? 'Choose root or enter a set equation…' : 'Search @username, Instagram ID, name, or set equation…'}
+                aria-label={commandMode === 'build' ? 'Choose a root user or enter a set equation' : 'Search users or enter a set equation'}
                 aria-controls="user-search-results"
                 aria-activedescendant={activeSuggestionIndex >= 0 ? `user-suggestion-${activeSuggestionIndex}` : undefined}
               />
@@ -1342,12 +1369,24 @@ export default function App() {
                 </div>
               </div>
             )}
-            {commandMode === 'search' && <div className="command-help">
+            <div className="command-help">
               <div><b>Set equation examples</b></div>
-              <code>following(@alice) & following(@bob)</code>
-              <code>followers(@alice) - followers(@bob)</code>
+              {SET_EQUATION_EXAMPLES.map((example) => (
+                <button
+                  type="button"
+                  key={example}
+                  onClick={() => {
+                    setCommand(example);
+                    setSuggestions([]);
+                    setActiveSuggestionIndex(-1);
+                    window.requestAnimationFrame(() => commandInputRef.current?.focus());
+                  }}
+                >
+                  <code>{example}</code>
+                </button>
+              ))}
               <p>Use one direction and one operator per Version 1 equation: <b>| union</b>, <b>& intersection</b>, or <b>− difference</b>.</p>
-            </div>}
+            </div>
           </section>
         </div>
       )}

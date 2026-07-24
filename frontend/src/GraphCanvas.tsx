@@ -628,8 +628,11 @@ export interface GraphCanvasHandle {
   fit(): void;
   focusNode(nodeId: string): void;
   restartLayout(): void;
+  restoreNodePositions(positions: GraphPositionSnapshot): void;
   exportPng(): Promise<void>;
 }
+
+export type GraphPositionSnapshot = readonly (readonly [string, number, number])[];
 
 interface GraphCanvasProps {
   readonly view: GraphView;
@@ -658,6 +661,15 @@ interface GraphCanvasProps {
   ) => void;
   readonly onLayoutStateChange: (running: boolean) => void;
   readonly onBuildProgress: (renderedNodeCount: number) => void;
+  readonly onNodeMoveStart: (positions: GraphPositionSnapshot) => void;
+}
+
+function captureNodePositions(graph: AppGraph): GraphPositionSnapshot {
+  return graph.nodes().map((node) => [
+    node,
+    graph.getNodeAttribute(node, 'x'),
+    graph.getNodeAttribute(node, 'y'),
+  ] as const);
 }
 
 function roleFor(
@@ -745,6 +757,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     onSelect,
     onLayoutStateChange,
     onBuildProgress,
+    onNodeMoveStart,
   },
   ref,
 ) {
@@ -1064,6 +1077,22 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       );
     },
     restartLayout: () => restartLayoutRef.current(),
+    restoreNodePositions: (positions) => {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = undefined;
+      layoutRef.current?.kill();
+      layoutRef.current = null;
+      for (const [node, x, y] of positions) {
+        if (!graphRef.current.hasNode(node)) continue;
+        graphRef.current.mergeNodeAttributes(node, { x, y });
+      }
+      layoutCacheRef.current.clear();
+      if (activeLayoutKeyRef.current) {
+        rememberLayoutPositions(activeLayoutKeyRef.current, activeLayoutNodeIdsRef.current);
+      }
+      onLayoutStateChange(false);
+      rendererRef.current?.refresh();
+    },
     exportPng: async () => {
       const renderer = rendererRef.current;
       if (!renderer) return;
@@ -1274,6 +1303,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     });
     rendererRef.current = renderer;
     let draggedNode: string | null = null;
+    let dragStartPositions: GraphPositionSnapshot | null = null;
+    let nodeMoveRecorded = false;
     let resumeLayoutAfterDrag = false;
 
     const onClickNode = ({ node, event }: SigmaNodeEventPayload): void => {
@@ -1291,6 +1322,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       original.preventDefault();
       payload.preventSigmaDefault();
       draggedNode = payload.node;
+      dragStartPositions = captureNodePositions(graph);
+      nodeMoveRecorded = false;
       resumeLayoutAfterDrag = Boolean(layoutRef.current?.isRunning());
       if (resumeLayoutAfterDrag) {
         window.clearTimeout(settleTimerRef.current);
@@ -1306,6 +1339,10 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       const original = payload.event.original;
       if (original instanceof MouseEvent) original.preventDefault();
       payload.preventSigmaDefault();
+      if (!nodeMoveRecorded && dragStartPositions) {
+        onNodeMoveStart(dragStartPositions);
+        nodeMoveRecorded = true;
+      }
       const position = renderer.viewportToGraph({
         x: payload.event.x,
         y: payload.event.y,
@@ -1319,6 +1356,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       if (event.button !== 1 || !draggedNode) return;
       event.preventDefault();
       draggedNode = null;
+      dragStartPositions = null;
+      nodeMoveRecorded = false;
       container.style.removeProperty('cursor');
       if (resumeLayoutAfterDrag && !pausedRef.current) {
         rebuildLayout(true);
@@ -1366,7 +1405,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       renderer.kill();
       rendererRef.current = null;
     };
-  }, [onLayoutStateChange, onSelect]);
+  }, [onLayoutStateChange, onNodeMoveStart, onSelect]);
 
   useEffect(() => {
     const graph = graphRef.current;

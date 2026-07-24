@@ -554,7 +554,9 @@ Basic workflow:
    root build. Up/Down and Enter work in both search modes, and successful
    user choices remain available under Recent searches when the palette reopens.
    Choosing one opens that user immediately rather than filling the input. The
-   list clears when the page is refreshed.
+   list clears when the page is refreshed. Set-equation examples are clickable
+   presets in both Space search and the landing-page root chooser; either palette
+   can execute the loaded equation.
 5. Choose **Show all** to progressively render every current user and active
    connection. The lower-left node count includes the percentage of the total
    network that has been built so far.
@@ -578,7 +580,9 @@ Basic workflow:
    **Save image** for the current graph camera view.
 9. The footer shows the `Ctrl+Z`/`Cmd+Z` hint. Press the shortcut
    outside text fields to undo the most recent graph search, selection/group
-   change, Clean step, expansion, relationship layer, or interconnection option.
+   change, Clean step, expansion, relationship layer, interconnection option,
+   or middle-button node movement. Node movement restores the complete pre-drag
+   position snapshot and stops the active physics pass.
    Snapshot imports are database mutations and are
    not undone.
 

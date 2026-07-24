@@ -171,7 +171,9 @@ session-only and clears when the page is refreshed. If the user is
 not already visible, the app builds outward from that user. Followers and
 Following lists automatically retrieve all backend pages, and **Show all**
 progressively renders the complete cached graph. The same palette accepts
-same-direction set equations:
+same-direction set equations. The examples are clickable and load directly into
+the input in both general Search and the landing-page **Choose a root user**
+chooser; the root chooser can execute the loaded equation as the initial view:
 
 ```text
 following(@alice) & following(@bob)
@@ -283,7 +285,8 @@ complete loaded lists by username, name, or Instagram ID without capping them.
 `Ctrl+Z`/`Cmd+Z` prevents browser navigation and restores the previous graph
 view state, including node/group selection, Clean scope, reciprocal coloring,
 reciprocal-group names/custom colors/outlines, interconnection mode/strength,
-recursion depth, and relationship expansions.
+recursion depth, relationship expansions, and the complete node-position
+snapshot from the most recent middle-button drag.
 
 ## Database deployment modes
 

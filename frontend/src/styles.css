@@ -1312,6 +1312,22 @@ dd {
 
 .command-help b { color: #9daca6; }
 .command-help code { color: #8fb9ae; font-size: 10px; }
+.command-help button {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid #26342f;
+  border-radius: 6px;
+  color: #8fb9ae;
+  background: #0d1412;
+  cursor: pointer;
+  text-align: left;
+}
+.command-help button:hover,
+.command-help button:focus-visible {
+  border-color: #53635d;
+  background: #17201d;
+  outline: none;
+}
 .command-help p { margin: 3px 0 0; line-height: 1.5; }
 
 .snapshot-dialog {

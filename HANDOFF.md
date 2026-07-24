@@ -277,7 +277,9 @@ provider-specific repositories.
   Up to ten successful user choices remain as session-only username or ID
   shortcuts. Choosing one immediately focuses that user instead of copying its
   text into the input. Set equations remain directly executable history items,
-  and all history clears on refresh.
+  and all history clears on refresh. Equation examples are clickable input
+  presets in both Search and the landing-page root chooser, and either palette
+  can execute the loaded equation.
 - Keeps Followers, Following, and Mutual controls in the header as
   relationship-layer toggles immediately left of Clear. They operate across the
   complete multi-node selection, or all displayed nodes when no selection is
@@ -351,7 +353,9 @@ provider-specific repositories.
   complete cached network in the lower-left status bar. The layout status also
   reports what percentage of the current view has reached Sigma/Graphology.
 - Supports `Ctrl+Z`/`Cmd+Z` graph-view undo for searches, selections, reciprocal
-  colors, nested Clean scopes, renderer options, expansions, and layer toggles.
+  colors, nested Clean scopes, renderer options, expansions, layer toggles, and
+  full pre-drag node-position snapshots. A position restore stops the active
+  physics pass so it is not immediately overwritten.
   It prevents browser navigation while preserving native text undo and never rolling back snapshot
   database imports.
 - Supports same-direction set equations with one operator: union (`|`),

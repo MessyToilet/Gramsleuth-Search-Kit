@@ -889,6 +889,8 @@ The frontend is complete for version 1 when all of the following are true:
 - Choosing a recent-user shortcut immediately focuses that user without filling
   the command input first.
 - The palette accepts documented set equations and executes them server-side.
+  Equation examples are clickable presets in both general Search and the
+  landing-page root chooser, which can use an equation as the initial view.
 - The current displayed graph can be downloaded as a standalone SQLite SQL file.
 - The current graph camera view can be saved as PNG.
 - A local snapshot can be previewed, validated, confirmed, and imported through the existing transactional backend.
@@ -909,6 +911,8 @@ The frontend is complete for version 1 when all of the following are true:
   clicks, and narrows when another reciprocal group is selected; Fit and center
   derive their bounds from that temporary visible subset. SQL export
   remains implemented without a header control.
+- Ctrl+Z restores the complete pre-drag node-position snapshot for the most
+  recent middle-button movement and stops physics from overwriting the restore.
 - Every eligible username is considered for rendering, uses a persistent white backing capsule, and the
   empty-panel direction hints are enlarged for stronger use of the available space.
 - Permanent Instagram IDs remain exact strings from database through UI and export.
