@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { GraphView, User } from './domain';
 import { relationshipLayerKey } from './domain';
-import { recursiveBuildView, relationshipLayerView } from './graphView';
+import {
+  recursiveBuildView,
+  relationshipLayerView,
+  relationshipSubjectsAfterExpansion,
+} from './graphView';
 
 function user(id: string, username: string): User {
   return {
@@ -77,6 +81,13 @@ describe('relationship layer views', () => {
         layers: [relationshipLayerKey(alice.id, 'mutual')],
       },
     ]);
+  });
+
+  it('promotes only explicitly selected relationship targets to Subjects', () => {
+    expect([...relationshipSubjectsAfterExpansion(new Set([alice.id]), [bob.id, carol.id], false)])
+      .toEqual([alice.id]);
+    expect([...relationshipSubjectsAfterExpansion(new Set([alice.id]), [bob.id, carol.id], true)])
+      .toEqual([alice.id, bob.id, carol.id]);
   });
 
   it('builds breadth-first to the requested depth without making leaf nodes subjects', () => {

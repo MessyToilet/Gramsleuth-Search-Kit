@@ -3,7 +3,7 @@ import { DirectedGraph } from 'graphology';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import Sigma from 'sigma';
 import { drawDiscNodeHover, EdgeArrowProgram, EdgeRectangleProgram } from 'sigma/rendering';
-import type { SigmaNodeEventPayload } from 'sigma/types';
+import type { SigmaNodeEventPayload, SigmaStageEventPayload } from 'sigma/types';
 
 import type {
   GraphEdgeAttributes,
@@ -19,6 +19,7 @@ import {
   connectedSelectionColor,
   connectedSelectionsFor,
   followEdgeKey,
+  reciprocalEdgeKeysWithin,
 } from './interconnections';
 import { clearGraphAtomically } from './graphReconcile';
 import type { GraphForceSettings } from './layout';
@@ -732,6 +733,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   const layoutRef = useRef<LayoutController | null>(null);
   const selectedRef = useRef<string | null>(selectedId);
   const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
+  const reciprocalSelectionOperatorRef = useRef<ConnectedSelectionOperator>(
+    reciprocalSelectionOperator,
+  );
   const interconnectionModeRef = useRef<InterconnectionMode>(interconnectionMode);
   const interconnectionStrengthRef = useRef(interconnectionStrength);
   const cleanModeRef = useRef(cleanMode);
@@ -782,6 +786,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         nodeIds.add(edge.followerId);
         nodeIds.add(edge.followedId);
       }
+      for (const edgeKey of reciprocalEdgeKeysWithin(view.edges, nodeIds)) {
+        edgeKeys.add(edgeKey);
+      }
     }
     return { active: layerKeys.size > 0, nodeIds, edgeKeys };
   }, [mutualSubjectIds, view.edges]);
@@ -802,6 +809,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
   selectedRef.current = selectedId;
   selectedIdsRef.current = selectedIds;
+  reciprocalSelectionOperatorRef.current = reciprocalSelectionOperator;
   interconnectionModeRef.current = interconnectionMode;
   interconnectionStrengthRef.current = interconnectionStrength;
   cleanModeRef.current = cleanMode;
@@ -836,7 +844,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       if (!nodeIds.has(source) || !nodeIds.has(target)) return;
       if (mutual.active && !mutual.edgeKeys.has(edge)) return;
       const layers = attributes.layers ?? [];
-      const regularConnection = layers.length === 0 || layers.some(
+      const regularConnection = mutual.active || layers.length === 0 || layers.some(
         (layer) => layer !== INTERCONNECTIONS_LAYER,
       );
       if (mode === 'only' && !analysis.edgeKeys.has(edge)) return;
@@ -1048,7 +1056,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       }
       const layers = attributes.layers ?? [];
       const triangleEdge = interconnectionAnalysisRef.current.edgeKeys.has(edge);
-      const regularConnection = layers.length === 0 || layers.some(
+      const regularConnection = (
+        mutualFilterRef.current.active && mutualFilterRef.current.edgeKeys.has(edge)
+      ) || layers.length === 0 || layers.some(
         (layer) => layer !== INTERCONNECTIONS_LAYER,
       );
       const mode = cleanModeRef.current ? 'regular' : interconnectionModeRef.current;
@@ -1067,6 +1077,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       antiAliasingFeather: 1,
       enableCameraRotation: false,
       minCameraRatio: 0.03,
+      doubleClickZoomingRatio: 1,
+      doubleClickZoomingDuration: 0,
       labelFont: 'Inter, ui-sans-serif, system-ui, sans-serif',
       labelWeight: '600',
       labelSize: 12,
@@ -1209,6 +1221,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
           };
         }
         if (activeNodes.size === 0) return visibleData;
+        if (reciprocalSelectionOperatorRef.current === 'intersection') {
+          return { ...visibleData, color: '#26312e', size: data.size * 0.55, zIndex: 0 };
+        }
         if (presentation === 'mutual' && (activeNodes.has(source) || activeNodes.has(target))) {
           return { ...visibleData, color: COLORS.mutual, size: data.size * 1.9, zIndex: 2 };
         }
@@ -1219,21 +1234,66 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       zIndex: true,
     });
     rendererRef.current = renderer;
+    let draggedNode: string | null = null;
+    let resumeLayoutAfterDrag = false;
 
     const onClickNode = ({ node, event }: SigmaNodeEventPayload): void => {
       const original = event.original;
-      const additive = original instanceof MouseEvent && original.shiftKey;
-      onSelect(node, additive, 'union');
+      const mouseEvent = original instanceof MouseEvent ? original : null;
+      if (mouseEvent?.ctrlKey) {
+        onSelect(node, true, 'intersection');
+      } else {
+        onSelect(node, Boolean(mouseEvent?.shiftKey), 'union');
+      }
     };
-    const onRightClickNode = (payload: SigmaNodeEventPayload): void => {
+    const onDownNode = (payload: SigmaNodeEventPayload): void => {
       const original = payload.event.original;
-      if (!(original instanceof MouseEvent) || !original.shiftKey) return;
+      if (!(original instanceof MouseEvent) || original.button !== 1) return;
       original.preventDefault();
       payload.preventSigmaDefault();
-      onSelect(payload.node, true, 'intersection');
+      draggedNode = payload.node;
+      resumeLayoutAfterDrag = Boolean(layoutRef.current?.isRunning());
+      if (resumeLayoutAfterDrag) {
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = undefined;
+        layoutRef.current?.kill();
+        layoutRef.current = null;
+        onLayoutStateChange(false);
+      }
+      container.style.cursor = 'grabbing';
     };
-    const onEnterNode = (): void => { container.style.cursor = 'pointer'; };
-    const onLeaveNode = (): void => { container.style.removeProperty('cursor'); };
+    const onMoveBody = (payload: SigmaStageEventPayload): void => {
+      if (!draggedNode || !graph.hasNode(draggedNode)) return;
+      const original = payload.event.original;
+      if (original instanceof MouseEvent) original.preventDefault();
+      payload.preventSigmaDefault();
+      const position = renderer.viewportToGraph({
+        x: payload.event.x,
+        y: payload.event.y,
+      });
+      graph.mergeNodeAttributes(draggedNode, {
+        x: position.x,
+        y: position.y,
+      });
+    };
+    const finishNodeDrag = (event: MouseEvent): void => {
+      if (event.button !== 1 || !draggedNode) return;
+      event.preventDefault();
+      draggedNode = null;
+      container.style.removeProperty('cursor');
+      if (resumeLayoutAfterDrag && !pausedRef.current) {
+        rebuildLayout(true);
+      } else if (activeLayoutKeyRef.current) {
+        rememberLayoutPositions(activeLayoutKeyRef.current, activeLayoutNodeIdsRef.current);
+      }
+      resumeLayoutAfterDrag = false;
+    };
+    const onEnterNode = (): void => {
+      if (!draggedNode) container.style.cursor = 'pointer';
+    };
+    const onLeaveNode = (): void => {
+      if (!draggedNode) container.style.removeProperty('cursor');
+    };
     const camera = renderer.getCamera();
     const updateEdgeDetail = (): void => {
       const simplified = camera.getState().ratio >= EDGE_LOD_CAMERA_RATIO;
@@ -1246,10 +1306,12 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     };
 
     renderer.on('clickNode', onClickNode);
-    renderer.on('rightClickNode', onRightClickNode);
+    renderer.on('downNode', onDownNode);
+    renderer.on('moveBody', onMoveBody);
     renderer.on('enterNode', onEnterNode);
     renderer.on('leaveNode', onLeaveNode);
     camera.on('updated', updateEdgeDetail);
+    window.addEventListener('mouseup', finishNodeDrag);
     updateEdgeDetail();
 
     return () => {
@@ -1260,6 +1322,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       settleTimerRef.current = undefined;
       layoutRef.current?.kill();
       layoutRef.current = null;
+      window.removeEventListener('mouseup', finishNodeDrag);
       camera.off('updated', updateEdgeDetail);
       renderer.kill();
       rendererRef.current = null;

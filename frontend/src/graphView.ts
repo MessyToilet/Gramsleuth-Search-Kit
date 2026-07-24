@@ -125,6 +125,19 @@ export function relationshipLayerView(
   };
 }
 
+/** Only explicitly selected relationship targets are promoted to Subjects. */
+export function relationshipSubjectsAfterExpansion(
+  current: ReadonlySet<string>,
+  targetIds: Iterable<string>,
+  explicitlySelected: boolean,
+): ReadonlySet<string> {
+  const next = new Set(current);
+  if (explicitlySelected) {
+    for (const targetId of targetIds) next.add(targetId);
+  }
+  return next;
+}
+
 export interface RecursiveBuildResult {
   readonly view: GraphView;
   readonly expandedLayers: ReadonlySet<string>;

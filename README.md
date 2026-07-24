@@ -183,15 +183,17 @@ Version 1 supports one direction and one operator per equation. Set operations
 execute in the backend. The frontend walks every `/api/v1/graph/view` result
 page, then displays only the result users and nodes participating in their
 current directed evidence edges. Escape clears the current selection and Ctrl+A
-selects every displayed Subject. Shift+left-click toggles additional nodes and
-shows the union of their reciprocal groups; Shift+right-click toggles a node and
+selects every displayed Subject. Shift+click toggles additional nodes and
+shows the union of their reciprocal groups; Ctrl+click toggles a node and
 shows only reciprocal groups shared by every selected node. The header relationship layer applies to that selection, or to
 all displayed nodes when nothing is selected. Following means users the subject
 follows; Followers means users who follow the subject; Mutual filters the canvas
-to pairs with edges in both directions and turns off Followers and Following for
+to pairs with edges in both directions, includes reciprocal links among mutual
+neighbors so their triangles form, and turns off Followers and Following for
 the same scope. Collapsing a layer also removes nodes
 that are no longer retained by another visible relationship. Any user owning an
-active relationship layer is rendered in yellow as a Subject.
+active relationship layer is rendered in yellow as a Subject when that user was
+an explicit selection target. The all-node fallback does not promote generated neighbors.
 
 Interconnections are shown by default. The empty inspector offers **Regular
 view**, **Only interconnections**, and **No interconnections** without rebuilding the graph or resetting established node
@@ -201,7 +203,11 @@ raised to isolate groups of at least 4, 5, or more users. Only interconnections
 displays only qualifying users and edges. Connected Selections use distinct
 colors, can overlap, and may share users. Clicking a user highlights every
 qualifying selection containing that user and removes color from other groups.
-Shift+left-click unions reciprocal groups; Shift+right-click intersects them.
+Shift+click unions reciprocal groups; Ctrl+click intersects them.
+Intersection colors every edge in each reciprocal group shared by all selected
+nodes, including edges between other members of that group; those edges are
+group context rather than unrelated matches. Reciprocal edges merely touching a
+selected node remain neutral when they are outside the intersection.
 Active Subject nodes retain yellow.
 Regular View has an optional reciprocal-group coloring toggle. When a user is
 selected, its **Reciprocal Groups** disclosure lists every qualifying group and
@@ -209,7 +215,9 @@ lets each group's colored edges be changed to plain edges independently.
 
 The graph uses an unbounded coordinate plane whose natural footprint grows with
 node count. Use `+` and `-` to zoom and Backspace to fit the displayed graph;
-mouse-wheel zoom remains available. Each graph starts from the selected user or
+mouse-wheel zoom remains available and double-click zoom is disabled. Hold the
+middle mouse button over a node to move it without changing left-drag panning.
+Each graph starts from the selected user or
 the alphabetically first user, then reveals one node at a time by walking
 connections before unrelated components. Mouse behavior is limited to node
 selection, left-dragging the view, and scrolling to zoom. The exact layout only
@@ -234,8 +242,9 @@ their layout controller and refresh compact worker matrices in topology batches,
 keeping rendering and input responsive.
 The centered footer key uses matching
 colored dots for Subject, Result, and Connected Selection and labels edge
-direction as `→ Follows`; its shortcut tips include Shift+left union and
-Shift+right intersection,
+direction as `→ Follows`; its shortcut tips include middle-drag node movement,
+Shift+click union and
+Ctrl+click intersection,
 Ctrl+A Subject selection, `Ctrl+Z` undo, Escape deselection, and Tab panel
 toggle. The inspector keeps Username, Name, and Instagram ID together in one
 identity box and anchors its observation timestamps at the bottom.

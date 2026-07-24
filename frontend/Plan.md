@@ -8,7 +8,7 @@ This plan is based on `HANDOFF.md`, `GRAMSLEUTH_PROJECT_BRIEF.md`, and the curre
 
 ### Implementation status — July 22, 2026
 
-The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a hybrid motion-monitored layout with exact unconnected-pair repulsion for small views and a Barnes-Hut ForceAtlas2 worker for large views, view-specific reflow with per-mode position caching, antialiased thickness-aware WebGL edge level of detail, left-drag stage panning, click selection with Shift+left reciprocal-group union and Shift+right intersection, scroll and keyboard `+`/`-` zoom, Escape deselection, Ctrl+A Subject selection, Backspace Fit, adjustable line thickness, a Tab-toggleable user inspector with a single identity box and bottom-anchored observation data, a header relationship-layer toolbar with direction-safe Followers/Following expansion, reciprocal-only Mutual filtering, all-node fallback scope, orphan pruning, and yellow active-layer subjects, distinctly colored maximal reciprocal Connected Selections with configurable minimum strength and overlapping membership, Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and refresh-cleared immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–300 dispersion and 0–200 attraction, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
+The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a hybrid motion-monitored layout with exact unconnected-pair repulsion for small views and a Barnes-Hut ForceAtlas2 worker for large views, view-specific reflow with per-mode position caching, antialiased thickness-aware WebGL edge level of detail, left-drag stage panning, middle-button node movement, disabled double-click zoom, click selection with Shift+click reciprocal-group union and Ctrl+click intersection, scroll and keyboard `+`/`-` zoom, Escape deselection, Ctrl+A Subject selection, Backspace Fit, adjustable line thickness, a Tab-toggleable user inspector with a single identity box and bottom-anchored observation data, a header relationship-layer toolbar with direction-safe Followers/Following expansion, reciprocal-only Mutual filtering, all-node fallback scope without generated-node Subject promotion, orphan pruning, and yellow explicit active-layer subjects, distinctly colored maximal reciprocal Connected Selections with configurable minimum strength and overlapping membership, Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and refresh-cleared immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–300 dispersion and 0–200 attraction, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
 
 The current refinement places the wider centered search between Show all and
 the Pause/Re-run/Reset actions, applies one adjustable zoom-aware username
@@ -338,7 +338,8 @@ Plain text without operators should act as user search rather than a syntax erro
 ### 8.1 Node selection and progressive construction
 
 - Primary click on a node selects it and opens or updates the inspector.
-- Nodes are not directly draggable; primary-button drag pans the camera.
+- Primary-button drag pans the camera. Middle-button drag moves a node and
+  resumes an interrupted active layout from its new coordinates on release.
 - Build each view one node at a time at a short visible interval.
 - Start from the selected user when present; otherwise choose the alphabetically
   first username, name, or ID.
@@ -377,6 +378,7 @@ Dispersion a 0–300 range and Attraction a 0–200 range; Attraction defaults t
 
 - Mouse wheel or trackpad scroll zooms around the pointer with bounded minimum and maximum ratios.
 - `+` and `-` keys call animated camera zoom and unzoom outside editable fields.
+- Double-click and double-tap do not zoom.
 - Backspace animates to a camera state that contains the displayed graph.
 - Escape, while the command palette is closed, clears the current selection.
 - Ctrl+A selects every displayed Subject outside editable controls.
@@ -385,9 +387,9 @@ Dispersion a 0–300 range and Attraction a 0–200 range; Attraction defaults t
   grows, leaving the surrounding plane available for panning.
 - Primary-button drag on empty canvas pans.
 - Primary-button drag beginning over a node also pans; only a click selects it.
-- Leave ordinary right-click behavior to the browser. Shift+right-click on a
-  node is reserved for reciprocal-group intersection and suppresses the context
-  menu only for that modified gesture.
+- Middle-button drag beginning over a node moves that node rather than the camera.
+- Leave right-click behavior to the browser. Ctrl+left-click on a node performs
+  reciprocal-group intersection.
 - Support one-finger stage pan and pinch zoom on touch screens where Sigma's touch captor permits it.
 
 ### 8.4 Visual language
@@ -401,7 +403,7 @@ Dispersion a 0–300 range and Attraction a 0–200 range; Attraction defaults t
 - Labels render for selected, hovered, subject, and sufficiently large nodes; do not label every dense node.
 - Show a centered footer key with matching colored dots for Subject, Result, and
   Connected Selection, plus `→ Follows` and concise keyboard tips including
-  Shift+left reciprocal-group union and Shift+right reciprocal-group intersection.
+  middle-drag node movement, Shift+click reciprocal-group union, and Ctrl+click reciprocal-group intersection.
 - Node base size may derive gently from visible degree, for example `base + sqrt(degree)`, but the user's node-size slider applies a global multiplier. Clamp final sizes to readable minimum and maximum values.
 
 ## 9. User inspector
@@ -672,7 +674,7 @@ Deliverables:
 Exit criteria:
 
 - Directed relationships are visually correct.
-- Click selects a node and left-drag pans the camera without moving nodes.
+- Click selects a node, left-drag pans the camera, and middle-drag moves a node.
 - All renderer, captor, window, and graph listeners are disposed on teardown.
 
 ### Phase 4: Force layout and visual controls
@@ -802,7 +804,8 @@ Exit criteria:
 
 1. Open an empty graph, press Space, search for a user, and load following.
 2. Verify the selected or alphabetically first node appears first, followed by connected users one at a time.
-3. Pan with left drag; zoom with wheel, `+`, and `-`; then Fit.
+3. Pan with left drag; move a node with middle drag; confirm double-click does
+   not zoom; zoom with wheel, `+`, and `-`; then Fit.
 4. Click multiple nodes and verify the one inspector updates correctly.
 5. Open followers/following, verify every page loads, then add all users to the graph.
 6. Execute a nested intersection/difference expression and verify directed evidence edges.
@@ -830,36 +833,41 @@ The frontend is complete for version 1 when all of the following are true:
   A visible reciprocal pair renders as one mutual line; filtering out either
   direction restores the remaining directed arrow.
 - Nodes appear progressively, attract connected neighbors, repel other nodes,
-  and are selected by click rather than dragged.
+  are selected by click, and can be moved with middle-button drag.
 - Mouse-wheel/trackpad and keyboard `+`/`-` zoom work within sensible limits;
   Backspace fits the displayed graph.
 - Left-drag pans the view regardless of whether the gesture starts over a node
   or empty canvas.
+- Double-click zoom is disabled; middle-button drag moves an individual node.
 - Clicking a node opens or updates a side panel with Username, Name, and Instagram
   ID together in one identity box, with observation data always visible at the
   bottom. Tab toggles the panel and returns its space to the graph; selecting a
   user reopens it. No close button is shown.
-- Shift+left-click toggles multiple selected nodes and unions their reciprocal
-  groups. Shift+right-click toggles a node and intersects reciprocal groups so
+- Shift+click toggles multiple selected nodes and unions their reciprocal
+  groups. Ctrl+click toggles a node and intersects reciprocal groups so
   only groups containing every selected node remain highlighted. Followers,
   Following, and Mutual controls operate on the complete selection or all displayed nodes
   when the selection is empty.
 - Followers and Following lists are independently expandable and load every page.
 - Each complete Followers/Following list can be exported as a `.txt` file beside
   Add all users.
-- A user with Followers, Following, or Mutual active renders yellow as a Subject.
+- An explicitly selected user with Followers, Following, or Mutual active
+  renders yellow as a Subject; all-node fallback expansion does not promote generated nodes.
 - Following lists users the selected account follows; Followers lists users who
   follow it. One-way relationships render one directed edge, and collapsing a
   direction removes nodes no longer owned by another visible layer. Activating
-  Mutual disables Followers and Following for the same scope.
+  Mutual disables Followers and Following for the same scope and includes
+  reciprocal edges among visible mutual neighbors so their triangles form.
 - Connected Selections are maximal fully reciprocal groups, with every pair
   following one another. Interconnection Strength defaults to 3 and filters for
   groups of at least 4, 5, or more when raised. Regular/Only/None modes work
   without rebuilding the graph; Only renders just qualifying participants and
   edges. Selections use distinct colors and may overlap. Clicking a user
   highlights every qualifying selection containing that user while neutralizing
-  other group colors; Shift+left-click performs union and Shift+right-click
-  performs intersection across the selected nodes.
+  other group colors; Shift+click performs union and Ctrl+click
+  performs intersection across the selected nodes. Intersection colors every
+  edge in the shared matching groups, including edges between unselected members,
+  while leaving incident reciprocal edges outside those groups neutral.
 - Regular View can color reciprocal groups, and a selected user's Reciprocal
   Groups disclosure can change each containing group between colored and plain.
 - Direct-neighbor and reciprocal-group usernames share one zoom-aware label

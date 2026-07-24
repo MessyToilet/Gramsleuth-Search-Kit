@@ -7,6 +7,7 @@ import {
   connectedSelectionFor,
   connectedSelectionsFor,
   followEdgeKey,
+  reciprocalEdgeKeysWithin,
 } from './interconnections';
 
 function mutual(left: string, right: string): readonly GraphEdge[] {
@@ -73,6 +74,20 @@ describe('reciprocal interconnections', () => {
 
     expect([...analysis.nodeIds]).toEqual([]);
     expect([...analysis.edgeKeys]).toEqual([]);
+  });
+
+  it('closes a mutual view over reciprocal edges between its existing nodes', () => {
+    const edges = [
+      ...mutual('A', 'B'),
+      ...mutual('A', 'C'),
+      ...mutual('B', 'C'),
+      { followerId: 'C', followedId: 'D' },
+    ];
+    const closure = reciprocalEdgeKeysWithin(edges, new Set(['A', 'B', 'C']));
+
+    expect(closure).toHaveLength(6);
+    expect(closure.has(followEdgeKey('B', 'C'))).toBe(true);
+    expect(closure.has(followEdgeKey('C', 'D'))).toBe(false);
   });
 
   it('uses strength as the minimum fully reciprocal group size', () => {

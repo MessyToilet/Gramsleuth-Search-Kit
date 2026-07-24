@@ -23,6 +23,7 @@ import {
   pruneSetResultView,
   recursiveBuildView,
   relationshipLayerView,
+  relationshipSubjectsAfterExpansion,
   removeGraphEdgeLayer,
 } from './graphView';
 import {
@@ -867,8 +868,11 @@ export default function App() {
     }
     for (const user of missing) layers.add(relationshipLayerKey(user.id, label));
     commitGraphView(mergeGraphViews(baseView, addition), undefined, layers);
-    const layerSubjects = new Set(activeLayerSubjectIdsRef.current);
-    for (const user of targets) layerSubjects.add(user.id);
+    const layerSubjects = relationshipSubjectsAfterExpansion(
+      activeLayerSubjectIdsRef.current,
+      targets.map((user) => user.id),
+      selectedUsers.length > 0,
+    );
     activeLayerSubjectIdsRef.current = layerSubjects;
     setActiveLayerSubjectIds(layerSubjects);
     if (cleanNodeIdsRef.current) {
@@ -1194,7 +1198,7 @@ export default function App() {
           <span>·</span>
           <span className="follows-text">→ Follows</span>
         </div>
-        <span className="status-hint">+ − zoom · Backspace fit · Shift+left union · Shift+right intersection · Ctrl+A select Subjects · Ctrl+Z undo · Esc deselect · Tab panel</span>
+        <span className="status-hint">+ − zoom · Backspace fit · Middle-drag node · Shift+click union · Ctrl+click intersection · Ctrl+A select Subjects · Ctrl+Z undo · Esc deselect · Tab panel</span>
       </footer>
 
       {commandOpen && (

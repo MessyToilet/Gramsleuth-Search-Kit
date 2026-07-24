@@ -36,6 +36,21 @@ export function followEdgeKey(followerId: string, followedId: string): string {
   return `follow:${followerId}:${followedId}`;
 }
 
+/** Finds every reciprocal directed edge whose endpoints are already in scope. */
+export function reciprocalEdgeKeysWithin(
+  edges: readonly GraphEdge[],
+  nodeIds: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const directed = new Set(edges.map((edge) => followEdgeKey(edge.followerId, edge.followedId)));
+  const reciprocal = new Set<string>();
+  for (const edge of edges) {
+    if (!nodeIds.has(edge.followerId) || !nodeIds.has(edge.followedId)) continue;
+    if (!directed.has(followEdgeKey(edge.followedId, edge.followerId))) continue;
+    reciprocal.add(followEdgeKey(edge.followerId, edge.followedId));
+  }
+  return reciprocal;
+}
+
 function intersect(left: ReadonlySet<string>, right: ReadonlySet<string>): Set<string> {
   return new Set([...left].filter((value) => right.has(value)));
 }

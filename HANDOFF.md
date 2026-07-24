@@ -245,13 +245,14 @@ provider-specific repositories.
   Line thickness setting and produced hard pixel stair-steps.
 - Disables Sigma's automatic extent rescaling so graph footprint grows with
   node count on a pannable coordinate plane. Fit computes the displayed bounds.
-- Supports click selection, Shift+left-click reciprocal-group union,
-  Shift+right-click reciprocal-group intersection, mouse-wheel zoom,
+- Supports click selection, Shift+click reciprocal-group union,
+  Ctrl+click reciprocal-group intersection, mouse-wheel zoom,
   keyboard `+`/`-` zoom, Backspace Fit, standard left-drag stage panning,
   Escape deselection, and Ctrl+A selection of every displayed Subject while the
-  search dialog is closed. Shift+right-click suppresses the context menu only
-  for that node gesture; ordinary right-click remains browser-owned. The old
-  on-canvas `+`, `-`, and Fit controls were removed. Node dragging remains disabled.
+  search dialog is closed. Double-click zoom is disabled. Middle-button drag
+  moves an individual node, temporarily stopping and then resuming an active
+  layout; ordinary left-drag still pans and right-click remains browser-owned.
+  The old on-canvas `+`, `-`, and Fit controls were removed.
 - Highlights incoming and outgoing edges around every selected node and dims
   unrelated graph elements through Sigma reducers. Graph username labels render
   in black. Direct-neighbor and reciprocal-group usernames use the same
@@ -280,21 +281,26 @@ provider-specific repositories.
   complete multi-node selection, or all displayed nodes when no selection is
   present. Following is `subject -> followed user`; Followers is
   `follower -> subject`; Mutual displays only pairs whose two directed edges are
-  both present and disables Followers/Following for the same scope. They use the cached complete graph, preserve one-way directed
+  both present, closes the visible mutual neighborhood over reciprocal edges so
+  triangles form, and disables Followers/Following for the same scope. They use the cached complete graph, preserve one-way directed
   evidence outside Mutual mode, and remove orphaned relationship nodes when
   collapsed. Followers use the mint incoming marker, Following uses amber, and
   Mutual uses blue.
-- Renders every user owning at least one active Followers, Following, or Mutual
-  layer in yellow as a Subject, including while that user is selected.
+- Renders explicitly selected users owning an active Followers, Following, or
+  Mutual layer in yellow as Subjects. All-node fallback operations no longer
+  promote every generated neighbor.
 - Adds interconnections among displayed nodes by default with Regular view, Only
   interconnections, and No interconnections modes. Connected Selections are
   maximal fully reciprocal groups. Interconnection Strength defaults to 3 and
   filters for cliques of at least that size, so 4, 5, and higher isolate stronger
   groups. Each selection receives a deterministic palette color; overlapping
   selections may share users. Clicking a user highlights every qualifying group
-  containing that user and neutralizes other group colors. Shift+left-click
-  highlights the union of groups containing any selected node; Shift+right-click
-  highlights only groups containing every selected node. Mode changes retain the Graphology data, reflow
+  containing that user and neutralizes other group colors. Shift+click
+  highlights the union of groups containing any selected node; Ctrl+click
+  highlights only groups containing every selected node. Every edge in a
+  matching shared group is colored, including contextual edges between its
+  other members; ordinary reciprocal edges incident to a selected node remain
+  neutral when outside that intersection. Mode changes retain the Graphology data, reflow
   against only the nodes and edges visible in the chosen mode, and cache settled
   positions so returning to a previous mode is immediate.
   Regular View can color all reciprocal groups. A selected user's Reciprocal
@@ -302,7 +308,7 @@ provider-specific repositories.
   that group's edges between colored and plain rendering.
 - Moves the Subject, Result, Connected Selection, and `→ Follows` key into the
   centered footer, with matching colored dots for the three node roles. The
-  footer shortcut text includes Shift+left union, Shift+right intersection, Ctrl+A Subject
+  footer shortcut text includes middle-drag movement, Shift+click union, Ctrl+click intersection, Ctrl+A Subject
   selection, Tab panel toggle, and `Ctrl+Z` undo; the
   former floating shortcut boxes and graph legend were removed.
 - Reconciles Graphology incrementally on graph-view changes. Existing nodes keep
@@ -799,13 +805,14 @@ Additional checks completed:
   verification.
 - Frontend strict TypeScript checking passes.
 - Frontend production bundling succeeds with Vite 8.
-- All 39 frontend unit tests pass for complete paginated relationship/set
+- All 41 frontend unit tests pass for complete paginated relationship/set
   reads, ordered progressive graph construction, force-layout initialization,
   set-view pruning, set-equation
   parsing, arrow-key result navigation, relationship-layer collapse, graph-view
-  normalization, relationship direction, reciprocal clique analysis and
-  union/intersection selection operators, displayed
-  interconnections, mutual-only layers, recursive-build depth and generated-node
+  normalization, relationship direction, reciprocal clique analysis,
+  union/intersection selection operators, mutual-neighborhood closure, displayed
+  interconnections, mutual-only layers, recursive-build depth, explicit Subject
+  promotion, and generated-node
   roles, indexed connected-pair repulsion, incremental topology deltas, adaptive
   worker sync cadence and publication batching, reciprocal rendered/physics-edge
   collapse, atomic large-graph clearing, edge-layer preservation,
