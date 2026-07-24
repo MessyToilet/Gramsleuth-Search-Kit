@@ -158,6 +158,8 @@ inspector's **Depth of Recursion** setting (default 1).
 Select another node to inspect it, view its complete relationship lists, or
 expand either direction into the graph. The node count in the lower-left corner
 shows what percentage of the complete network is currently built.
+Beside the layout state, a second percentage reports how much of the current
+requested view has actually reached the renderer.
 
 Press Space while focus is outside an input or dialog for general search.
 Username and ID prefix matches are ranked alongside exact matches. Use Up/Down

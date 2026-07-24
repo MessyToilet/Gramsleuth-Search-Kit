@@ -607,10 +607,13 @@ graph data but re-runs dispersion against that mode's visible relationships.
 Settled positions are cached per mode, so returning to a previously arranged
 mode is immediate. Active Subjects remain yellow.
 
-For views through 400 visible nodes, connected pairs are excluded from direct
+For views through 180 visible nodes, connected pairs are excluded from direct
 repulsion and receive only the adjustable attraction force. Larger views use the
 worker layout and translate Attraction into edge weight so connections retain a
-net pull without blocking the interface.
+net pull without blocking the interface. The worker uses recursive Barnes–Hut
+spatial groups rather than comparing every node pair. During progressive builds,
+the percentage beside the layout status shows how much of the requested view is
+currently rendered.
 
 Regular View can optionally color every reciprocal group. For a selected user,
 open **Reciprocal Groups** to toggle each containing group's edges between its

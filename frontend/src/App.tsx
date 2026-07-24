@@ -952,6 +952,9 @@ export default function App() {
   const builtPercentage = databaseUserCount > 0
     ? Math.min(100, Math.round((renderedNodeCount / databaseUserCount) * 100))
     : 0;
+  const renderedPercentage = view.users.length > 0
+    ? Math.min(100, Math.round((renderedNodeCount / view.users.length) * 100))
+    : 0;
   const showingAllConnections = view.description === 'All current users and connections' &&
     view.users.length === databaseUserCount;
   const relationshipTargets = selectedUsers.length > 0 ? selectedUsers : view.users;
@@ -1150,7 +1153,10 @@ export default function App() {
         </span>
         <span>{renderedNodeCount.toLocaleString()} nodes <b className="built-percentage">{builtPercentage}%</b></span>
         <span>{view.edges.length.toLocaleString()} directed edges</span>
-        <span>{layoutRunning ? 'Layout running' : layoutPaused ? 'Layout paused' : 'Layout settled'}</span>
+        <span>
+          {layoutRunning ? 'Layout running' : layoutPaused ? 'Layout paused' : 'Layout settled'}
+          <b className="render-progress">{renderedPercentage}% rendered</b>
+        </span>
         {view.hasMore && <span className="truncated">Bounded result — more data available</span>}
         <div className="footer-relation-key" aria-label="Graph relationship legend">
           <span className="footer-key-item subject-text"><i className="footer-key-dot subject" aria-hidden="true" />Subject</span>

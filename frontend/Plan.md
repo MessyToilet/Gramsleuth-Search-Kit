@@ -351,7 +351,7 @@ Plain text without operators should act as user search rather than a syntax erro
 Use two layout tiers behind one `LayoutController` interface:
 
 1. **Interactive force tier** for graphs below a profiled complexity threshold. Use the custom animation-frame controller with inverse-square repulsion only between pairs without a displayed edge, one-way spring attraction on connected pairs, damping, bounded per-frame movement, and no center gravity so connected nodes cluster while unrelated components spread.
-2. **Large graph tier** above 400 visible nodes. Use ForceAtlas2 in a worker with Barnes-Hut optimization and `adjustSizes: true`. Map the attraction control to edge weight so connected pairs retain a net pull while the worker approximates scalable repulsion. Progressive construction refreshes the worker graph every 500 nodes and copies positions back in batches instead of blocking React or Sigma.
+2. **Large graph tier** above 180 visible nodes. Use ForceAtlas2 in a worker with Barnes-Hut optimization and `adjustSizes: true`. Its recursive spatial grouping approximates distant forces without comparing every node pair on the rendering thread. Map the attraction control to edge weight so connected pairs retain a net pull while the worker approximates scalable repulsion. Progressive construction refreshes the worker graph every 120 nodes and copies positions back in batches instead of blocking React or Sigma.
 
 Regular, No Interconnections, Only Interconnections, and Clean resolve their own
 visible layout topology. Switching modes cancels the obsolete controller,
@@ -363,7 +363,7 @@ Layout lifecycle:
 - Initialize positions before starting either algorithm; never start every node at `(0, 0)`.
 - Start while nodes and edges are progressively added; reheat after graph replacement, dispersion changes, or attraction changes.
 - Stop automatically after convergence or a maximum settle window so the application does not continuously consume CPU.
-- Provide a visible `Layout running/settled` indicator and a pause/resume control.
+- Provide a visible `Layout running/settled` indicator, current-view render percentage, and a pause/resume control.
 - Honor `prefers-reduced-motion` by using a short non-animated settle or a deterministic static layout.
 - Dispose supervisors/workers and event listeners on graph replacement and component unmount.
 
@@ -573,7 +573,7 @@ Initial targets, to be adjusted after profiling with real data:
 
 - 60 frames per second while panning/zooming a 1,000-node, 5,000-edge settled graph on a typical development machine.
 - No main-thread task longer than 100 ms during a normal graph load.
-- Interactive force layout through 400 visible nodes; ForceAtlas2 worker beyond it, pending production-data tuning.
+- Interactive force layout through 180 visible nodes; ForceAtlas2 worker beyond it, pending production-data tuning.
 - Soft warning at 1,500 visible nodes or 7,500 edges.
 - API pages capped at the backend maximum of 200.
 
@@ -678,7 +678,7 @@ Exit criteria:
 Deliverables:
 
 - Implement the interactive attraction/repulsion force controller. **Implemented.**
-- Add the ForceAtlas2 worker fallback and threshold switch. **Implemented at 400 visible nodes.**
+- Add the ForceAtlas2 worker fallback and threshold switch. **Implemented at 180 visible nodes.**
 - Add convergence/settle lifecycle, reheat triggers, layout status, and pause/resume. **Implemented; reduced-motion handling remains.**
 - Add dispersion, attraction, and node-size controls with reset behavior and preference persistence. **Implemented.**
 - Profile real sample graphs and tune thresholds/presets.
@@ -887,7 +887,7 @@ The frontend is complete for version 1 when all of the following are true:
 
 | Risk | Mitigation |
 |---|---|
-| Organic force layout becomes expensive on dense complete graphs | The exact tier stops at 400 visible nodes; larger views use a Barnes-Hut ForceAtlas2 worker, batched position sync, and automatic settlement. Profile the threshold and cadence on real snapshots. |
+| Organic force layout becomes expensive on dense complete graphs | The exact tier stops at 180 visible nodes; larger views use a recursively grouped Barnes-Hut ForceAtlas2 worker, 120-node progressive refreshes, batched position sync, and automatic settlement. Profile the threshold and cadence on real snapshots. |
 | Set-query result users do not explain why they matched | Return directed evidence edges with every graph-query page and merge them before display |
 | Frontend SQL generation produces incorrect escaping or stale data | Generate SQL on the backend after re-querying canonical records |
 | Exported subgraph is mistaken for full relationship history | Use standalone export tables and explicit subset/query/truncation metadata |

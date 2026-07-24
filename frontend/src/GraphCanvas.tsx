@@ -23,16 +23,17 @@ import {
 import { clearGraphAtomically } from './graphReconcile';
 import type { GraphForceSettings } from './layout';
 import {
+  EXACT_LAYOUT_NODE_LIMIT,
   forceAtlasEdgeWeight,
   forceAtlasSettings,
   forceSettings,
   graphBuildOrder,
   growthPosition,
   shouldRepelPair,
+  usesWorkerLayout,
 } from './layout';
 
-const WORKER_LAYOUT_THRESHOLD = 400;
-const WORKER_LAYOUT_REFRESH_BATCH = 500;
+const WORKER_LAYOUT_REFRESH_BATCH = 120;
 const WORKER_POSITION_SYNC_MS = 80;
 const LAYOUT_CACHE_LIMIT = 8;
 const EDGE_LOD_CAMERA_RATIO = 1.2;
@@ -322,7 +323,7 @@ function createLayoutController(
   dynamicTopology: boolean,
 ): LayoutController {
   const topology = getTopology();
-  return topology.nodeIds.size > WORKER_LAYOUT_THRESHOLD
+  return usesWorkerLayout(topology.nodeIds.size)
     ? createWorkerLayoutController(graph, topology, dispersion, attraction)
     : createExactLayoutController(
         graph,
@@ -1071,8 +1072,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       graph.addNode(step.user.id, attributes);
       for (const edge of incidentEdges.get(step.user.id) ?? []) syncEdge(edge);
       const shouldStartLayout = graph.order >= 2 && !layoutRef.current?.isRunning();
-      const shouldRefreshWorker = graph.order === WORKER_LAYOUT_THRESHOLD + 1 || (
-        graph.order > WORKER_LAYOUT_THRESHOLD &&
+      const shouldRefreshWorker = graph.order === EXACT_LAYOUT_NODE_LIMIT + 1 || (
+        usesWorkerLayout(graph.order) &&
         graph.order % WORKER_LAYOUT_REFRESH_BATCH === 0
       );
       if (!pausedRef.current && (shouldStartLayout || shouldRefreshWorker)) {

@@ -1000,7 +1000,8 @@ dd {
   box-shadow: 0 0 5px rgba(77, 157, 255, 0.55);
 }
 
-.built-percentage {
+.built-percentage,
+.render-progress {
   margin-left: 4px;
   color: var(--mint);
   font-weight: 800;

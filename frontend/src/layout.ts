@@ -20,6 +20,12 @@ export interface GraphForceSettings {
   readonly maxMove: number;
 }
 
+export const EXACT_LAYOUT_NODE_LIMIT = 180;
+
+export function usesWorkerLayout(nodeCount: number): boolean {
+  return nodeCount > EXACT_LAYOUT_NODE_LIMIT;
+}
+
 export function shouldRepelPair(
   connectedNeighbors: ReadonlyMap<string, ReadonlySet<string>>,
   left: string,

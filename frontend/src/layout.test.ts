@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  EXACT_LAYOUT_NODE_LIMIT,
   forceAtlasEdgeWeight,
   forceAtlasSettings,
   forceSettings,
   graphBuildOrder,
   growthPosition,
   shouldRepelPair,
+  usesWorkerLayout,
 } from './layout';
 
 const alice = {
@@ -87,6 +89,11 @@ describe('force layout setup', () => {
     expect(normal.barnesHutOptimize).toBe(true);
     expect(normal.adjustSizes).toBe(true);
     expect(dispersed.scalingRatio).toBeGreaterThan(normal.scalingRatio ?? 0);
+  });
+
+  it('moves medium and large views off the rendering thread', () => {
+    expect(usesWorkerLayout(EXACT_LAYOUT_NODE_LIMIT)).toBe(false);
+    expect(usesWorkerLayout(EXACT_LAYOUT_NODE_LIMIT + 1)).toBe(true);
   });
 
   it('places connected growth near its parent and unrelated components farther away', () => {

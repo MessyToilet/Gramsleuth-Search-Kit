@@ -212,7 +212,7 @@ provider-specific repositories.
 - Uses permanent Instagram ID strings as Graphology node keys and renders
   directed arrow edges with Sigma.js.
 - Uses a two-tier layout controller: exact animation-frame conditional repulsion
-  and edge attraction through 400 visible nodes, then the official ForceAtlas2 worker with
+  and edge attraction through 180 visible nodes, then the official ForceAtlas2 worker with
   Barnes-Hut optimization and collision-aware sizing for larger views. Both
   tiers support adjustable 0–300 dispersion and 0–200 attraction, pause/resume, motion-based
   settlement, and a five-second safety stop. The worker is refreshed in
@@ -317,7 +317,8 @@ provider-specific repositories.
 - Normalizes every view by permanent ID and directed endpoint pair before
   rendering, preventing a chosen root or search result from appearing twice.
 - Reports the progressively rendered node count and its percentage of the
-  complete cached network in the lower-left status bar.
+  complete cached network in the lower-left status bar. The layout status also
+  reports what percentage of the current view has reached Sigma/Graphology.
 - Supports `Ctrl+Z`/`Cmd+Z` graph-view undo for searches, selections, reciprocal
   colors, nested Clean scopes, renderer options, expansions, and layer toggles.
   It prevents browser navigation while preserving native text undo and never rolling back snapshot
@@ -780,7 +781,7 @@ Additional checks completed:
   verification.
 - Frontend strict TypeScript checking passes.
 - Frontend production bundling succeeds with Vite 8.
-- All 33 frontend unit tests pass for complete paginated relationship/set
+- All 34 frontend unit tests pass for complete paginated relationship/set
   reads, ordered progressive graph construction, force-layout initialization,
   set-view pruning, set-equation
   parsing, arrow-key result navigation, relationship-layer collapse, graph-view
@@ -827,12 +828,13 @@ Additional checks completed:
   standalone namespaced tables and is not a canonical database backup or a
   complete relationship-history export.
 - The exact layout still has quadratic work per frame, but is limited to at most
-  400 visible nodes. Larger views use a Barnes-Hut ForceAtlas2 worker; the
-  400-node cutoff, 500-node progressive refresh batch, and 80 ms position-sync
-  interval still need profiling against representative production snapshots.
+  180 visible nodes. Larger views use a Barnes-Hut ForceAtlas2 worker, whose
+  recursive spatial grouping approximates distant forces off the rendering
+  thread. The 180-node cutoff, 120-node progressive refresh batch, and 80 ms
+  position-sync interval still need profiling against representative snapshots.
 - Sigma already renders nodes and edges through WebGL. Camera movement hides
   labels and edges, and zoomed-out views replace arrow programs with the cheaper
-  line program until the camera returns to a detailed zoom level.
+  antialiased rectangle program until the camera returns to a detailed zoom level.
 - Snapshot preview performs only safe local summarization; authoritative
   validation occurs on confirmed import. A non-mutating server preflight route
   is still deferred.
