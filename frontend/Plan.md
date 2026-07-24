@@ -870,10 +870,18 @@ The frontend is complete for version 1 when all of the following are true:
   while leaving incident reciprocal edges outside those groups neutral.
 - Regular View can color reciprocal groups, and a selected user's Reciprocal
   Groups disclosure can change each containing group between colored and plain.
+  Each canonical reciprocal member set can be given a session name that remains
+  visible when the panel is opened from any member of that group.
+  A dropdown beside the quick color-toggle row also provides custom color,
+  rename, searchable member selection, and a Hamiltonian-cycle Outline mode
+  that replaces rendered clique chords without removing them from analysis or
+  layout physics.
 - Direct-neighbor and reciprocal-group usernames share one zoom-aware label
   threshold controlled by Username Tolerance under Layout.
 - The selected-user Changes disclosure lists followers gained and lost between
   the latest two follower-capable snapshots for that subject.
+- Following, Followers, and Changes filter their complete loaded panel lists by
+  username, name, or Instagram ID without changing graph/export scope.
 - Space opens a Rofi-like palette without interfering with normal text entry.
 - Palette input text is left-aligned.
 - Successful searches remain reusable during the current page session and clear

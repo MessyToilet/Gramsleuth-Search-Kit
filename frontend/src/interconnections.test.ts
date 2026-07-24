@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { GraphEdge } from './domain';
 import {
   analyzeInterconnections,
+  connectedSelectionHiddenChordKeys,
+  connectedSelectionOutlineEdgeKeys,
   connectedSelectionEdgeKeysFor,
   connectedSelectionFor,
   connectedSelectionsFor,
@@ -105,5 +107,51 @@ describe('reciprocal interconnections', () => {
     expect(defaultAnalysis.selections[0]?.nodeIds).toEqual(['A', 'B', 'C', 'D']);
     expect(analyzeInterconnections(completeFour, 4).selections[0]?.nodeIds).toEqual(['A', 'B', 'C', 'D']);
     expect(analyzeInterconnections(completeFour, 5).selections).toEqual([]);
+  });
+
+  it('reduces a reciprocal group to a deterministic Hamiltonian outline', () => {
+    const outline = connectedSelectionOutlineEdgeKeys({ nodeIds: ['A', 'B', 'C', 'D'] });
+
+    expect(outline).toHaveLength(8);
+    expect(outline.has(followEdgeKey('A', 'B'))).toBe(true);
+    expect(outline.has(followEdgeKey('B', 'C'))).toBe(true);
+    expect(outline.has(followEdgeKey('C', 'D'))).toBe(true);
+    expect(outline.has(followEdgeKey('D', 'A'))).toBe(true);
+    expect(outline.has(followEdgeKey('A', 'C'))).toBe(false);
+  });
+
+  it('hides outline chords unless another displayed group needs the edge', () => {
+    const completeFour = [
+      ...mutual('A', 'B'),
+      ...mutual('A', 'C'),
+      ...mutual('A', 'D'),
+      ...mutual('B', 'C'),
+      ...mutual('B', 'D'),
+      ...mutual('C', 'D'),
+    ];
+    const primary = analyzeInterconnections(completeFour).selections[0];
+    expect(primary).toBeDefined();
+    if (!primary) return;
+
+    const hidden = connectedSelectionHiddenChordKeys([primary], new Set([primary.id]));
+    expect(hidden.has(followEdgeKey('A', 'C'))).toBe(true);
+    expect(hidden.has(followEdgeKey('B', 'D'))).toBe(true);
+
+    const supportingGroup = {
+      id: 'A:C:E',
+      nodeIds: ['A', 'C', 'E'],
+      edgeKeys: new Set([
+        ...mutual('A', 'C'),
+        ...mutual('A', 'E'),
+        ...mutual('C', 'E'),
+      ].map((edge) => followEdgeKey(edge.followerId, edge.followedId))),
+      colorIndex: 1,
+    };
+    const protectedHidden = connectedSelectionHiddenChordKeys(
+      [primary, supportingGroup],
+      new Set([primary.id]),
+    );
+    expect(protectedHidden.has(followEdgeKey('A', 'C'))).toBe(false);
+    expect(protectedHidden.has(followEdgeKey('B', 'D'))).toBe(true);
   });
 });

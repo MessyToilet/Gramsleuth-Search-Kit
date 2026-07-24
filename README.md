@@ -211,7 +211,14 @@ selected node remain neutral when they are outside the intersection.
 Active Subject nodes retain yellow.
 Regular View has an optional reciprocal-group coloring toggle. When a user is
 selected, its **Reciprocal Groups** disclosure lists every qualifying group and
-lets each group's colored edges be changed to plain edges independently.
+lets each group's colored edges be changed to plain edges independently. Groups
+can also be given a session name. Names are stored against the group's canonical
+member set, so the same name appears when the panel is opened from any member.
+The main group row remains a quick color toggle; its adjacent dropdown provides
+the color toggle again, custom color selection, rename, searchable member list,
+and Outline mode. Outline mode renders a deterministic Hamiltonian cycle around
+the group instead of every reciprocal clique edge while retaining the complete
+clique for layout physics and analysis.
 
 The graph uses an unbounded coordinate plane whose natural footprint grows with
 node count. Use `+` and `-` to zoom and Backspace to fit the displayed graph;
@@ -269,11 +276,14 @@ View reciprocal-color toggle, and Depth of Recursion. The graph
 background is gradient-only, without the former grid pattern. With a user
 selected, the Changes disclosure lists followers gained and lost between that
 user's latest two follower-capable snapshots. Followers and Following each offer
-a complete-list `.txt` export beside **Add all users to graph**.
+a complete-list `.txt` export beside **Add all users to graph**. Following,
+Followers, and Changes each have a client-side panel search that filters their
+complete loaded lists by username, name, or Instagram ID without capping them.
 
 `Ctrl+Z`/`Cmd+Z` prevents browser navigation and restores the previous graph
 view state, including node/group selection, Clean scope, reciprocal coloring,
-interconnection mode/strength, recursion depth, and relationship expansions.
+reciprocal-group names/custom colors/outlines, interconnection mode/strength,
+recursion depth, and relationship expansions.
 
 ## Database deployment modes
 

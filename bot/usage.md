@@ -633,7 +633,14 @@ retain the same layout controller and refresh its compact worker matrices.
 
 Regular View can optionally color every reciprocal group. For a selected user,
 open **Reciprocal Groups** to toggle each containing group's edges between its
-assigned color and plain rendering. Followers and Following disclosures also
+assigned color and plain rendering. Each group can be named; the session name is
+keyed to its canonical member set and therefore appears for every group member.
+The main group row remains a quick color toggle. Use the dropdown beside it to
+toggle coloring or Hamiltonian-cycle Outline mode, choose a custom color, rename
+the group, search its members by username/name/Instagram ID, or select a member.
+Outline mode draws only the group's cycle instead of every clique connection;
+the hidden chords remain available to layout physics and analysis.
+Followers and Following disclosures also
 provide **Export .txt** beside **Add all users to graph**; exports include every
 loaded username, name, and Instagram ID with no display cap. Sigma considers
 every eligible username label instead of dropping arbitrary nodes for label
@@ -649,6 +656,9 @@ box. First Seen, Last Seen, and Profile Updated remain visible at the bottom of
 the panel without a separate disclosure control. Open Changes to review every
 user who followed or unfollowed the selected account between its latest two
 follower-capable snapshots. A second such snapshot is required for comparison.
+Following, Followers, and Changes include panel searches for username, name, or
+Instagram ID; these only filter the loaded display and do not cap or alter the
+complete lists used by graph and export actions.
 
 Set-operation views contain only result nodes and users participating in their
 evidence edges. All graph views use an unbounded coordinate plane, so larger

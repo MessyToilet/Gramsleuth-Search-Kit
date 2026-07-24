@@ -267,7 +267,9 @@ provider-specific repositories.
   panel exposes Layout, all three renderer modes, Interconnection Strength,
   Regular View reciprocal coloring, and Depth of Recursion (default 1).
   With a selected user, Changes lists all followers gained or lost between the
-  latest two follower-capable snapshots for that subject.
+  latest two follower-capable snapshots for that subject. Following, Followers,
+  and Changes each provide client-side username/name/Instagram-ID filtering over
+  their complete loaded list.
 - Opens a Rofi-like command palette with Space without stealing input/button
   behavior. Plain search ranks exact and prefix username, permanent ID, and
   name matches. Its text is left-aligned; Up/Down moves through results and Enter
@@ -305,7 +307,12 @@ provider-specific repositories.
   positions so returning to a previous mode is immediate.
   Regular View can color all reciprocal groups. A selected user's Reciprocal
   Groups disclosure lists every group it belongs to and independently toggles
-  that group's edges between colored and plain rendering.
+  that group's edges between colored and plain rendering. A group can be given a
+  session name keyed by its canonical member-set ID, so every member shows the
+  same name. The compact main row remains a color toggle and has a separate
+  details dropdown for color toggle, Hamiltonian-cycle Outline mode, custom
+  color, rename, username/name/ID member search, and a selectable member list.
+  Names, colors, and outlines participate in graph undo.
 - Moves the Subject, Result, Connected Selection, and `→ Follows` key into the
   centered footer, with matching colored dots for the three node roles. The
   footer shortcut text includes middle-drag movement, Shift+click union, Ctrl+click intersection, Ctrl+A Subject
@@ -805,7 +812,7 @@ Additional checks completed:
   verification.
 - Frontend strict TypeScript checking passes.
 - Frontend production bundling succeeds with Vite 8.
-- All 41 frontend unit tests pass for complete paginated relationship/set
+- All 46 frontend unit tests pass for complete paginated relationship/set
   reads, ordered progressive graph construction, force-layout initialization,
   set-view pruning, set-equation
   parsing, arrow-key result navigation, relationship-layer collapse, graph-view
@@ -816,7 +823,8 @@ Additional checks completed:
   roles, indexed connected-pair repulsion, incremental topology deltas, adaptive
   worker sync cadence and publication batching, reciprocal rendered/physics-edge
   collapse, atomic large-graph clearing, edge-layer preservation,
-  large string ID preservation, and SQL text escaping.
+  large string ID preservation, inspector username/name/ID filtering,
+  deterministic Hamiltonian group outlines, and SQL text escaping.
 
 ## Known limitations and deferred validation
 

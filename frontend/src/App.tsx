@@ -59,6 +59,9 @@ interface GraphHistoryEntry {
   readonly expandedLayers: readonly string[];
   readonly cleanNodeIds: readonly string[] | null;
   readonly plainInterconnectionIds: readonly string[];
+  readonly reciprocalGroupNames: readonly (readonly [string, string])[];
+  readonly outlinedInterconnectionIds: readonly string[];
+  readonly reciprocalGroupColors: readonly (readonly [string, string])[];
   readonly colorRegularInterconnections: boolean;
   readonly interconnectionMode: InterconnectionMode;
   readonly interconnectionStrength: number;
@@ -184,6 +187,9 @@ export default function App() {
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [cleanNodeIds, setCleanNodeIds] = useState<ReadonlySet<string> | null>(null);
   const [plainInterconnectionIds, setPlainInterconnectionIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [reciprocalGroupNames, setReciprocalGroupNames] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [outlinedInterconnectionIds, setOutlinedInterconnectionIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [reciprocalGroupColors, setReciprocalGroupColors] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [colorRegularInterconnections, setColorRegularInterconnections] = useState(false);
   const [activeLayerSubjectIds, setActiveLayerSubjectIds] = useState<ReadonlySet<string>>(() => new Set());
   const viewRef = useRef(view);
@@ -195,6 +201,9 @@ export default function App() {
   const allGraphRef = useRef<GraphView | null>(null);
   const cleanNodeIdsRef = useRef<ReadonlySet<string> | null>(cleanNodeIds);
   const plainInterconnectionIdsRef = useRef<ReadonlySet<string>>(plainInterconnectionIds);
+  const reciprocalGroupNamesRef = useRef<ReadonlyMap<string, string>>(reciprocalGroupNames);
+  const outlinedInterconnectionIdsRef = useRef<ReadonlySet<string>>(outlinedInterconnectionIds);
+  const reciprocalGroupColorsRef = useRef<ReadonlyMap<string, string>>(reciprocalGroupColors);
   const colorRegularInterconnectionsRef = useRef(colorRegularInterconnections);
   const interconnectionModeRef = useRef(interconnectionMode);
   const interconnectionStrengthRef = useRef(interconnectionStrength);
@@ -208,6 +217,9 @@ export default function App() {
   expandedLayersRef.current = expandedLayers;
   cleanNodeIdsRef.current = cleanNodeIds;
   plainInterconnectionIdsRef.current = plainInterconnectionIds;
+  reciprocalGroupNamesRef.current = reciprocalGroupNames;
+  outlinedInterconnectionIdsRef.current = outlinedInterconnectionIds;
+  reciprocalGroupColorsRef.current = reciprocalGroupColors;
   colorRegularInterconnectionsRef.current = colorRegularInterconnections;
   interconnectionModeRef.current = interconnectionMode;
   interconnectionStrengthRef.current = interconnectionStrength;
@@ -238,18 +250,21 @@ export default function App() {
     const usersById = new Map(view.users.map((user) => [user.id, user]));
     return interconnectionAnalysis.selections
       .filter((selection) => selection.nodeIds.includes(selectedUser.id))
-      .map((selection) => ({
-        id: selection.id,
-        label: selection.nodeIds
+      .map((selection) => {
+        const members = selection.nodeIds
           .map((id) => usersById.get(id))
-          .filter((user): user is User => Boolean(user))
-          .map(userLabel)
-          .join(', '),
-        memberCount: selection.nodeIds.length,
-        color: connectedSelectionColor(selection.colorIndex),
-        colored: !plainInterconnectionIds.has(selection.id),
-      }));
-  }, [interconnectionAnalysis.selections, plainInterconnectionIds, selectedUser, view.users]);
+          .filter((user): user is User => Boolean(user));
+        return {
+          id: selection.id,
+          name: reciprocalGroupNames.get(selection.id) ?? null,
+          members,
+          memberCount: selection.nodeIds.length,
+          color: reciprocalGroupColors.get(selection.id) ?? connectedSelectionColor(selection.colorIndex),
+          colored: !plainInterconnectionIds.has(selection.id),
+          outlined: outlinedInterconnectionIds.has(selection.id),
+        };
+      });
+  }, [interconnectionAnalysis.selections, outlinedInterconnectionIds, plainInterconnectionIds, reciprocalGroupColors, reciprocalGroupNames, selectedUser, view.users]);
 
   const pushHistory = useCallback((): void => {
     historyRef.current = [
@@ -262,6 +277,9 @@ export default function App() {
         expandedLayers: [...expandedLayersRef.current],
         cleanNodeIds: cleanNodeIdsRef.current ? [...cleanNodeIdsRef.current] : null,
         plainInterconnectionIds: [...plainInterconnectionIdsRef.current],
+        reciprocalGroupNames: [...reciprocalGroupNamesRef.current],
+        outlinedInterconnectionIds: [...outlinedInterconnectionIdsRef.current],
+        reciprocalGroupColors: [...reciprocalGroupColorsRef.current],
         colorRegularInterconnections: colorRegularInterconnectionsRef.current,
         interconnectionMode: interconnectionModeRef.current,
         interconnectionStrength: interconnectionStrengthRef.current,
@@ -314,6 +332,12 @@ export default function App() {
     cleanNodeIdsRef.current = previousClean;
     const previousPlain = new Set(previous.plainInterconnectionIds);
     plainInterconnectionIdsRef.current = previousPlain;
+    const previousNames = new Map(previous.reciprocalGroupNames);
+    reciprocalGroupNamesRef.current = previousNames;
+    const previousOutlined = new Set(previous.outlinedInterconnectionIds);
+    outlinedInterconnectionIdsRef.current = previousOutlined;
+    const previousGroupColors = new Map(previous.reciprocalGroupColors);
+    reciprocalGroupColorsRef.current = previousGroupColors;
     colorRegularInterconnectionsRef.current = previous.colorRegularInterconnections;
     interconnectionModeRef.current = previous.interconnectionMode;
     interconnectionStrengthRef.current = previous.interconnectionStrength;
@@ -327,6 +351,9 @@ export default function App() {
     setExpandedLayers(layers);
     setCleanNodeIds(previousClean);
     setPlainInterconnectionIds(previousPlain);
+    setReciprocalGroupNames(previousNames);
+    setOutlinedInterconnectionIds(previousOutlined);
+    setReciprocalGroupColors(previousGroupColors);
     setColorRegularInterconnections(previous.colorRegularInterconnections);
     setInterconnectionMode(previous.interconnectionMode);
     setInterconnectionStrength(previous.interconnectionStrength);
@@ -443,6 +470,35 @@ export default function App() {
     else next.add(selectionId);
     plainInterconnectionIdsRef.current = next;
     setPlainInterconnectionIds(next);
+  }, [pushHistory]);
+  const renameReciprocalGroup = useCallback((selectionId: string, value: string): void => {
+    const name = value.trim().slice(0, 80);
+    const current = reciprocalGroupNamesRef.current.get(selectionId) ?? '';
+    if (name === current) return;
+    pushHistory();
+    const next = new Map(reciprocalGroupNamesRef.current);
+    if (name) next.set(selectionId, name);
+    else next.delete(selectionId);
+    reciprocalGroupNamesRef.current = next;
+    setReciprocalGroupNames(next);
+  }, [pushHistory]);
+  const toggleReciprocalGroupOutline = useCallback((selectionId: string): void => {
+    pushHistory();
+    const next = new Set(outlinedInterconnectionIdsRef.current);
+    if (next.has(selectionId)) next.delete(selectionId);
+    else next.add(selectionId);
+    outlinedInterconnectionIdsRef.current = next;
+    setOutlinedInterconnectionIds(next);
+  }, [pushHistory]);
+  const changeReciprocalGroupColor = useCallback((selectionId: string, value: string): void => {
+    const color = value.trim().toLocaleLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(color)) return;
+    if (reciprocalGroupColorsRef.current.get(selectionId) === color) return;
+    pushHistory();
+    const next = new Map(reciprocalGroupColorsRef.current);
+    next.set(selectionId, color);
+    reciprocalGroupColorsRef.current = next;
+    setReciprocalGroupColors(next);
   }, [pushHistory]);
   const toggleRegularInterconnectionColors = useCallback((): void => {
     pushHistory();
@@ -1117,6 +1173,8 @@ export default function App() {
             interconnectionMode={interconnectionMode}
             interconnectionStrength={interconnectionStrength}
             plainInterconnectionIds={plainInterconnectionIds}
+            outlinedInterconnectionIds={outlinedInterconnectionIds}
+            reciprocalGroupColors={reciprocalGroupColors}
             colorRegularInterconnections={colorRegularInterconnections}
             dispersion={dispersion}
             attraction={attraction}
@@ -1169,6 +1227,9 @@ export default function App() {
             onSetRecursionDepth={changeRecursionDepth}
             onToggleRegularInterconnectionColors={toggleRegularInterconnectionColors}
             onToggleReciprocalGroupColor={toggleReciprocalGroupColor}
+            onToggleReciprocalGroupOutline={toggleReciprocalGroupOutline}
+            onSetReciprocalGroupColor={changeReciprocalGroupColor}
+            onRenameReciprocalGroup={renameReciprocalGroup}
             onSetDispersion={setDispersion}
             onSetAttraction={setAttraction}
             onSetNodeScale={setNodeScale}

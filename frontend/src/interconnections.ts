@@ -36,6 +36,44 @@ export function followEdgeKey(followerId: string, followedId: string): string {
   return `follow:${followerId}:${followedId}`;
 }
 
+/** Returns both directed records for a deterministic Hamiltonian cycle. */
+export function connectedSelectionOutlineEdgeKeys(
+  selection: Pick<ConnectedSelection, 'nodeIds'>,
+): ReadonlySet<string> {
+  const outline = new Set<string>();
+  if (selection.nodeIds.length < 2) return outline;
+  for (let index = 0; index < selection.nodeIds.length; index += 1) {
+    const source = selection.nodeIds[index];
+    const target = selection.nodeIds[(index + 1) % selection.nodeIds.length];
+    if (!source || !target || source === target) continue;
+    outline.add(followEdgeKey(source, target));
+    outline.add(followEdgeKey(target, source));
+  }
+  return outline;
+}
+
+/** Finds clique chords hidden by Outline mode without hiding edges needed by another group. */
+export function connectedSelectionHiddenChordKeys(
+  selections: readonly ConnectedSelection[],
+  outlinedSelectionIds: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const visibleEdges = new Set<string>();
+  const hiddenCandidates = new Set<string>();
+  for (const selection of selections) {
+    if (!outlinedSelectionIds.has(selection.id)) {
+      for (const edge of selection.edgeKeys) visibleEdges.add(edge);
+      continue;
+    }
+    const outline = connectedSelectionOutlineEdgeKeys(selection);
+    for (const edge of outline) visibleEdges.add(edge);
+    for (const edge of selection.edgeKeys) {
+      if (!outline.has(edge)) hiddenCandidates.add(edge);
+    }
+  }
+  for (const edge of visibleEdges) hiddenCandidates.delete(edge);
+  return hiddenCandidates;
+}
+
 /** Finds every reciprocal directed edge whose endpoints are already in scope. */
 export function reciprocalEdgeKeysWithin(
   edges: readonly GraphEdge[],
