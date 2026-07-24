@@ -12,7 +12,8 @@ import type {
   InterconnectionMode,
 } from './domain';
 import { INTERCONNECTIONS_LAYER, relationshipLayerKey, userLabel } from './domain';
-import type { ConnectedSelection } from './interconnections';
+import { reciprocalEdgePresentation } from './edgePresentation';
+import type { ConnectedSelection, ConnectedSelectionOperator } from './interconnections';
 import {
   analyzeInterconnections,
   connectedSelectionColor,
@@ -49,6 +50,7 @@ const COLORS = {
   edge: '#52625e',
   outgoing: '#f2b84b',
   incoming: '#5ad0b6',
+  mutual: '#4d9dff',
 };
 
 interface SelectionColorIndexes {
@@ -614,6 +616,7 @@ interface GraphCanvasProps {
   readonly view: GraphView;
   readonly selectedId: string | null;
   readonly selectedIds: ReadonlySet<string>;
+  readonly reciprocalSelectionOperator: ConnectedSelectionOperator;
   readonly activeSubjectIds: ReadonlySet<string>;
   readonly mutualSubjectIds: ReadonlySet<string>;
   readonly interconnectionMode: InterconnectionMode;
@@ -627,7 +630,11 @@ interface GraphCanvasProps {
   readonly usernameTolerance: number;
   readonly cleanNodeIds: ReadonlySet<string> | null;
   readonly layoutPaused: boolean;
-  readonly onSelect: (nodeId: string | null, additive?: boolean) => void;
+  readonly onSelect: (
+    nodeId: string | null,
+    additive?: boolean,
+    operator?: ConnectedSelectionOperator,
+  ) => void;
   readonly onLayoutStateChange: (running: boolean) => void;
   readonly onBuildProgress: (renderedNodeCount: number) => void;
 }
@@ -698,6 +705,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     view,
     selectedId,
     selectedIds,
+    reciprocalSelectionOperator,
     activeSubjectIds,
     mutualSubjectIds,
     interconnectionMode,
@@ -750,9 +758,13 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     [interconnectionAnalysis, plainInterconnectionIds],
   );
   const highlightedSelections = useMemo(
-    () => connectedSelectionsFor(interconnectionAnalysis, selectedIds).filter(
+    () => connectedSelectionsFor(
+      interconnectionAnalysis,
+      selectedIds,
+      reciprocalSelectionOperator,
+    ).filter(
       (selection) => !plainInterconnectionIds.has(selection.id)),
-    [interconnectionAnalysis, plainInterconnectionIds, selectedIds],
+    [interconnectionAnalysis, plainInterconnectionIds, reciprocalSelectionOperator, selectedIds],
   );
   const highlightedSelectionColors = useMemo(
     () => selectionColorIndexes(highlightedSelections),
@@ -1020,6 +1032,31 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     const container = containerRef.current;
     if (!container) return;
     const graph = graphRef.current;
+    const edgeIsVisible = (
+      edge: string,
+      attributes: GraphEdgeAttributes,
+      source: string,
+      target: string,
+    ): boolean => {
+      if (mutualFilterRef.current.active && !mutualFilterRef.current.edgeKeys.has(edge)) {
+        return false;
+      }
+      if (cleanModeRef.current && (
+        !cleanNodeIdsRef.current.has(source) || !cleanNodeIdsRef.current.has(target)
+      )) {
+        return false;
+      }
+      const layers = attributes.layers ?? [];
+      const triangleEdge = interconnectionAnalysisRef.current.edgeKeys.has(edge);
+      const regularConnection = layers.length === 0 || layers.some(
+        (layer) => layer !== INTERCONNECTIONS_LAYER,
+      );
+      const mode = cleanModeRef.current ? 'regular' : interconnectionModeRef.current;
+      return !(
+        (mode === 'only' && !triangleEdge) ||
+        (mode === 'none' && !regularConnection)
+      );
+    };
     const renderer = new Sigma<GraphNodeAttributes, GraphEdgeAttributes>(graph, container, {
       defaultEdgeType: 'arrow',
       edgeProgramClasses: {
@@ -1076,7 +1113,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         if (
           mode === 'regular' &&
           colorRegularInterconnectionsRef.current &&
-          highlightedSelectionColorsRef.current.nodes.size === 0 &&
+          selectedIdsRef.current.size === 0 &&
           regularColorIndex !== undefined
         ) {
           return {
@@ -1088,7 +1125,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
           };
         }
         if (mode === 'only') {
-          const hasActiveSelection = highlightedSelectionColorsRef.current.nodes.size > 0;
+          const hasActiveSelection = selectedIdsRef.current.size > 0;
           const colorIndex = allSelectionColorsRef.current.nodes.get(node);
           return {
             ...data,
@@ -1121,28 +1158,25 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       edgeReducer: (edge, data) => {
         const source = graph.source(edge);
         const target = graph.target(edge);
-        if (mutualFilterRef.current.active && !mutualFilterRef.current.edgeKeys.has(edge)) {
-          return { ...data, hidden: true };
-        }
-        if (cleanModeRef.current && (
-          !cleanNodeIdsRef.current.has(source) || !cleanNodeIdsRef.current.has(target)
-        )) {
-          return { ...data, hidden: true };
-        }
-        const layers = data.layers ?? [];
-        const triangleEdge = interconnectionAnalysisRef.current.edgeKeys.has(edge);
-        const regularConnection = layers.length === 0 || layers.some(
-          (layer) => layer !== INTERCONNECTIONS_LAYER,
+        if (!edgeIsVisible(edge, data, source, target)) return { ...data, hidden: true };
+        const reverseEdge = followEdgeKey(target, source);
+        const reverseIsVisible = graph.hasEdge(reverseEdge) && edgeIsVisible(
+          reverseEdge,
+          graph.getEdgeAttributes(reverseEdge),
+          target,
+          source,
         );
+        const presentation = reciprocalEdgePresentation(source, target, reverseIsVisible);
+        if (presentation === 'hidden') return { ...data, hidden: true };
+        const visibleData: GraphEdgeAttributes = presentation === 'mutual'
+          ? { ...data, type: 'line' }
+          : data;
         const mode = cleanModeRef.current ? 'regular' : interconnectionModeRef.current;
-        if ((mode === 'only' && !triangleEdge) || (mode === 'none' && !regularConnection)) {
-          return { ...data, hidden: true };
-        }
         const activeNodes = selectedIdsRef.current;
         const highlightedColorIndex = highlightedSelectionColorsRef.current.edges.get(edge);
         if (mode !== 'none' && highlightedColorIndex !== undefined) {
           return {
-            ...data,
+            ...visibleData,
             color: connectedSelectionColor(highlightedColorIndex),
             size: data.size * 2.2,
             zIndex: 3,
@@ -1152,21 +1186,21 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         if (
           mode === 'regular' &&
           colorRegularInterconnectionsRef.current &&
-          highlightedSelectionColorsRef.current.edges.size === 0 &&
+          selectedIdsRef.current.size === 0 &&
           regularColorIndex !== undefined
         ) {
           return {
-            ...data,
+            ...visibleData,
             color: connectedSelectionColor(regularColorIndex),
             size: data.size * 1.7,
             zIndex: 2,
           };
         }
         if (mode === 'only') {
-          const hasActiveSelection = highlightedSelectionColorsRef.current.edges.size > 0;
+          const hasActiveSelection = selectedIdsRef.current.size > 0;
           const colorIndex = allSelectionColorsRef.current.edges.get(edge);
           return {
-            ...data,
+            ...visibleData,
             color: hasActiveSelection || colorIndex === undefined
               ? '#52625e'
               : connectedSelectionColor(colorIndex),
@@ -1174,10 +1208,13 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
             zIndex: hasActiveSelection || colorIndex === undefined ? 0 : 2,
           };
         }
-        if (activeNodes.size === 0) return data;
-        if (activeNodes.has(source)) return { ...data, color: COLORS.outgoing, size: data.size * 1.9, zIndex: 2 };
-        if (activeNodes.has(target)) return { ...data, color: COLORS.incoming, size: data.size * 1.9, zIndex: 2 };
-        return { ...data, color: '#26312e', size: data.size * 0.55, zIndex: 0 };
+        if (activeNodes.size === 0) return visibleData;
+        if (presentation === 'mutual' && (activeNodes.has(source) || activeNodes.has(target))) {
+          return { ...visibleData, color: COLORS.mutual, size: data.size * 1.9, zIndex: 2 };
+        }
+        if (activeNodes.has(source)) return { ...visibleData, color: COLORS.outgoing, size: data.size * 1.9, zIndex: 2 };
+        if (activeNodes.has(target)) return { ...visibleData, color: COLORS.incoming, size: data.size * 1.9, zIndex: 2 };
+        return { ...visibleData, color: '#26312e', size: data.size * 0.55, zIndex: 0 };
       },
       zIndex: true,
     });
@@ -1185,7 +1222,15 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
     const onClickNode = ({ node, event }: SigmaNodeEventPayload): void => {
       const original = event.original;
-      onSelect(node, original instanceof MouseEvent && original.shiftKey);
+      const additive = original instanceof MouseEvent && original.shiftKey;
+      onSelect(node, additive, 'union');
+    };
+    const onRightClickNode = (payload: SigmaNodeEventPayload): void => {
+      const original = payload.event.original;
+      if (!(original instanceof MouseEvent) || !original.shiftKey) return;
+      original.preventDefault();
+      payload.preventSigmaDefault();
+      onSelect(payload.node, true, 'intersection');
     };
     const onEnterNode = (): void => { container.style.cursor = 'pointer'; };
     const onLeaveNode = (): void => { container.style.removeProperty('cursor'); };
@@ -1201,6 +1246,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     };
 
     renderer.on('clickNode', onClickNode);
+    renderer.on('rightClickNode', onRightClickNode);
     renderer.on('enterNode', onEnterNode);
     renderer.on('leaveNode', onLeaveNode);
     camera.on('updated', updateEdgeDetail);

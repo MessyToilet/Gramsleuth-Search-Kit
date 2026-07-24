@@ -33,6 +33,7 @@ import {
 } from './search';
 import {
   analyzeInterconnections,
+  type ConnectedSelectionOperator,
   connectedSelectionColor,
   connectedSelectionsFor,
 } from './interconnections';
@@ -53,6 +54,7 @@ interface GraphHistoryEntry {
   readonly view: GraphView;
   readonly selectedId: string | null;
   readonly selectedIds: readonly string[];
+  readonly reciprocalSelectionOperator: ConnectedSelectionOperator;
   readonly expandedLayers: readonly string[];
   readonly cleanNodeIds: readonly string[] | null;
   readonly plainInterconnectionIds: readonly string[];
@@ -130,6 +132,7 @@ function cleanScopeForSelection(
   selectedIds: ReadonlySet<string>,
   interconnectionStrength: number,
   currentScope: ReadonlySet<string> | null,
+  operator: ConnectedSelectionOperator = 'union',
 ): ReadonlySet<string> {
   const availableIds = currentScope ?? new Set(view.users.map((user) => user.id));
   const scopedSelection = new Set([...selectedIds].filter((id) => availableIds.has(id)));
@@ -137,7 +140,7 @@ function cleanScopeForSelection(
     availableIds.has(edge.followerId) && availableIds.has(edge.followedId));
   const analysis = analyzeInterconnections(scopedEdges, interconnectionStrength);
   const cleanedIds = new Set(scopedSelection);
-  for (const selection of connectedSelectionsFor(analysis, scopedSelection)) {
+  for (const selection of connectedSelectionsFor(analysis, scopedSelection, operator)) {
     for (const nodeId of selection.nodeIds) cleanedIds.add(nodeId);
   }
   return cleanedIds;
@@ -149,6 +152,8 @@ export default function App() {
   const [view, setView] = useState<GraphView>(() => emptyGraphView());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [reciprocalSelectionOperator, setReciprocalSelectionOperator] =
+    useState<ConnectedSelectionOperator>('union');
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandMode, setCommandMode] = useState<CommandMode>('search');
   const [command, setCommand] = useState('');
@@ -183,6 +188,7 @@ export default function App() {
   const viewRef = useRef(view);
   const selectedIdRef = useRef(selectedId);
   const selectedIdsRef = useRef<ReadonlySet<string>>(selectedIds);
+  const reciprocalSelectionOperatorRef = useRef<ConnectedSelectionOperator>(reciprocalSelectionOperator);
   const expandedLayersRef = useRef(expandedLayers);
   const historyRef = useRef<GraphHistoryEntry[]>([]);
   const allGraphRef = useRef<GraphView | null>(null);
@@ -197,6 +203,7 @@ export default function App() {
   viewRef.current = view;
   selectedIdRef.current = selectedId;
   selectedIdsRef.current = selectedIds;
+  reciprocalSelectionOperatorRef.current = reciprocalSelectionOperator;
   expandedLayersRef.current = expandedLayers;
   cleanNodeIdsRef.current = cleanNodeIds;
   plainInterconnectionIdsRef.current = plainInterconnectionIds;
@@ -250,6 +257,7 @@ export default function App() {
         view: viewRef.current,
         selectedId: selectedIdRef.current,
         selectedIds: [...selectedIdsRef.current],
+        reciprocalSelectionOperator: reciprocalSelectionOperatorRef.current,
         expandedLayers: [...expandedLayersRef.current],
         cleanNodeIds: cleanNodeIdsRef.current ? [...cleanNodeIdsRef.current] : null,
         plainInterconnectionIds: [...plainInterconnectionIdsRef.current],
@@ -298,6 +306,7 @@ export default function App() {
     selectedIdRef.current = previous.selectedId;
     const selected = new Set(previous.selectedIds);
     selectedIdsRef.current = selected;
+    reciprocalSelectionOperatorRef.current = previous.reciprocalSelectionOperator;
     const layers = new Set(previous.expandedLayers);
     expandedLayersRef.current = layers;
     const previousClean = previous.cleanNodeIds ? new Set(previous.cleanNodeIds) : null;
@@ -313,6 +322,7 @@ export default function App() {
     setView(previous.view);
     setSelectedId(previous.selectedId);
     setSelectedIds(selected);
+    setReciprocalSelectionOperator(previous.reciprocalSelectionOperator);
     setExpandedLayers(layers);
     setCleanNodeIds(previousClean);
     setPlainInterconnectionIds(previousPlain);
@@ -344,14 +354,20 @@ export default function App() {
       setCleanNodeIds(expandedClean);
     }
   }, [commitGraphView]);
-  const selectNode = useCallback((nodeId: string | null, additive = false): void => {
+  const selectNode = useCallback((
+    nodeId: string | null,
+    additive = false,
+    operator: ConnectedSelectionOperator = 'union',
+  ): void => {
     pushHistory();
     if (nodeId === null) {
       const empty = new Set<string>();
       selectedIdRef.current = null;
       selectedIdsRef.current = empty;
+      reciprocalSelectionOperatorRef.current = 'union';
       setSelectedId(null);
       setSelectedIds(empty);
+      setReciprocalSelectionOperator('union');
       return;
     }
     setInspectorOpen(true);
@@ -359,8 +375,10 @@ export default function App() {
       const single = new Set([nodeId]);
       selectedIdRef.current = nodeId;
       selectedIdsRef.current = single;
+      reciprocalSelectionOperatorRef.current = 'union';
       setSelectedId(nodeId);
       setSelectedIds(single);
+      setReciprocalSelectionOperator('union');
       if (cleanNodeIdsRef.current) {
         const nextClean = cleanScopeForSelection(
           viewRef.current,
@@ -382,14 +400,17 @@ export default function App() {
       : removing ? selectedIdRef.current : nodeId;
     selectedIdRef.current = primary;
     selectedIdsRef.current = next;
+    reciprocalSelectionOperatorRef.current = operator;
     setSelectedId(primary);
     setSelectedIds(next);
+    setReciprocalSelectionOperator(operator);
     if (cleanNodeIdsRef.current && next.size > 0) {
       const nextClean = cleanScopeForSelection(
         viewRef.current,
         next,
         interconnectionStrengthRef.current,
         cleanNodeIdsRef.current,
+        operator,
       );
       cleanNodeIdsRef.current = nextClean;
       setCleanNodeIds(nextClean);
@@ -408,8 +429,10 @@ export default function App() {
     pushHistory();
     selectedIdRef.current = primary;
     selectedIdsRef.current = next;
+    reciprocalSelectionOperatorRef.current = 'union';
     setSelectedId(primary);
     setSelectedIds(next);
+    setReciprocalSelectionOperator('union');
     if (primary) setInspectorOpen(true);
   }, [pushHistory]);
   const toggleReciprocalGroupColor = useCallback((selectionId: string): void => {
@@ -493,6 +516,7 @@ export default function App() {
     viewRef.current = initialView;
     selectedIdRef.current = null;
     selectedIdsRef.current = new Set();
+    reciprocalSelectionOperatorRef.current = 'union';
     expandedLayersRef.current = new Set();
     cleanNodeIdsRef.current = null;
     activeLayerSubjectIdsRef.current = new Set();
@@ -500,6 +524,7 @@ export default function App() {
     setRenderedNodeCount(0);
     setSelectedId(null);
     setSelectedIds(new Set());
+    setReciprocalSelectionOperator('union');
     setExpandedLayers(new Set());
     setCleanNodeIds(null);
     setActiveLayerSubjectIds(new Set());
@@ -943,6 +968,7 @@ export default function App() {
       selectedIdsRef.current,
       interconnectionStrengthRef.current,
       cleanNodeIdsRef.current,
+      reciprocalSelectionOperatorRef.current,
     );
     cleanNodeIdsRef.current = nextClean;
     setCleanNodeIds(nextClean);
@@ -1081,6 +1107,7 @@ export default function App() {
             view={view}
             selectedId={selectedId}
             selectedIds={selectedIds}
+            reciprocalSelectionOperator={reciprocalSelectionOperator}
             activeSubjectIds={activeRelationshipSubjectIds}
             mutualSubjectIds={activeMutualSubjectIds}
             interconnectionMode={interconnectionMode}
@@ -1167,7 +1194,7 @@ export default function App() {
           <span>·</span>
           <span className="follows-text">→ Follows</span>
         </div>
-        <span className="status-hint">+ − zoom · Backspace fit · Shift-click multi-select · Ctrl+A select Subjects · Ctrl+Z undo · Esc deselect · Tab panel</span>
+        <span className="status-hint">+ − zoom · Backspace fit · Shift+left union · Shift+right intersection · Ctrl+A select Subjects · Ctrl+Z undo · Esc deselect · Tab panel</span>
       </footer>
 
       {commandOpen && (

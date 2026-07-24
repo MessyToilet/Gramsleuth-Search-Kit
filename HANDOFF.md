@@ -209,8 +209,8 @@ provider-specific repositories.
 ### Sigma/Graphology frontend
 
 - Initializes a strict Vite, React, and TypeScript frontend under `frontend/`.
-- Uses permanent Instagram ID strings as Graphology node keys and renders
-  directed arrow edges with Sigma.js.
+- Uses permanent Instagram ID strings as Graphology node keys. Sigma.js renders
+  one-way relationships as arrows and reciprocal pairs as one mutual line.
 - Uses a two-tier layout controller: exact animation-frame conditional repulsion
   and edge attraction through 180 visible nodes, then a controlled ForceAtlas2
   worker with Barnes-Hut optimization for larger views. Both
@@ -219,8 +219,8 @@ provider-specific repositories.
   ForceAtlas2 iterations before publishing one packed position result, then
   briefly yields between batches. Progressive construction retains the same
   controller and rebuilds compact worker matrices only every 120 added nodes.
-  Reciprocal rendered arrows share one weighted physics spring, so direction is
-  preserved visually without paying for duplicate attraction calculations.
+  Reciprocal relationships retain both directed records for filtering and
+  export, but share one rendered mutual line and one weighted physics spring.
 - The exact tier caches its indexed topology until node or edge counts change
   and reuses packed typed buffers for positions, velocities, forces, edges, and
   connected-pair flags. This removes per-frame map construction and nested
@@ -245,11 +245,13 @@ provider-specific repositories.
   Line thickness setting and produced hard pixel stair-steps.
 - Disables Sigma's automatic extent rescaling so graph footprint grows with
   node count on a pannable coordinate plane. Fit computes the displayed bounds.
-- Supports click selection, Shift-click multi-selection, mouse-wheel zoom,
+- Supports click selection, Shift+left-click reciprocal-group union,
+  Shift+right-click reciprocal-group intersection, mouse-wheel zoom,
   keyboard `+`/`-` zoom, Backspace Fit, standard left-drag stage panning,
   Escape deselection, and Ctrl+A selection of every displayed Subject while the
-  search dialog is closed. The old on-canvas `+`, `-`, and Fit controls were removed.
-  Node dragging and custom right-button behavior remain disabled.
+  search dialog is closed. Shift+right-click suppresses the context menu only
+  for that node gesture; ordinary right-click remains browser-owned. The old
+  on-canvas `+`, `-`, and Fit controls were removed. Node dragging remains disabled.
 - Highlights incoming and outgoing edges around every selected node and dims
   unrelated graph elements through Sigma reducers. Graph username labels render
   in black. Direct-neighbor and reciprocal-group usernames use the same
@@ -275,7 +277,7 @@ provider-specific repositories.
   and all history clears on refresh.
 - Keeps Followers, Following, and Mutual controls in the header as
   relationship-layer toggles immediately left of Clear. They operate across the
-  complete Shift-click selection, or all displayed nodes when no selection is
+  complete multi-node selection, or all displayed nodes when no selection is
   present. Following is `subject -> followed user`; Followers is
   `follower -> subject`; Mutual displays only pairs whose two directed edges are
   both present and disables Followers/Following for the same scope. They use the cached complete graph, preserve one-way directed
@@ -290,8 +292,9 @@ provider-specific repositories.
   filters for cliques of at least that size, so 4, 5, and higher isolate stronger
   groups. Each selection receives a deterministic palette color; overlapping
   selections may share users. Clicking a user highlights every qualifying group
-  containing that user and neutralizes other group colors; Shift-click preserves
-  multiple group selections. Mode changes retain the Graphology data, reflow
+  containing that user and neutralizes other group colors. Shift+left-click
+  highlights the union of groups containing any selected node; Shift+right-click
+  highlights only groups containing every selected node. Mode changes retain the Graphology data, reflow
   against only the nodes and edges visible in the chosen mode, and cache settled
   positions so returning to a previous mode is immediate.
   Regular View can color all reciprocal groups. A selected user's Reciprocal
@@ -299,7 +302,7 @@ provider-specific repositories.
   that group's edges between colored and plain rendering.
 - Moves the Subject, Result, Connected Selection, and `→ Follows` key into the
   centered footer, with matching colored dots for the three node roles. The
-  footer shortcut text includes Shift-click multi-select, Ctrl+A Subject
+  footer shortcut text includes Shift+left union, Shift+right intersection, Ctrl+A Subject
   selection, Tab panel toggle, and `Ctrl+Z` undo; the
   former floating shortcut boxes and graph legend were removed.
 - Reconciles Graphology incrementally on graph-view changes. Existing nodes keep
@@ -796,15 +799,16 @@ Additional checks completed:
   verification.
 - Frontend strict TypeScript checking passes.
 - Frontend production bundling succeeds with Vite 8.
-- All 38 frontend unit tests pass for complete paginated relationship/set
+- All 39 frontend unit tests pass for complete paginated relationship/set
   reads, ordered progressive graph construction, force-layout initialization,
   set-view pruning, set-equation
   parsing, arrow-key result navigation, relationship-layer collapse, graph-view
-  normalization, relationship direction, reciprocal clique analysis, displayed
+  normalization, relationship direction, reciprocal clique analysis and
+  union/intersection selection operators, displayed
   interconnections, mutual-only layers, recursive-build depth and generated-node
   roles, indexed connected-pair repulsion, incremental topology deltas, adaptive
-  worker sync cadence and publication batching, reciprocal physics-edge collapse,
-  atomic large-graph clearing, edge-layer preservation,
+  worker sync cadence and publication batching, reciprocal rendered/physics-edge
+  collapse, atomic large-graph clearing, edge-layer preservation,
   large string ID preservation, and SQL text escaping.
 
 ## Known limitations and deferred validation

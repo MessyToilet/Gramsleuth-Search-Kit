@@ -30,6 +30,8 @@ export interface InterconnectionAnalysis {
   readonly edgeKeysByNode: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
+export type ConnectedSelectionOperator = 'union' | 'intersection';
+
 export function followEdgeKey(followerId: string, followedId: string): string {
   return `follow:${followerId}:${followedId}`;
 }
@@ -151,9 +153,12 @@ export function analyzeInterconnections(
 export function connectedSelectionsFor(
   analysis: InterconnectionAnalysis,
   selectedIds: ReadonlySet<string>,
+  operator: ConnectedSelectionOperator = 'union',
 ): readonly ConnectedSelection[] {
-  return analysis.selections.filter((selection) =>
-    selection.nodeIds.some((member) => selectedIds.has(member)));
+  if (selectedIds.size === 0) return [];
+  return analysis.selections.filter((selection) => operator === 'intersection'
+    ? [...selectedIds].every((selectedId) => selection.nodeIds.includes(selectedId))
+    : selection.nodeIds.some((member) => selectedIds.has(member)));
 }
 
 export function connectedSelectionFor(

@@ -532,8 +532,10 @@ Basic workflow:
    current followers and following connections are built one node at a time.
    Set **Depth of Recursion** under Interconnection Strength before Build to
    continue into those users' neighborhoods; the default is 1.
-3. Click a node to select it and update the inspector. Shift-click additional
-   nodes to toggle them into a multi-selection. Opening Followers or Following
+3. Click a node to select it and update the inspector. Shift+left-click toggles
+   nodes and displays the union of their reciprocal groups. Shift+right-click
+   toggles a node and displays only reciprocal groups containing every selected
+   node. Opening Followers or Following
    loads the complete list automatically; there is no `Load more` cap. The
    header Followers and Following toggles expand or collapse each complete
    direction for every selected user; with no selection, they manage all
@@ -601,8 +603,9 @@ Interconnections, and Only Interconnections controls. Interconnection Strength
 defaults to 3; raise it to 4, 5, or higher to isolate larger groups where every
 pair follows one another. Each maximal Connected Selection receives a different
 color. Clicking a user highlights every qualifying selection containing that
-user and removes color from other reciprocal groups. Shift-click additional
-users to retain multiple reciprocal selections; overlapping groups may share users. Changing modes keeps the loaded
+user and removes color from other reciprocal groups. Shift+left-click unions
+the reciprocal groups belonging to selected users; Shift+right-click intersects
+them. Overlapping groups may share users. Changing modes keeps the loaded
 graph data but re-runs dispersion against that mode's visible relationships.
 Settled positions are cached per mode, so returning to a previously arranged
 mode is immediate. Active Subjects remain yellow.
@@ -617,9 +620,10 @@ currently rendered. Small layouts reuse cached packed physics buffers; large
 layouts compute several iterations before publishing a packed result, briefly
 yield between batches, and automatically reduce renderer position-copy frequency
 as size grows or motion settles, with a final position copy when layout completes.
-Barnes-Hut accuracy becomes more approximate as the graph grows, and reciprocal
-arrows share one weighted physics spring while remaining separate arrows on the
-screen. Once a build enters the large-layout tier, subsequent topology batches
+Barnes-Hut accuracy becomes more approximate as the graph grows. When both
+directions are visible, a reciprocal relationship appears as one mutual line
+and uses one weighted physics spring. Filtering down to Followers or Following
+restores the remaining one-way arrow. Once a build enters the large-layout tier, subsequent topology batches
 retain the same layout controller and refresh its compact worker matrices.
 
 Regular View can optionally color every reciprocal group. For a selected user,
@@ -632,7 +636,7 @@ density, while Username Tolerance still hides labels as the view zooms out.
 
 The centered footer relationship key uses matching colored dots for Subject,
 Result, and Connected Selection and labels edge direction as `→ Follows`. The
-footer tips also identify Shift-click multi-select, Ctrl+A Subject selection,
+footer tips also identify Shift+left union, Shift+right intersection, Ctrl+A Subject selection,
 and Tab panel toggle alongside the other keyboard controls.
 
 The inspector presents Username, Name, and Instagram ID together in one identity

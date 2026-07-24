@@ -183,8 +183,9 @@ Version 1 supports one direction and one operator per equation. Set operations
 execute in the backend. The frontend walks every `/api/v1/graph/view` result
 page, then displays only the result users and nodes participating in their
 current directed evidence edges. Escape clears the current selection and Ctrl+A
-selects every displayed Subject. Shift-click toggles additional nodes into a
-multi-selection. The header relationship layer applies to that selection, or to
+selects every displayed Subject. Shift+left-click toggles additional nodes and
+shows the union of their reciprocal groups; Shift+right-click toggles a node and
+shows only reciprocal groups shared by every selected node. The header relationship layer applies to that selection, or to
 all displayed nodes when nothing is selected. Following means users the subject
 follows; Followers means users who follow the subject; Mutual filters the canvas
 to pairs with edges in both directions and turns off Followers and Following for
@@ -199,8 +200,9 @@ follows one another. The Interconnection Strength input defaults to 3 and can be
 raised to isolate groups of at least 4, 5, or more users. Only interconnections
 displays only qualifying users and edges. Connected Selections use distinct
 colors, can overlap, and may share users. Clicking a user highlights every
-qualifying selection containing that user and removes color from other groups;
-Shift-click retains multiple selected groups. Active Subject nodes retain yellow.
+qualifying selection containing that user and removes color from other groups.
+Shift+left-click unions reciprocal groups; Shift+right-click intersects them.
+Active Subject nodes retain yellow.
 Regular View has an optional reciprocal-group coloring toggle. When a user is
 selected, its **Reciprocal Groups** disclosure lists every qualifying group and
 lets each group's colored edges be changed to plain edges independently.
@@ -225,13 +227,15 @@ each frame. Larger layouts compute several ForceAtlas2 iterations for each
 published worker result, yield briefly between batches, and synchronize renderer
 positions less often as graph size increases or movement settles. Barnes-Hut
 accuracy relaxes as the graph grows, collision-size adjustment is skipped above
-2,500 nodes, and two reciprocal arrows share one weighted physics spring while
-remaining separate directed edges on screen. Progressive large graphs retain
+2,500 nodes. Reciprocal pairs keep both directed data records for filters and
+exports, but render as one mutual line and share one weighted physics spring.
+Progressive large graphs retain
 their layout controller and refresh compact worker matrices in topology batches,
 keeping rendering and input responsive.
 The centered footer key uses matching
 colored dots for Subject, Result, and Connected Selection and labels edge
-direction as `→ Follows`; its shortcut tips include Shift-click multi-select,
+direction as `→ Follows`; its shortcut tips include Shift+left union and
+Shift+right intersection,
 Ctrl+A Subject selection, `Ctrl+Z` undo, Escape deselection, and Tab panel
 toggle. The inspector keeps Username, Name, and Instagram ID together in one
 identity box and anchors its observation timestamps at the bottom.

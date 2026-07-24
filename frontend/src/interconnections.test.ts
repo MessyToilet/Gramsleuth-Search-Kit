@@ -5,6 +5,7 @@ import {
   analyzeInterconnections,
   connectedSelectionEdgeKeysFor,
   connectedSelectionFor,
+  connectedSelectionsFor,
   followEdgeKey,
 } from './interconnections';
 
@@ -53,6 +54,14 @@ describe('reciprocal interconnections', () => {
     const cEdges = connectedSelectionEdgeKeysFor(analysis, new Set(['C']));
     expect(cEdges.has(followEdgeKey('A', 'C'))).toBe(true);
     expect(cEdges.has(followEdgeKey('A', 'E'))).toBe(false);
+    expect(connectedSelectionsFor(analysis, new Set(['C', 'E']), 'union'))
+      .toHaveLength(2);
+    expect(connectedSelectionsFor(analysis, new Set(['C', 'E']), 'intersection'))
+      .toHaveLength(0);
+    expect(connectedSelectionsFor(analysis, new Set(['A', 'B']), 'intersection'))
+      .toHaveLength(2);
+    expect(connectedSelectionsFor(analysis, new Set(['A', 'C']), 'intersection')
+      .map((selection) => selection.nodeIds)).toEqual([['A', 'B', 'C']]);
   });
 
   it('does not count one-way relationships as interconnections', () => {

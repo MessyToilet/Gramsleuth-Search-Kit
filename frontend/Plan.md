@@ -8,7 +8,7 @@ This plan is based on `HANDOFF.md`, `GRAMSLEUTH_PROJECT_BRIEF.md`, and the curre
 
 ### Implementation status — July 22, 2026
 
-The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a hybrid motion-monitored layout with exact unconnected-pair repulsion for small views and a Barnes-Hut ForceAtlas2 worker for large views, view-specific reflow with per-mode position caching, antialiased thickness-aware WebGL edge level of detail, left-drag stage panning, click and Shift-click multi-selection, scroll and keyboard `+`/`-` zoom, Escape deselection, Ctrl+A Subject selection, Backspace Fit, adjustable line thickness, a Tab-toggleable user inspector with a single identity box and bottom-anchored observation data, a header relationship-layer toolbar with direction-safe Followers/Following expansion, reciprocal-only Mutual filtering, all-node fallback scope, orphan pruning, and yellow active-layer subjects, distinctly colored maximal reciprocal Connected Selections with configurable minimum strength and overlapping membership, Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and refresh-cleared immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–300 dispersion and 0–200 attraction, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
+The first usable Version 1 slice is implemented. It includes the Vite/React shell, a Build-first root chooser that clears the current display, complete graph caching through `GET /api/v1/graph/all`, Show all with progressive completion percentage, one-at-a-time connection-first rendering on an unbounded coordinate plane, incremental Graphology reconciliation that preserves existing coordinates, a hybrid motion-monitored layout with exact unconnected-pair repulsion for small views and a Barnes-Hut ForceAtlas2 worker for large views, view-specific reflow with per-mode position caching, antialiased thickness-aware WebGL edge level of detail, left-drag stage panning, click selection with Shift+left reciprocal-group union and Shift+right intersection, scroll and keyboard `+`/`-` zoom, Escape deselection, Ctrl+A Subject selection, Backspace Fit, adjustable line thickness, a Tab-toggleable user inspector with a single identity box and bottom-anchored observation data, a header relationship-layer toolbar with direction-safe Followers/Following expansion, reciprocal-only Mutual filtering, all-node fallback scope, orphan pruning, and yellow active-layer subjects, distinctly colored maximal reciprocal Connected Selections with configurable minimum strength and overlapping membership, Regular/Only/None renderer modes, a horizontally centered Space-activated username/ID/name and set search with left-aligned input, arrow-key result navigation and refresh-cleared immediately executable recent-user shortcuts, grouped primary data actions beside the Gramsleuth title, a grid-free graph background, 0–300 dispersion and 0–200 attraction, a centered color-keyed footer relationship legend and shortcut tips, complete and pruned set-result views, graph-view undo with `Ctrl+Z`/`Cmd+Z`, confirmed snapshot import, displayed-graph SQLite export, PNG export, and visual controls.
 
 The current refinement places the wider centered search between Show all and
 the Pause/Re-run/Reset actions, applies one adjustable zoom-aware username
@@ -351,7 +351,7 @@ Plain text without operators should act as user search rather than a syntax erro
 Use two layout tiers behind one `LayoutController` interface:
 
 1. **Interactive force tier** for graphs below a profiled complexity threshold. Use the custom animation-frame controller with inverse-square repulsion only between pairs without a displayed edge, one-way spring attraction on connected pairs, damping, bounded per-frame movement, and no center gravity so connected nodes cluster while unrelated components spread. Cache indexed topology between mutations and reuse packed typed arrays for positions, velocity, force, edge indexes, and connected-pair flags.
-2. **Large graph tier** above 180 visible nodes. Use ForceAtlas2 in a controlled worker with Barnes-Hut optimization. Its recursive spatial grouping approximates distant forces without comparing every node pair on the rendering thread. Relax Barnes-Hut theta from 0.5 toward 1 as graph size grows and disable collision-size adjustment above 2,500 nodes. Map the attraction control to edge weight so connected pairs retain a net pull while the worker approximates scalable repulsion. Collapse reciprocal arrows to one weighted physics spring while keeping both directed rendered edges. Keep one layout controller after the tier transition, refreshing compact topology matrices every 120 progressive nodes and once for the final partial batch. Run 1–8 iterations per published worker result with an 8–66 ms size-aware yield, reuse packed sync buffers, and adapt worker-to-renderer position copies from 80–400 ms according to graph size and movement, with an immediate final sync.
+2. **Large graph tier** above 180 visible nodes. Use ForceAtlas2 in a controlled worker with Barnes-Hut optimization. Its recursive spatial grouping approximates distant forces without comparing every node pair on the rendering thread. Relax Barnes-Hut theta from 0.5 toward 1 as graph size grows and disable collision-size adjustment above 2,500 nodes. Map the attraction control to edge weight so connected pairs retain a net pull while the worker approximates scalable repulsion. Preserve both directed reciprocal records for filtering and export, but display one mutual line and use one weighted physics spring whenever both directions are visible. Keep one layout controller after the tier transition, refreshing compact topology matrices every 120 progressive nodes and once for the final partial batch. Run 1–8 iterations per published worker result with an 8–66 ms size-aware yield, reuse packed sync buffers, and adapt worker-to-renderer position copies from 80–400 ms according to graph size and movement, with an immediate final sync.
 
 Regular, No Interconnections, Only Interconnections, and Clean resolve their own
 visible layout topology. Switching modes cancels the obsolete controller,
@@ -385,7 +385,9 @@ Dispersion a 0–300 range and Attraction a 0–200 range; Attraction defaults t
   grows, leaving the surrounding plane available for panning.
 - Primary-button drag on empty canvas pans.
 - Primary-button drag beginning over a node also pans; only a click selects it.
-- Leave right-click behavior to the browser; do not add a graph-specific pointer mode.
+- Leave ordinary right-click behavior to the browser. Shift+right-click on a
+  node is reserved for reciprocal-group intersection and suppresses the context
+  menu only for that modified gesture.
 - Support one-finger stage pan and pinch zoom on touch screens where Sigma's touch captor permits it.
 
 ### 8.4 Visual language
@@ -399,7 +401,7 @@ Dispersion a 0–300 range and Attraction a 0–200 range; Attraction defaults t
 - Labels render for selected, hovered, subject, and sufficiently large nodes; do not label every dense node.
 - Show a centered footer key with matching colored dots for Subject, Result, and
   Connected Selection, plus `→ Follows` and concise keyboard tips including
-  Shift-click multi-select.
+  Shift+left reciprocal-group union and Shift+right reciprocal-group intersection.
 - Node base size may derive gently from visible degree, for example `base + sqrt(degree)`, but the user's node-size slider applies a global multiplier. Clamp final sizes to readable minimum and maximum values.
 
 ## 9. User inspector
@@ -824,7 +826,9 @@ Exit criteria:
 The frontend is complete for version 1 when all of the following are true:
 
 - Users render as Sigma nodes backed by a directed Graphology graph.
-- Follow relationships render once as directed follower-to-followed edges.
+- One-way follow relationships render as directed follower-to-followed arrows.
+  A visible reciprocal pair renders as one mutual line; filtering out either
+  direction restores the remaining directed arrow.
 - Nodes appear progressively, attract connected neighbors, repel other nodes,
   and are selected by click rather than dragged.
 - Mouse-wheel/trackpad and keyboard `+`/`-` zoom work within sensible limits;
@@ -835,8 +839,10 @@ The frontend is complete for version 1 when all of the following are true:
   ID together in one identity box, with observation data always visible at the
   bottom. Tab toggles the panel and returns its space to the graph; selecting a
   user reopens it. No close button is shown.
-- Shift-click toggles multiple selected nodes, and the Followers, Following,
-  and Mutual controls operate on the complete selection or all displayed nodes
+- Shift+left-click toggles multiple selected nodes and unions their reciprocal
+  groups. Shift+right-click toggles a node and intersects reciprocal groups so
+  only groups containing every selected node remain highlighted. Followers,
+  Following, and Mutual controls operate on the complete selection or all displayed nodes
   when the selection is empty.
 - Followers and Following lists are independently expandable and load every page.
 - Each complete Followers/Following list can be exported as a `.txt` file beside
@@ -852,7 +858,8 @@ The frontend is complete for version 1 when all of the following are true:
   without rebuilding the graph; Only renders just qualifying participants and
   edges. Selections use distinct colors and may overlap. Clicking a user
   highlights every qualifying selection containing that user while neutralizing
-  other group colors; Shift-click retains multiple group selections.
+  other group colors; Shift+left-click performs union and Shift+right-click
+  performs intersection across the selected nodes.
 - Regular View can color reciprocal groups, and a selected user's Reciprocal
   Groups disclosure can change each containing group between colored and plain.
 - Direct-neighbor and reciprocal-group usernames share one zoom-aware label
