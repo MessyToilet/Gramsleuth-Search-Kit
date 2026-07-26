@@ -91,6 +91,12 @@ test('HTTP API exposes health, queries, graph operations, imports, auth, and lim
     assert.equal(unauthorized.status, 401);
     assert.ok(unauthorized.headers.get('x-request-id'));
 
+    const initialImportState = await fetch(`${baseUrl}/api/v1/import-state`, {
+      headers: authorized,
+    });
+    assert.equal(initialImportState.status, 200);
+    assert.deepEqual(await initialImportState.json(), { lastSnapshotAt: 100 });
+
     const user = await fetch(`${baseUrl}/api/v1/users/${subject.id}`, {
       headers: authorized,
     });
@@ -221,6 +227,11 @@ test('HTTP API exposes health, queries, graph operations, imports, auth, and lim
     });
     assert.equal(imported.status, 200);
     assert.equal((await imported.json() as { status: string }).status, 'imported');
+
+    const updatedImportState = await fetch(`${baseUrl}/api/v1/import-state`, {
+      headers: authorized,
+    });
+    assert.deepEqual(await updatedImportState.json(), { lastSnapshotAt: 200 });
 
     const changes = await fetch(
       `${baseUrl}/api/v1/users/${subject.id}/changes`,
