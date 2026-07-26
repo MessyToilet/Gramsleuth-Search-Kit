@@ -7,7 +7,44 @@ from pathlib import Path
 from typing import Any
 
 from . import DATA_DIR
-from .fetch import fetch_followers, fetch_following, fetch_user, normalize_id
+from .client import CollectedBundle, InstagramCollector, normalize_id
+from .fetch import fetch_followers, fetch_following, fetch_user
+
+
+def _validate_collected_bundle(
+    bundle: CollectedBundle, expected_subject_id: str
+) -> CollectedBundle:
+    subject = bundle.get("subject")
+    if not isinstance(subject, dict):
+        raise ValueError("collected bundle did not contain a subject")
+    if normalize_id(subject.get("id"), "subject.id") != expected_subject_id:
+        raise ValueError("collected subject ID did not match the requested user")
+
+    for direction in ("following", "followers"):
+        relationship = bundle.get(direction)
+        if not isinstance(relationship, dict) or relationship.get("complete") is not True:
+            raise ValueError(f"collected {direction} direction was incomplete")
+        if not isinstance(relationship.get("users"), list):
+            raise ValueError(f"collected {direction} users must be an array")
+    return bundle
+
+
+def collect(
+    user_id: str, collector: InstagramCollector | None = None
+) -> CollectedBundle:
+    """Collect both complete directions without assigning snapshot identity."""
+    subject_id = normalize_id(user_id, "user_id")
+    if collector is not None:
+        return _validate_collected_bundle(collector.collect(subject_id), subject_id)
+
+    return _validate_collected_bundle(
+        {
+            "subject": fetch_user(subject_id),
+            "following": fetch_following(subject_id),
+            "followers": fetch_followers(subject_id),
+        },
+        subject_id,
+    )
 
 
 def _latest_snapshot_at(output_dir: Path) -> int:
@@ -61,6 +98,20 @@ def build_snapshot(
     }
 
 
+def finalize_collected_bundle(
+    bundle: CollectedBundle, snapshot_at: int
+) -> dict[str, Any]:
+    """Finalize a previously collected complete bundle as a version 1 snapshot."""
+    subject_id = normalize_id(bundle["subject"].get("id"), "subject.id")
+    complete = _validate_collected_bundle(bundle, subject_id)
+    return build_snapshot(
+        complete["subject"],
+        complete["following"],
+        complete["followers"],
+        snapshot_at,
+    )
+
+
 def save_json(snapshot: dict[str, Any], output_dir: Path = DATA_DIR) -> Path:
     """Atomically save a completed snapshot and return its path."""
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -75,27 +126,20 @@ def save_json(snapshot: dict[str, Any], output_dir: Path = DATA_DIR) -> Path:
     return path
 
 
-def scrape(user_id: str, output_dir: Path = DATA_DIR) -> dict[str, Any]:
+def scrape(
+    user_id: str,
+    output_dir: Path = DATA_DIR,
+    collector: InstagramCollector | None = None,
+) -> dict[str, Any]:
     """Collect both directions, then persist one authoritative snapshot."""
     subject_id = normalize_id(user_id, "user_id")
-    print(f"[~] Fetching subject {subject_id}")
-    subject = fetch_user(subject_id)
-
-    print(f"[~] Scraping users followed by {subject_id}")
-    following = fetch_following(subject_id)
-    print(f"[~] Scraping followers of {subject_id}")
-    followers = fetch_followers(subject_id)
-
-    snapshot = build_snapshot(
-        subject,
-        following,
-        followers,
-        next_snapshot_at(output_dir),
-    )
+    print(f"[~] Collecting complete snapshot data for {subject_id}")
+    bundle = collect(subject_id, collector)
+    snapshot = finalize_collected_bundle(bundle, next_snapshot_at(output_dir))
     save_json(snapshot, output_dir)
     print(
-        f"[+] Scraped {len(following['users'])} following and "
-        f"{len(followers['users'])} followers for {subject_id}"
+        f"[+] Scraped {len(bundle['following']['users'])} following and "
+        f"{len(bundle['followers']['users'])} followers for {subject_id}"
     )
     return snapshot
 

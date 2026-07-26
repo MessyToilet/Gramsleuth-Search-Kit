@@ -4,11 +4,77 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from bot.scraper.client import CollectionCancelled, WebCookieClient
 from bot.scraper.fetch import fetch_followers, fetch_user, normalize_id, normalize_user
-from bot.scraper.scrape import build_snapshot, scrape
+from bot.scraper.scrape import build_snapshot, collect, scrape
 
 
 class ScraperTests(unittest.TestCase):
+    def test_web_client_reuses_session_and_applies_proxy(self):
+        profile = Mock()
+        profile.raise_for_status.return_value = None
+        profile.json.return_value = {
+            "user": {"pk": "1", "username": "subject", "full_name": "Subject"}
+        }
+        following = Mock()
+        following.raise_for_status.return_value = None
+        following.json.return_value = {
+            "users": [{"pk": "2", "username": "a", "full_name": "A"}]
+        }
+        followers = Mock()
+        followers.raise_for_status.return_value = None
+        followers.json.return_value = {
+            "users": [{"pk": "3", "username": "b", "full_name": "B"}]
+        }
+        session = Mock()
+        session.get.side_effect = [profile, following, followers]
+
+        client = WebCookieClient(
+            cookie_header="csrftoken=csrf-value; sessionid=secret",
+            user_agent="test-agent",
+            proxy_url="http://proxy.example:8080",
+            session=session,
+            sleep=Mock(),
+            page_delay_seconds=0,
+        )
+        bundle = client.collect("1")
+
+        self.assertEqual(session.get.call_count, 3)
+        self.assertEqual(bundle["subject"]["id"], "1")
+        self.assertEqual(bundle["following"]["users"][0]["id"], "2")
+        self.assertEqual(bundle["followers"]["users"][0]["id"], "3")
+        for call in session.get.call_args_list:
+            self.assertEqual(call.kwargs["headers"]["X-CSRFToken"], "csrf-value")
+            self.assertEqual(
+                call.kwargs["proxies"],
+                {
+                    "http": "http://proxy.example:8080",
+                    "https": "http://proxy.example:8080",
+                },
+            )
+
+    def test_web_client_checks_cancellation_before_request(self):
+        session = Mock()
+        client = WebCookieClient(
+            session=session,
+            cancellation_requested=lambda: True,
+        )
+
+        with self.assertRaises(CollectionCancelled):
+            client.fetch_user("1")
+        session.get.assert_not_called()
+
+    def test_collect_rejects_incomplete_injected_collector(self):
+        collector = Mock()
+        collector.collect.return_value = {
+            "subject": {"id": "1", "username": "subject", "name": "Subject"},
+            "following": {"complete": True, "users": []},
+            "followers": {"complete": False, "users": []},
+        }
+
+        with self.assertRaises(ValueError):
+            collect("1", collector)
+
     def test_normalize_user_emits_only_version_one_fields(self):
         user = normalize_user(
             {

@@ -16,6 +16,11 @@ import design, and acceptance criteria are maintained in
 the legacy files in `bot/crawler/` remain an incomplete prototype and must not
 be used for authoritative collection.
 
+Crawler Milestone 1 is complete: the web scraper now exposes an injectable,
+transport-neutral collector, keeps one request session per client, supports
+proxy/timeout/pacing/cancellation injection, and separates complete collection
+from final snapshot identity assignment while preserving the standalone CLI.
+
 ## Executive summary
 
 Gramsleuth now has a working TypeScript backend data layer for complete
@@ -800,7 +805,7 @@ The final local verification passed all 14 automated backend tests:
 
 Additional checks completed:
 
-- All 6 offline Python scraper tests pass.
+- All 9 offline Python scraper tests pass.
 - The Python scraper package compiles successfully under Python 3.13.1.
 - The scraper CLI usage path runs from the repository root.
 - Authenticated, count-limited live probes of the user-info and relationship
