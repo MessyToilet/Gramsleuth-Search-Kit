@@ -104,3 +104,9 @@ class CrawlerService:
 
     def workers(self) -> list[dict[str, Any]]:
         return [serialize_record(worker) for worker in self.store.list_workers()]
+
+    def events(self, *, limit: int = 50) -> list[dict[str, object]]:
+        return self.store.recent_events(limit=limit)
+
+    def metrics(self) -> dict[str, int | str | None]:
+        return self.store.queue_metrics()

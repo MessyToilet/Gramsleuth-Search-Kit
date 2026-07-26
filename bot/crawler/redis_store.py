@@ -103,6 +103,12 @@ class CrawlerStore(Protocol):
 
     def list_workers(self) -> list[WorkerStatus]: ...
 
+    def append_event(self, event: dict[str, object], *, max_events: int = 1_000) -> None: ...
+
+    def recent_events(self, *, limit: int = 50) -> list[dict[str, object]]: ...
+
+    def queue_metrics(self) -> dict[str, int | str | None]: ...
+
     def acquire_bot_session(
         self,
         bot_pk: str,
@@ -192,6 +198,7 @@ class InMemoryCrawlerStore:
         self._importer_expires_at: int | None = None
         self._snapshot_clock = -1
         self._bot_sessions: dict[str, tuple[str, int]] = {}
+        self._events: list[dict[str, object]] = []
 
     def _next_sequence(self) -> int:
         self._sequence += 1
@@ -516,6 +523,32 @@ class InMemoryCrawlerStore:
     def list_workers(self) -> list[WorkerStatus]:
         with self._lock:
             return sorted(self._workers.values(), key=lambda worker: worker.worker_id)
+
+    def append_event(self, event: dict[str, object], *, max_events: int = 1_000) -> None:
+        if max_events < 1:
+            raise ValueError("max_events must be positive")
+        with self._lock:
+            self._events.append(dict(event))
+            if len(self._events) > max_events:
+                del self._events[: len(self._events) - max_events]
+
+    def recent_events(self, *, limit: int = 50) -> list[dict[str, object]]:
+        if limit < 1 or limit > 1_000:
+            raise ValueError("event limit must be between 1 and 1000")
+        with self._lock:
+            return [dict(event) for event in reversed(self._events[-limit:])]
+
+    def queue_metrics(self) -> dict[str, int | str | None]:
+        with self._lock:
+            return {
+                "collectionReady": len(self._ready),
+                "collectionRetry": len(self._retry),
+                "importReady": len(self._imports_ready),
+                "importRetry": len(self._imports_retry),
+                "workers": len(self._workers),
+                "importerOwner": self._importer_owner,
+                "lastSnapshotAt": self._snapshot_clock if self._snapshot_clock >= 0 else None,
+            }
 
     def acquire_bot_session(
         self,
@@ -1323,6 +1356,38 @@ class RedisCrawlerStore:
                 )
             )
         return sorted(workers, key=lambda worker: worker.worker_id)
+
+    def append_event(self, event: dict[str, object], *, max_events: int = 1_000) -> None:
+        if max_events < 1:
+            raise ValueError("max_events must be positive")
+        encoded = json.dumps(event, sort_keys=True, separators=(",", ":"))
+        with self.client.pipeline(transaction=True) as pipeline:
+            pipeline.lpush(self._key("events"), encoded)
+            pipeline.ltrim(self._key("events"), 0, max_events - 1)
+            pipeline.execute()
+
+    def recent_events(self, *, limit: int = 50) -> list[dict[str, object]]:
+        if limit < 1 or limit > 1_000:
+            raise ValueError("event limit must be between 1 and 1000")
+        events: list[dict[str, object]] = []
+        for encoded in self.client.lrange(self._key("events"), 0, limit - 1):
+            value = json.loads(encoded)
+            if isinstance(value, dict):
+                events.append(value)
+        return events
+
+    def queue_metrics(self) -> dict[str, int | str | None]:
+        lock_key = self._key("locks:importer")
+        raw_clock = self.client.get(self._key("clock:last_snapshot_at"))
+        return {
+            "collectionReady": int(self.client.zcard(self._key("jobs:ready"))),
+            "collectionRetry": int(self.client.zcard(self._key("jobs:retry"))),
+            "importReady": int(self.client.zcard(self._key("imports:ready"))),
+            "importRetry": int(self.client.zcard(self._key("imports:retry"))),
+            "workers": int(self.client.scard(self._key("workers"))),
+            "importerOwner": self.client.get(lock_key),
+            "lastSnapshotAt": int(raw_clock) if raw_clock is not None else None,
+        }
 
     def acquire_bot_session(
         self,

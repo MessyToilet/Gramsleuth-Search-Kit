@@ -84,8 +84,8 @@ backend/
     tests/                     Automated tests
 
 bot/
-  scraper/                     Existing Python Instagram collection code
-  crawler/                     Existing Python crawling code
+  scraper/                     Standalone Python Instagram snapshot producer
+  crawler/                     Redis-backed recursive crawler and ordered importer
 
 frontend/                      Vite, React, Sigma.js, and Graphology UI
 GRAMSLEUTH_PROJECT_BRIEF.md     Architecture and implementation brief
@@ -683,21 +683,23 @@ account and relationship data and should remain in ignored local data storage.
 
 ## Next implementation work
 
-1. Run the full HTTP integration suite against a live PostgreSQL service.
-2. Put the API behind an HTTPS reverse proxy and select the deployment's final
+1. Validate the crawler against a real Redis 6.2+ service, then perform an
+   authorized, count-limited Instagram smoke run with operator-owned sessions.
+2. Run the full HTTP integration suite against a live PostgreSQL service.
+3. Put the API behind an HTTPS reverse proxy and select the deployment's final
    authentication and authorization policy.
-3. Add cross-origin configuration only when the frontend deployment origin is
+4. Add cross-origin configuration only when the frontend deployment origin is
    known.
-4. Add rate limiting at the proxy or application boundary before remote use.
-5. Establish managed PostgreSQL backup/restore and deployment-wide retention and
+5. Add rate limiting at the proxy or application boundary before remote use.
+6. Establish managed PostgreSQL backup/restore and deployment-wide retention and
    disaster-recovery procedures; local SQLite backup and verification commands
    are implemented.
-6. Profile the Sigma/Graphology frontend with representative complete graphs,
+7. Profile the Sigma/Graphology frontend with representative complete graphs,
    tune the implemented ForceAtlas2 worker threshold, batch/yield/sync cadence and edge level
    of detail, and add browser end-to-end tests.
-7. Add a validated nested set-expression AST endpoint if mixed or nested
+8. Add a validated nested set-expression AST endpoint if mixed or nested
    equations are required.
-8. Move displayed-subgraph SQL generation to a canonical backend export route
+9. Move displayed-subgraph SQL generation to a canonical backend export route
    before treating it as a cross-provider archival format.
 
 ## Documentation maintenance

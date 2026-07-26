@@ -73,6 +73,11 @@ class CrawlerSettings:
             raise CrawlerConfigurationError(
                 "CRAWLER_REDIS_URL must be a redis:// or rediss:// URL"
             )
+        loopback_hosts = {"127.0.0.1", "::1", "localhost"}
+        if parsed_redis.hostname not in loopback_hosts and parsed_redis.scheme != "rediss":
+            raise CrawlerConfigurationError(
+                "non-loopback CRAWLER_REDIS_URL must use rediss://"
+            )
 
         key_prefix = os.getenv("CRAWLER_KEY_PREFIX", "gramsleuth:crawler:v1").strip(": ")
         if not key_prefix or any(character.isspace() for character in key_prefix):
@@ -98,6 +103,10 @@ class CrawlerSettings:
         if parsed_api.scheme not in {"http", "https"} or not parsed_api.hostname:
             raise CrawlerConfigurationError(
                 "GRAMSLEUTH_API_BASE_URL must be an http:// or https:// URL"
+            )
+        if parsed_api.hostname not in loopback_hosts and parsed_api.scheme != "https":
+            raise CrawlerConfigurationError(
+                "non-loopback GRAMSLEUTH_API_BASE_URL must use https://"
             )
 
         lease_seconds = _positive_int(

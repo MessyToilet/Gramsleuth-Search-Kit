@@ -55,6 +55,25 @@ class CrawlerConfigurationTests(unittest.TestCase):
             with self.assertRaises(CrawlerConfigurationError):
                 CrawlerSettings.from_env()
 
+    def test_settings_require_tls_for_remote_coordination(self):
+        with patch.dict(
+            os.environ,
+            {"CRAWLER_REDIS_URL": "redis://redis.example:6379/0"},
+            clear=True,
+        ):
+            with self.assertRaises(CrawlerConfigurationError):
+                CrawlerSettings.from_env()
+        with patch.dict(
+            os.environ,
+            {
+                "CRAWLER_REDIS_URL": "rediss://redis.example:6380/0",
+                "GRAMSLEUTH_API_BASE_URL": "http://api.example:3000",
+            },
+            clear=True,
+        ):
+            with self.assertRaises(CrawlerConfigurationError):
+                CrawlerSettings.from_env()
+
 
 class CrawlerSchedulerTests(unittest.TestCase):
     def setUp(self):
@@ -189,6 +208,19 @@ class CrawlerSchedulerTests(unittest.TestCase):
             self.store.get_target(cancelled.run_id, "2").state,
             TargetState.CANCELLED,
         )
+
+    def test_event_history_is_capped_and_metrics_are_bounded(self):
+        self.store.append_event({"event": "one"}, max_events=2)
+        self.store.append_event({"event": "two"}, max_events=2)
+        self.store.append_event({"event": "three"}, max_events=2)
+
+        self.assertEqual(
+            [event["event"] for event in self.store.recent_events(limit=10)],
+            ["three", "two"],
+        )
+        metrics = self.store.queue_metrics()
+        self.assertEqual(metrics["workers"], 0)
+        self.assertIsNone(metrics["lastSnapshotAt"])
 
 
 if __name__ == "__main__":

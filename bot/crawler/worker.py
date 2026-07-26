@@ -67,6 +67,62 @@ class CrawlerWorker:
     def _default_logger(event: dict[str, object]) -> None:
         print(json.dumps(event, sort_keys=True, separators=(",", ":")))
 
+    def _emit(self, event: dict[str, object]) -> None:
+        complete = {"at": self.clock(), **event}
+        self.logger(complete)
+        try:
+            self.store.append_event(complete)
+        except Exception:
+            # Event history is diagnostic and must not corrupt a durable state
+            # transition that already succeeded.
+            pass
+
+    def _record_failure(
+        self, claim: JobClaim, error: Exception, started_at: int
+    ) -> None:
+        decision = classify_failure(error)
+        retry_at = None
+        if decision.retryable and claim.attempt < self.max_attempts:
+            delay_seconds = self.retry_base_seconds * (2 ** (claim.attempt - 1))
+            if decision.category is FailureCategory.RATE_LIMITED:
+                delay_seconds = max(
+                    delay_seconds, float(self.rate_limit_cooldown_seconds)
+                )
+                self.cooldown_until = self.clock() + int(delay_seconds * 1_000)
+            delay_ms = int(delay_seconds * 1_000)
+            retry_at = self.clock() + delay_ms
+        if (
+            decision.category is FailureCategory.TRANSIENT_NETWORK
+            and self.proxy_alias is not None
+            and self.proxy_failure is not None
+        ):
+            self.proxy_failure(
+                self.proxy_alias,
+                self.clock() + int(self.retry_base_seconds * 1_000),
+            )
+        self.store.fail_target(
+            claim,
+            decision.category,
+            decision.message,
+            retry_at=retry_at,
+            now=self.clock(),
+        )
+        self.disabled = self.disabled or decision.disable_worker
+        self._emit(
+            {
+                "event": "crawler.target.failed",
+                "runId": claim.run_id,
+                "targetId": claim.target_id,
+                "depth": claim.depth,
+                "workerId": self.worker_id,
+                "attempt": claim.attempt,
+                "category": decision.category.value,
+                "retryAt": retry_at,
+                "durationMs": self.clock() - started_at,
+            }
+        )
+        self._heartbeat("disabled" if self.disabled else "idle")
+
     def _heartbeat(
         self,
         state: str,
@@ -141,7 +197,7 @@ class CrawlerWorker:
 
         started_at = self.clock()
         self._heartbeat("collecting", claim)
-        self.logger(
+        self._emit(
             {
                 "event": "crawler.target.started",
                 "runId": claim.run_id,
@@ -163,71 +219,42 @@ class CrawlerWorker:
                 )
             else:
                 artifact = existing
+        except Exception as error:
+            self._record_failure(claim, error, started_at)
+            return True
 
-            if not self.store.stage_target(
-                claim,
-                str(artifact.path),
-                artifact.checksum,
-                now=self.clock(),
-            ):
-                raise CollectionCancelled("crawler worker lost its target lease")
-            self.logger(
+        # Coordination errors after the artifact is durable intentionally
+        # propagate. The lease remains reclaimable and the next worker reuses
+        # the checksum-verified file.
+        if not self.store.stage_target(
+            claim,
+            str(artifact.path),
+            artifact.checksum,
+            now=self.clock(),
+        ):
+            self._emit(
                 {
-                    "event": "crawler.target.staged",
+                    "event": "crawler.target.lease_lost",
                     "runId": claim.run_id,
                     "targetId": claim.target_id,
-                    "depth": claim.depth,
                     "workerId": self.worker_id,
-                    "attempt": claim.attempt,
-                    "durationMs": self.clock() - started_at,
                 }
             )
             self._heartbeat("idle")
             return True
-        except Exception as error:
-            decision = classify_failure(error)
-            retry_at = None
-            if decision.retryable and claim.attempt < self.max_attempts:
-                delay_seconds = self.retry_base_seconds * (2 ** (claim.attempt - 1))
-                if decision.category is FailureCategory.RATE_LIMITED:
-                    delay_seconds = max(
-                        delay_seconds, float(self.rate_limit_cooldown_seconds)
-                    )
-                    self.cooldown_until = self.clock() + int(delay_seconds * 1_000)
-                delay_ms = int(delay_seconds * 1_000)
-                retry_at = self.clock() + delay_ms
-            if (
-                decision.category is FailureCategory.TRANSIENT_NETWORK
-                and self.proxy_alias is not None
-                and self.proxy_failure is not None
-            ):
-                self.proxy_failure(
-                    self.proxy_alias,
-                    self.clock() + int(self.retry_base_seconds * 1_000),
-                )
-            self.store.fail_target(
-                claim,
-                decision.category,
-                decision.message,
-                retry_at=retry_at,
-                now=self.clock(),
-            )
-            self.disabled = self.disabled or decision.disable_worker
-            self.logger(
-                {
-                    "event": "crawler.target.failed",
-                    "runId": claim.run_id,
-                    "targetId": claim.target_id,
-                    "depth": claim.depth,
-                    "workerId": self.worker_id,
-                    "attempt": claim.attempt,
-                    "category": decision.category.value,
-                    "retryAt": retry_at,
-                    "durationMs": self.clock() - started_at,
-                }
-            )
-            self._heartbeat("disabled" if self.disabled else "idle")
-            return True
+        self._emit(
+            {
+                "event": "crawler.target.staged",
+                "runId": claim.run_id,
+                "targetId": claim.target_id,
+                "depth": claim.depth,
+                "workerId": self.worker_id,
+                "attempt": claim.attempt,
+                "durationMs": self.clock() - started_at,
+            }
+        )
+        self._heartbeat("idle")
+        return True
 
     def run_forever(
         self,

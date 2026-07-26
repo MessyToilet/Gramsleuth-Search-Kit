@@ -86,6 +86,8 @@ Rules:
 - Never commit `.env` or crawler data. Cookies, API keys, Redis/proxy passwords,
   snapshots, and relationships are sensitive.
 - Use a unique key prefix for each authoritative backend database.
+- Remote Redis URLs must use `rediss://`; remote backend URLs must use
+  `https://`. Plaintext URLs are accepted only for loopback development.
 
 ## Startup order
 
@@ -182,6 +184,10 @@ python -m bot.crawler run cancel <run_id> [--yes]
 python -m bot.crawler target retry <run_id> <instagram_id> [--yes]
 python -m bot.crawler failures list <run_id>
 python -m bot.crawler workers list
+python -m bot.crawler events list [--limit <n>]
+python -m bot.crawler metrics
+python -m bot.crawler maintenance cleanup --older-than-days <n>
+python -m bot.crawler maintenance cleanup --older-than-days <n> --apply --yes
 python -m bot.crawler worker start
 python -m bot.crawler importer start
 ```
@@ -193,6 +199,21 @@ Put `--json` before the top-level command for compact machine-readable output:
 ```
 
 Cancel and retry prompt for confirmation unless `--yes` is supplied.
+Cleanup is a dry run unless both `--apply` and `--yes` are supplied.
+
+## Events and metrics
+
+`events list` returns the newest entries from a capped operational history.
+Events contain identifiers, state changes, and redacted errors; they must never
+contain cookies, API keys, or proxy credentials. `metrics` reports run, target,
+queue, retry, failure, worker, importer, and artifact counts suitable for a
+later authenticated admin panel or an external collector. Both commands use
+`CrawlerService`; integrations must not read or mutate Redis keys directly.
+
+Recommended alerts include a growing staged/import-retry backlog, an importer
+lease with no recent progress, disabled workers, repeated rate-limit cooldowns,
+expired collection leases, staging-space errors, and a paused run caused by an
+import identity conflict.
 
 ## Run states
 
@@ -256,17 +277,58 @@ bot/crawler/data/final/<run_id>/instagram-<target_id>-<snapshot_at>.json
 ```
 
 These paths are ignored by Git. Do not manually remove unimported, failed, or
-quarantined artifacts. Automated dry-run cleanup is part of the hardening
-milestone; until then, retain files or archive them through a separately reviewed
-operator procedure.
+quarantined artifacts. The cleanup command considers files only for completed
+runs and only when the target has a recorded successful import. It also refuses
+paths outside the configured staging root.
+
+Preview files older than 30 days:
+
+```powershell
+.\venv\Scripts\python.exe -m bot.crawler maintenance cleanup --older-than-days 30
+```
+
+Review that output, back up any required evidence, then explicitly apply the
+same selection:
+
+```powershell
+.\venv\Scripts\python.exe -m bot.crawler maintenance cleanup `
+  --older-than-days 30 --apply --yes
+```
+
+### Backup and recovery
+
+Back up Redis with the provider's consistent snapshot mechanism and back up the
+entire crawler staging root at the same logical checkpoint. Protect both as
+sensitive relationship data. A Redis-only restore can reference missing files;
+a files-only restore cannot reconstruct leases or import identities. After a
+restore, keep workers stopped, verify the backend import watermark, confirm the
+staged/final checksums, start one importer, and only then restart workers.
+
+If Redis was restored behind the backend, the importer synchronizes its clock
+from `/api/v1/import-state`; do not lower the backend watermark or edit finalized
+files. If an artifact is missing or corrupt, keep the run paused and recover the
+matching backup rather than recollecting under an existing import identity.
+
+### Credential rotation
+
+Pause active runs, stop the affected worker/importer process, rotate the secret
+at its source, update the process environment, and restart. Rotate Instagram
+cookies per bot session, proxy credentials per sticky assignment, the backend
+bearer key on both sides, and Redis credentials through the provider. Never
+place old or new values in CLI arguments, Redis payloads, logs, or issue reports.
+Resume only after readiness and a redacted status check succeed.
 
 ## Tests
 
 Run the offline suite from the repository root:
 
 ```powershell
+.\venv\Scripts\python.exe -m pip install -r bot\requirments-dev.txt
 .\venv\Scripts\python.exe -m unittest discover -s bot\tests -v
 ```
+
+The development requirements include `fakeredis`, which exercises the
+production Redis adapter in process without requiring a live service.
 
 Run the crawler through a real local HTTP API and disposable SQLite database
 after building the backend:

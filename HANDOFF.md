@@ -1,20 +1,21 @@
 # Gramsleuth project handoff
 
-**Handoff date:** July 22, 2026
+**Handoff date:** July 25, 2026
 
 **Backend version:** `0.1.0`
 **Frontend version:** `0.1.0`
-**Status:** Version 1 backend, HTTP API, snapshot producer, and the first usable
-Sigma/Graphology frontend slice are implemented. Live PostgreSQL verification,
-large-graph browser profiling, nested set expressions, crawler work, and
-production deployment remain.
+**Status:** Version 1 backend, HTTP API, snapshot producer, Redis-backed crawler,
+and the first usable Sigma/Graphology frontend slice are implemented. Live
+PostgreSQL and Redis deployment verification, an authorized crawler smoke run,
+large-graph browser profiling, nested set expressions, and production
+deployment remain.
 
-**Active development:** Redis-backed crawler implementation is underway on
-`dev/crawler-v1`. The approved milestone sequence, safety invariants, ordered
-import design, and acceptance criteria are maintained in
-[`bot/crawler/plan.md`](bot/crawler/plan.md). Until its milestone tests pass,
-the legacy files in `bot/crawler/` remain an incomplete prototype and must not
-be used for authoritative collection.
+**Active development:** Redis-backed crawler milestones 0 through 8 are complete
+on `dev/crawler-v1`. The safety invariants, ordered import design, acceptance
+criteria, and remaining live checks are maintained in
+[`bot/crawler/plan.md`](bot/crawler/plan.md). The implementation is ready for a
+controlled deployment trial, but must not be treated as production-accepted
+until live Redis and authorized Instagram smoke validation pass.
 
 Crawler Milestone 1 is complete: the web scraper now exposes an injectable,
 transport-neutral collector, keeps one request session per client, supports
@@ -71,6 +72,16 @@ credentials, startup order, recursion, commands, recovery, and troubleshooting.
 The default Python suite runs 43 passing offline tests plus one opt-in backend
 integration test.
 
+Crawler Milestone 8 is complete at the code and local-integration boundary:
+remote Redis/backend URLs require TLS, operational events are capped, metrics
+cover runs, queues, retries, workers, imports, and artifacts, and cleanup is a
+dry-run-first operation limited to successfully imported artifacts. Failure
+injection covers coordination loss after durable staging, backend/importer
+outages, disk errors, recovery, and path containment. The production Redis
+adapter passes in-process Redis protocol tests. The default Python suite runs
+53 passing tests with one opt-in integration test, and that integration test
+passes separately against the real HTTP server and disposable SQLite.
+
 ## Executive summary
 
 Gramsleuth now has a working TypeScript backend data layer for complete
@@ -84,8 +95,9 @@ checksummed migrations.
 The Python scraper now collects both relationship directions, normalizes raw
 Instagram users into the version 1 schema, preserves permanent IDs as strings,
 certifies completeness only after terminal pagination, and atomically writes one
-combined snapshot for the TypeScript importer. The separate Python crawler
-remains incomplete and is intentionally out of scope for the current producer.
+combined snapshot for the TypeScript importer. The Redis-backed crawler builds
+on the same transport-neutral collector to coordinate bounded recursive runs,
+durable staging, and ordered backend imports across supervised workers.
 
 SQLite is the zero-configuration default. PostgreSQL is the external-hosting
 option. A guarded command can copy an existing SQLite database into a new empty
@@ -140,7 +152,8 @@ export.
   directory from the command line.
 - Adds offline standard-library tests for ID preservation, record normalization,
   pagination completion, incomplete-list rejection, and final envelope output.
-- Leaves `bot/crawler/` unchanged and deferred.
+- Supplies the transport-neutral collector used by `bot/crawler/` while
+  preserving the standalone producer CLI.
 
 #### Web versus mobile API transport
 
@@ -832,7 +845,7 @@ can be invoked explicitly if the normal `npm` command fails.
 | `bot/scraper/scrape.py` | Complete snapshot construction and atomic output |
 | `bot/scraper/__main__.py` | Snapshot producer command-line entry point |
 | `bot/tests/test_scraper.py` | Offline Python producer tests |
-| `bot/crawler/` | Deferred Redis-backed crawler prototype |
+| `bot/crawler/` | Redis-backed recursive crawler, ordered importer, CLI, service, and operator guide |
 
 ## Verification completed
 
@@ -859,6 +872,15 @@ The final local verification passed all 14 automated backend tests:
 Additional checks completed:
 
 - All 9 offline Python scraper tests pass.
+- The complete default Python suite passes 53 tests, with the real-backend
+  integration test skipped unless explicitly enabled.
+- The production Redis store passes in-process protocol tests covering leases,
+  events, metrics, and bot-session locking through `fakeredis`.
+- The opt-in crawler integration starts the real backend HTTP server, imports a
+  staged snapshot into disposable SQLite, and passes.
+- Four concurrent mocked crawler workers complete a recursive run without
+  duplicate active targets or partial artifacts; the Windows staging race test
+  also passes repeatedly.
 - The Python scraper package compiles successfully under Python 3.13.1.
 - The scraper CLI usage path runs from the repository root.
 - Authenticated, count-limited live probes of the user-info and relationship
@@ -910,7 +932,9 @@ Additional checks completed:
 - A true private-mobile transport is not implemented. The current producer uses
   the web transport deliberately; do not reintroduce a mobile endpoint with only
   a browser cookie or a spoofed mobile user agent.
-- The Redis-backed Python crawler remains incomplete and is currently ignored.
+- The Redis-backed crawler is implemented and locally tested, but a real Redis
+  6.2+ deployment and an authorized, count-limited Instagram smoke run remain
+  required before production acceptance.
 - Real sample data has been imported successfully, but index performance has not
   been profiled at larger graph sizes.
 - The HTTP server does not terminate TLS, configure cross-origin access, or
@@ -1038,10 +1062,13 @@ Additional checks completed:
 The version 1 database, import, query, and HTTP API layers can be treated as
 complete for local development. The initial version 1 frontend is functional,
 strictly typed, unit-tested, and production-buildable, but still needs live
-browser verification and performance profiling before UI acceptance. The Python snapshot
-producer has completed offline tests, live endpoint probes, one complete
-authenticated scrape, and a disposable SQLite import/replay check; the crawler
-remains deferred. Local SQLite and the HTTP boundary are verified end to end.
+browser verification and performance profiling before UI acceptance. The Python
+snapshot producer has completed offline tests, live endpoint probes, one
+complete authenticated scrape, and a disposable SQLite import/replay check. The
+Redis-backed crawler has completed all code milestones, offline failure and
+concurrency tests, production-adapter tests, and the real local HTTP import path;
+live Redis and authorized Instagram validation remain. Local SQLite and the HTTP
+boundary are verified end to end.
 Managed PostgreSQL is fully implemented at the code and schema level but must
 pass live service and HTTP integration testing before production deployment.
 Remote deployment also requires TLS termination, an explicit security policy,

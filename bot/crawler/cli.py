@@ -14,6 +14,7 @@ from .backend_client import GramsleuthBackendClient
 from .config import CrawlerSettings
 from .importer import ImportCoordinator
 from .redis_store import CrawlerStore, RedisCrawlerStore
+from .retention import ArtifactRetention
 from .runtime import build_worker
 from .service import CrawlerService
 from .staging import FileStagingStore
@@ -57,6 +58,22 @@ def build_parser() -> argparse.ArgumentParser:
     worker = commands.add_parser("worker")
     worker_commands = worker.add_subparsers(dest="worker_command", required=True)
     worker_commands.add_parser("start")
+
+    events = commands.add_parser("events")
+    event_commands = events.add_subparsers(dest="event_command", required=True)
+    event_list = event_commands.add_parser("list")
+    event_list.add_argument("--limit", type=int, default=50)
+
+    commands.add_parser("metrics")
+
+    maintenance = commands.add_parser("maintenance")
+    maintenance_commands = maintenance.add_subparsers(
+        dest="maintenance_command", required=True
+    )
+    cleanup = maintenance_commands.add_parser("cleanup")
+    cleanup.add_argument("--older-than-days", type=int, required=True)
+    cleanup.add_argument("--apply", action="store_true")
+    cleanup.add_argument("--yes", action="store_true")
 
     importer = commands.add_parser("importer")
     importer_commands = importer.add_subparsers(dest="importer_command", required=True)
@@ -146,6 +163,29 @@ def main(
             result = service.failures(args.run_id)
         elif args.command == "workers":
             result = service.workers()
+        elif args.command == "events":
+            result = service.events(limit=args.limit)
+        elif args.command == "metrics":
+            result = service.metrics()
+        elif args.command == "maintenance":
+            retention = ArtifactRetention(active_store, settings.staging_dir)
+            candidates = retention.plan(older_than_days=args.older_than_days)
+            if not args.apply:
+                result = {
+                    "dryRun": True,
+                    "candidateCount": len(candidates),
+                    "bytes": sum(candidate.size for candidate in candidates),
+                    "candidates": [candidate.as_dict() for candidate in candidates],
+                }
+            else:
+                if not args.yes and not _confirm(
+                    f"Delete {len(candidates)} imported crawler artifacts?",
+                    input_stream,
+                    output,
+                ):
+                    output.write("Cancelled by operator.\n")
+                    return 2
+                result = {"dryRun": False, **retention.apply(candidates)}
         elif args.command == "worker":
             worker = build_worker(settings, active_store)
             stop_event = threading.Event()

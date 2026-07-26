@@ -42,7 +42,7 @@ class FileStagingStore:
         if not run_id or any(character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for character in run_id):
             raise StagingError("run ID contains unsafe path characters")
         normalized_target = normalize_id(target_id, "target ID")
-        path = (self.root / "staged" / run_id / f"{normalized_target}.json").resolve()
+        path = self.root / "staged" / run_id / f"{normalized_target}.json"
         if self.root not in path.parents:
             raise StagingError("staging path escaped the configured root")
         return path
@@ -58,7 +58,7 @@ class FileStagingStore:
             / "final"
             / run_id
             / f"instagram-{target_id}-{snapshot_at}.json"
-        ).resolve()
+        )
         if self.root not in path.parents:
             raise StagingError("final artifact path escaped the configured root")
         return path
@@ -68,6 +68,16 @@ class FileStagingStore:
         return (
             json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         ).encode("utf-8")
+
+    @staticmethod
+    def _ensure_directory(path: Path) -> None:
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+        except FileExistsError:
+            # Windows can report a concurrent parents=True creation even with
+            # exist_ok. Accept it only when the final path is now a directory.
+            if not path.is_dir():
+                raise
 
     @staticmethod
     def _validate_bundle(bundle: Any, target_id: str) -> CollectedBundle:
@@ -119,7 +129,7 @@ class FileStagingStore:
         if existing is not None:
             return existing
 
-        path.parent.mkdir(parents=True, exist_ok=True)
+        self._ensure_directory(path.parent)
         temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
         try:
             with temporary.open("xb") as file:
@@ -185,7 +195,7 @@ class FileStagingStore:
                 raise StagingError("finalized snapshot file conflicts with reserved identity")
             return FinalArtifact(path=path, checksum=checksum, snapshot=snapshot)
 
-        path.parent.mkdir(parents=True, exist_ok=True)
+        self._ensure_directory(path.parent)
         temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
         try:
             with temporary.open("xb") as file:

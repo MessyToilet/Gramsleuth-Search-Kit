@@ -232,7 +232,18 @@ class CrawlerWorkerTests(unittest.TestCase):
 
         self.assertEqual(completed, 20)
         targets = self.store.list_targets(run.run_id)
-        self.assertTrue(all(target.state is TargetState.STAGED for target in targets))
+        self.assertTrue(
+            all(target.state is TargetState.STAGED for target in targets),
+            [
+                (
+                    target.target_id,
+                    target.state.value,
+                    target.last_error_category.value if target.last_error_category else None,
+                    target.last_error_message,
+                )
+                for target in targets
+            ],
+        )
         self.assertTrue(all(target.attempt_count == 1 for target in targets))
 
 

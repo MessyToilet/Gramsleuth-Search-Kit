@@ -47,6 +47,14 @@ class ImportCoordinator:
     def _default_logger(event: dict[str, object]) -> None:
         print(json.dumps(event, sort_keys=True, separators=(",", ":")))
 
+    def _emit(self, event: dict[str, object]) -> None:
+        complete = {"at": self.clock(), **event}
+        self.logger(complete)
+        try:
+            self.store.append_event(complete)
+        except Exception:
+            pass
+
     def initialize(self) -> bool:
         now = self.clock()
         if not self.store.acquire_importer(
@@ -59,7 +67,7 @@ class ImportCoordinator:
             watermark = self.backend.get_import_state()
             self.store.sync_snapshot_clock(watermark)
             self._initialized = True
-            self.logger(
+            self._emit(
                 {
                     "event": "crawler.importer.ready",
                     "coordinatorId": self.coordinator_id,
@@ -104,7 +112,7 @@ class ImportCoordinator:
             retry_at=retry_at,
             now=now,
         )
-        self.logger(
+        self._emit(
             {
                 "event": "crawler.import.failed",
                 "runId": claim.run_id,
@@ -161,7 +169,7 @@ class ImportCoordinator:
             ):
                 raise RuntimeError("import coordinator lost its target lease")
             scheduler.finish_if_idle(claim.run_id, now=self.clock())
-            self.logger(
+            self._emit(
                 {
                     "event": "crawler.import.succeeded",
                     "runId": claim.run_id,

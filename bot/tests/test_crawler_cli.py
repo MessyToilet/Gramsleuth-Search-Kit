@@ -104,6 +104,18 @@ class CrawlerCliTests(unittest.TestCase):
         self.assertEqual(status, 0, errors)
         self.assertEqual(json.loads(output)[0]["proxy_alias"], "east")
 
+    def test_events_and_queue_metrics_are_machine_readable(self):
+        self.store.append_event({"event": "crawler.test", "at": 100})
+        status, output, errors = self.invoke(
+            "--json", "events", "list", "--limit", "1"
+        )
+        self.assertEqual(status, 0, errors)
+        self.assertEqual(json.loads(output)[0]["event"], "crawler.test")
+
+        status, output, errors = self.invoke("--json", "metrics")
+        self.assertEqual(status, 0, errors)
+        self.assertIn("collectionReady", json.loads(output))
+
     def test_errors_are_returned_without_traceback(self):
         status, _, errors = self.invoke("run", "status", "missing")
         self.assertEqual(status, 1)

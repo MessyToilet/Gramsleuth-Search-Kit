@@ -1,18 +1,20 @@
 # Gramsleuth crawler implementation plan
 
-**Status:** Implementation in progress on `dev/crawler-v1`; the existing
-crawler runtime remains a prototype until the milestone exit criteria pass.
+**Status:** Code implementation complete on `dev/crawler-v1`. Offline,
+production-adapter, concurrent-worker, and real backend HTTP tests pass. Live
+Redis deployment and authorized Instagram smoke validation remain operational
+acceptance checks.
 
-**Completed milestones:** 0 through 7.
+**Completed milestones:** 0 through 8.
 
 **Primary goal:** Run multiple independently supervised Instagram crawler
 workers that discover users recursively, produce only complete Gramsleuth
 version 1 snapshots, and import those snapshots into the one configured backend
 database through the existing HTTP API.
 
-**Current operator guide:** `bot/README.md` is the existing collection and
-application guide. Crawler-specific setup and operations will live in
-`bot/crawler/README.md` once the first usable crawler milestone is implemented.
+**Current operator guide:** `bot/crawler/README.md` documents crawler setup,
+operation, recovery, retention, metrics, and credential rotation. `bot/README.md`
+remains the broader collection and application guide.
 
 ## 1. Required outcome
 
@@ -881,7 +883,7 @@ Crawler version 1 is complete when:
 | Instagram private endpoints change | Isolate response parsing behind a client and fail closed on unknown shapes. |
 | Authentication expiry or challenge | Disable the affected worker, retain its job, and require operator action. |
 | Rate limiting/account restriction | Single in-flight scrape per session, jitter, cooldown, circuit breaker, and conservative manual smoke tests. |
-| Worker crash loses a target | Consumer-group pending entries, renewable leases, and reclaim after expiry. |
+| Worker crash loses a target | Renewable sorted-set leases and reclaim after expiry. |
 | Duplicate delivery/import | Atomic target states, immutable staged/final files, stable import IDs, and backend replay handling. |
 | Concurrent imports violate the watermark | One elected import coordinator and serialized finalization/import. |
 | Redis state is restored behind the database watermark | Synchronize the coordinator clock from the backend's authenticated import-state endpoint before consuming results. |
