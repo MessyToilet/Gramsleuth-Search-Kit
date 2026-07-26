@@ -116,6 +116,7 @@ class WebCookieClient:
         session: HttpSession | None = None,
         sleep: Callable[[float], None] = time.sleep,
         cancellation_requested: Callable[[], bool] | None = None,
+        progress: Callable[[], None] | None = None,
         page_delay_seconds: float = 1.0,
     ) -> None:
         if request_timeout_seconds <= 0:
@@ -129,6 +130,7 @@ class WebCookieClient:
         self._request_timeout_seconds = request_timeout_seconds
         self._sleep = sleep
         self._cancellation_requested = cancellation_requested or (lambda: False)
+        self._progress = progress or (lambda: None)
         self._page_delay_seconds = page_delay_seconds
         self._proxies = (
             {"http": proxy_url, "https": proxy_url} if proxy_url is not None else None
@@ -140,6 +142,7 @@ class WebCookieClient:
 
     def _get(self, url: str, *, params: dict[str, str | int] | None = None) -> Any:
         self._check_cancelled()
+        self._progress()
         kwargs: dict[str, Any] = {
             "headers": self._headers,
             "timeout": self._request_timeout_seconds,
@@ -148,7 +151,9 @@ class WebCookieClient:
             kwargs["params"] = params
         if self._proxies is not None:
             kwargs["proxies"] = self._proxies
-        return self._session.get(url, **kwargs)
+        response = self._session.get(url, **kwargs)
+        self._progress()
+        return response
 
     def fetch_user(self, user_id: str) -> SnapshotUser:
         expected_id = normalize_id(user_id, "user_id")

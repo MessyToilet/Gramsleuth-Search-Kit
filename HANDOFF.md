@@ -30,6 +30,13 @@ installed on the current workstation, so live Redis integration remains an
 explicit later verification step; equivalent state semantics are covered by
 offline concurrency tests.
 
+Crawler Milestone 3 is complete: a leased worker now collects through an
+injected transport, renews progress leases, records redacted structured events,
+classifies bounded retries, disables only a challenged/expired bot session,
+atomically stages complete internal bundles with SHA-256 verification, reuses a
+durable artifact after worker loss, and shuts down without claiming new work.
+The combined offline Python suite contains 23 passing tests.
+
 ## Executive summary
 
 Gramsleuth now has a working TypeScript backend data layer for complete

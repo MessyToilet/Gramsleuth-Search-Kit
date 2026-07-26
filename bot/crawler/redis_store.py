@@ -10,7 +10,15 @@ from collections import Counter
 from dataclasses import asdict
 from typing import Any, Protocol
 
-from .models import CrawlRun, CrawlTarget, FailureCategory, JobClaim, RunState, TargetState
+from .models import (
+    CrawlRun,
+    CrawlTarget,
+    FailureCategory,
+    JobClaim,
+    RunState,
+    TargetState,
+    WorkerStatus,
+)
 
 
 def unix_milliseconds() -> int:
@@ -86,6 +94,10 @@ class CrawlerStore(Protocol):
 
     def counts(self, run_id: str) -> dict[str, int]: ...
 
+    def heartbeat_worker(self, status: WorkerStatus) -> None: ...
+
+    def list_workers(self) -> list[WorkerStatus]: ...
+
 
 def _job_member(run_id: str, target_id: str) -> str:
     return f"{run_id}|{target_id}"
@@ -107,6 +119,7 @@ class InMemoryCrawlerStore:
         self._targets: dict[tuple[str, str], CrawlTarget] = {}
         self._ready: list[tuple[int, str, str]] = []
         self._retry: dict[tuple[str, str], int] = {}
+        self._workers: dict[str, WorkerStatus] = {}
         self._sequence = 0
 
     def _next_sequence(self) -> int:
@@ -375,6 +388,14 @@ class InMemoryCrawlerStore:
     def counts(self, run_id: str) -> dict[str, int]:
         counts = Counter(target.state.value for target in self.list_targets(run_id))
         return dict(sorted(counts.items()))
+
+    def heartbeat_worker(self, status: WorkerStatus) -> None:
+        with self._lock:
+            self._workers[status.worker_id] = status
+
+    def list_workers(self) -> list[WorkerStatus]:
+        with self._lock:
+            return sorted(self._workers.values(), key=lambda worker: worker.worker_id)
 
 
 class RedisCrawlerStore:
@@ -850,3 +871,39 @@ class RedisCrawlerStore:
     def counts(self, run_id: str) -> dict[str, int]:
         counts = Counter(target.state.value for target in self.list_targets(run_id))
         return dict(sorted(counts.items()))
+
+    def heartbeat_worker(self, status: WorkerStatus) -> None:
+        mapping: dict[str, str | int] = {
+            "worker_id": status.worker_id,
+            "bot_pk": status.bot_pk,
+            "state": status.state,
+            "heartbeat_at": status.heartbeat_at,
+            "current_run_id": status.current_run_id or "",
+            "current_target_id": status.current_target_id or "",
+            "proxy_alias": status.proxy_alias or "",
+            "metadata": json.dumps(status.metadata, sort_keys=True),
+        }
+        with self.client.pipeline(transaction=True) as pipeline:
+            pipeline.sadd(self._key("workers"), status.worker_id)
+            pipeline.hset(self._key(f"worker:{status.worker_id}"), mapping=mapping)
+            pipeline.execute()
+
+    def list_workers(self) -> list[WorkerStatus]:
+        workers: list[WorkerStatus] = []
+        for worker_id in self.client.smembers(self._key("workers")):
+            data = self.client.hgetall(self._key(f"worker:{worker_id}"))
+            if not data:
+                continue
+            workers.append(
+                WorkerStatus(
+                    worker_id=data["worker_id"],
+                    bot_pk=data["bot_pk"],
+                    state=data["state"],
+                    heartbeat_at=int(data["heartbeat_at"]),
+                    current_run_id=data.get("current_run_id") or None,
+                    current_target_id=data.get("current_target_id") or None,
+                    proxy_alias=data.get("proxy_alias") or None,
+                    metadata=json.loads(data.get("metadata") or "{}"),
+                )
+            )
+        return sorted(workers, key=lambda worker: worker.worker_id)
