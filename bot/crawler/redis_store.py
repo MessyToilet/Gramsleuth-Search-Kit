@@ -99,6 +99,26 @@ class CrawlerStore(Protocol):
 
     def list_workers(self) -> list[WorkerStatus]: ...
 
+    def acquire_bot_session(
+        self,
+        bot_pk: str,
+        worker_id: str,
+        lease_seconds: int,
+        *,
+        now: int | None = None,
+    ) -> bool: ...
+
+    def renew_bot_session(
+        self,
+        bot_pk: str,
+        worker_id: str,
+        lease_seconds: int,
+        *,
+        now: int | None = None,
+    ) -> bool: ...
+
+    def release_bot_session(self, bot_pk: str, worker_id: str) -> bool: ...
+
     def acquire_importer(
         self, coordinator_id: str, lease_seconds: int, *, now: int | None = None
     ) -> bool: ...
@@ -167,6 +187,7 @@ class InMemoryCrawlerStore:
         self._importer_owner: str | None = None
         self._importer_expires_at: int | None = None
         self._snapshot_clock = -1
+        self._bot_sessions: dict[str, tuple[str, int]] = {}
 
     def _next_sequence(self) -> int:
         self._sequence += 1
@@ -461,6 +482,52 @@ class InMemoryCrawlerStore:
     def list_workers(self) -> list[WorkerStatus]:
         with self._lock:
             return sorted(self._workers.values(), key=lambda worker: worker.worker_id)
+
+    def acquire_bot_session(
+        self,
+        bot_pk: str,
+        worker_id: str,
+        lease_seconds: int,
+        *,
+        now: int | None = None,
+    ) -> bool:
+        timestamp = unix_milliseconds() if now is None else now
+        with self._lock:
+            current = self._bot_sessions.get(bot_pk)
+            if current is not None and current[0] != worker_id and current[1] > timestamp:
+                return False
+            self._bot_sessions[bot_pk] = (
+                worker_id,
+                timestamp + lease_seconds * 1_000,
+            )
+            return True
+
+    def renew_bot_session(
+        self,
+        bot_pk: str,
+        worker_id: str,
+        lease_seconds: int,
+        *,
+        now: int | None = None,
+    ) -> bool:
+        timestamp = unix_milliseconds() if now is None else now
+        with self._lock:
+            current = self._bot_sessions.get(bot_pk)
+            if current is None or current[0] != worker_id:
+                return False
+            self._bot_sessions[bot_pk] = (
+                worker_id,
+                timestamp + lease_seconds * 1_000,
+            )
+            return True
+
+    def release_bot_session(self, bot_pk: str, worker_id: str) -> bool:
+        with self._lock:
+            current = self._bot_sessions.get(bot_pk)
+            if current is None or current[0] != worker_id:
+                return False
+            del self._bot_sessions[bot_pk]
+            return True
 
     def acquire_importer(
         self, coordinator_id: str, lease_seconds: int, *, now: int | None = None
@@ -1187,6 +1254,62 @@ class RedisCrawlerStore:
                 )
             )
         return sorted(workers, key=lambda worker: worker.worker_id)
+
+    def acquire_bot_session(
+        self,
+        bot_pk: str,
+        worker_id: str,
+        lease_seconds: int,
+        *,
+        now: int | None = None,
+    ) -> bool:
+        del now
+        lock_key = self._key(f"locks:bot:{bot_pk}")
+        if self.client.set(lock_key, worker_id, nx=True, ex=lease_seconds):
+            return True
+        if self.client.get(lock_key) == worker_id:
+            return bool(self.client.expire(lock_key, lease_seconds))
+        return False
+
+    def renew_bot_session(
+        self,
+        bot_pk: str,
+        worker_id: str,
+        lease_seconds: int,
+        *,
+        now: int | None = None,
+    ) -> bool:
+        del now
+        lock_key = self._key(f"locks:bot:{bot_pk}")
+        while True:
+            with self.client.pipeline() as pipeline:
+                try:
+                    pipeline.watch(lock_key)
+                    if pipeline.get(lock_key) != worker_id:
+                        return False
+                    pipeline.multi()
+                    pipeline.expire(lock_key, lease_seconds)
+                    return bool(pipeline.execute()[0])
+                except Exception as error:
+                    if error.__class__.__name__ == "WatchError":
+                        continue
+                    raise
+
+    def release_bot_session(self, bot_pk: str, worker_id: str) -> bool:
+        lock_key = self._key(f"locks:bot:{bot_pk}")
+        while True:
+            with self.client.pipeline() as pipeline:
+                try:
+                    pipeline.watch(lock_key)
+                    if pipeline.get(lock_key) != worker_id:
+                        return False
+                    pipeline.multi()
+                    pipeline.delete(lock_key)
+                    return bool(pipeline.execute()[0])
+                except Exception as error:
+                    if error.__class__.__name__ == "WatchError":
+                        continue
+                    raise
 
     def acquire_importer(
         self, coordinator_id: str, lease_seconds: int, *, now: int | None = None

@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -160,6 +161,79 @@ class CrawlerWorkerTests(unittest.TestCase):
 
         with self.assertRaises(StagingError):
             self.staging.load(artifact.path, expected_checksum=artifact.checksum)
+
+    def test_same_bot_session_cannot_be_used_by_two_workers(self):
+        run = self.scheduler.create_run(["1", "2"], 0, now=self.now)
+        first = self.worker(FakeCollector(complete_bundle("1")))
+        second = CrawlerWorker(
+            store=self.store,
+            staging=self.staging,
+            collector_factory=lambda _claim: FakeCollector(complete_bundle("2")),
+            worker_id="worker-2",
+            bot_pk="999",
+            lease_seconds=10,
+            clock=lambda: self.now,
+            logger=Mock(),
+        )
+
+        self.assertTrue(first.run_once())
+        self.assertFalse(second.run_once())
+        first.close()
+        self.assertTrue(second.run_once())
+        self.assertEqual(self.store.counts(run.run_id), {"staged": 2})
+
+    def test_rate_limit_places_worker_and_target_in_long_cooldown(self):
+        run = self.scheduler.create_run(["1"], 0, now=self.now)
+        response = requests.Response()
+        response.status_code = 429
+        worker = self.worker(
+            FakeCollector(error=requests.HTTPError(response=response)),
+            rate_limit_cooldown_seconds=900,
+        )
+
+        self.assertTrue(worker.run_once())
+
+        target = self.store.get_target(run.run_id, "1")
+        self.assertEqual(target.state, TargetState.RETRY_WAIT)
+        self.assertEqual(worker.cooldown_until, 901_000)
+        self.assertFalse(worker.run_once())
+
+    def test_multiple_workers_collect_distinct_targets_once(self):
+        seed_ids = [str(value) for value in range(1, 21)]
+        run = self.scheduler.create_run(seed_ids, 0, now=self.now)
+
+        class PerTargetCollector:
+            def collect(self, user_id):
+                return complete_bundle(user_id)
+
+        workers = [
+            CrawlerWorker(
+                store=self.store,
+                staging=self.staging,
+                collector_factory=lambda _claim: PerTargetCollector(),
+                worker_id=f"worker-{index}",
+                bot_pk=f"99{index}",
+                lease_seconds=10,
+                clock=lambda: self.now,
+                logger=Mock(),
+            )
+            for index in range(4)
+        ]
+
+        def drain(worker):
+            completed = 0
+            while worker.run_once():
+                completed += 1
+            worker.close()
+            return completed
+
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            completed = sum(executor.map(drain, workers))
+
+        self.assertEqual(completed, 20)
+        targets = self.store.list_targets(run.run_id)
+        self.assertTrue(all(target.state is TargetState.STAGED for target in targets))
+        self.assertTrue(all(target.attempt_count == 1 for target in targets))
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 import threading
 import time
 from collections.abc import Callable
@@ -10,7 +11,7 @@ from collections.abc import Callable
 from bot.scraper.client import CollectionCancelled, InstagramCollector
 
 from .errors import classify_failure
-from .models import JobClaim, RunState, WorkerStatus
+from .models import FailureCategory, JobClaim, RunState, WorkerStatus
 from .redis_store import CrawlerStore, unix_milliseconds
 from .staging import FileStagingStore
 
@@ -27,11 +28,20 @@ class CrawlerWorker:
         lease_seconds: int = 120,
         max_attempts: int = 5,
         retry_base_seconds: float = 30,
+        request_delay_seconds: float = 1,
+        request_jitter_fraction: float = 0.25,
+        rate_limit_cooldown_seconds: int = 900,
         proxy_alias: str | None = None,
+        proxy_failure: Callable[[str, int], None] | None = None,
         clock: Callable[[], int] = unix_milliseconds,
         sleep: Callable[[float], None] = time.sleep,
+        random_value: Callable[[], float] = random.random,
         logger: Callable[[dict[str, object]], None] | None = None,
     ) -> None:
+        if lease_seconds < 1 or max_attempts < 1:
+            raise ValueError("lease_seconds and max_attempts must be positive")
+        if request_delay_seconds < 0 or not 0 <= request_jitter_fraction <= 1:
+            raise ValueError("worker delay/jitter configuration is invalid")
         self.store = store
         self.staging = staging
         self.collector_factory = collector_factory
@@ -40,11 +50,18 @@ class CrawlerWorker:
         self.lease_seconds = lease_seconds
         self.max_attempts = max_attempts
         self.retry_base_seconds = retry_base_seconds
+        self.request_delay_seconds = request_delay_seconds
+        self.request_jitter_fraction = request_jitter_fraction
+        self.rate_limit_cooldown_seconds = rate_limit_cooldown_seconds
         self.proxy_alias = proxy_alias
+        self.proxy_failure = proxy_failure
         self.clock = clock
         self.sleep = sleep
+        self.random_value = random_value
         self.logger = logger or self._default_logger
         self.disabled = False
+        self.cooldown_until = 0
+        self._owns_bot_session = False
 
     @staticmethod
     def _default_logger(event: dict[str, object]) -> None:
@@ -67,6 +84,25 @@ class CrawlerWorker:
             )
         )
 
+    def _acquire_or_renew_bot_session(self) -> bool:
+        now = self.clock()
+        if self._owns_bot_session:
+            owned = self.store.renew_bot_session(
+                self.bot_pk,
+                self.worker_id,
+                self.lease_seconds,
+                now=now,
+            )
+        else:
+            owned = self.store.acquire_bot_session(
+                self.bot_pk,
+                self.worker_id,
+                self.lease_seconds,
+                now=now,
+            )
+        self._owns_bot_session = owned
+        return owned
+
     def cancellation_requested(self, claim: JobClaim) -> bool:
         run = self.store.get_run(claim.run_id)
         return run is None or run.state in {
@@ -82,11 +118,19 @@ class CrawlerWorker:
             claim, self.lease_seconds, now=self.clock()
         ):
             raise CollectionCancelled("crawler worker lost its target lease")
+        if not self._acquire_or_renew_bot_session():
+            raise CollectionCancelled("crawler worker lost its bot session lease")
         self._heartbeat("collecting", claim)
 
     def run_once(self) -> bool:
         if self.disabled:
             self._heartbeat("disabled")
+            return False
+        if self.clock() < self.cooldown_until:
+            self._heartbeat("cooldown")
+            return False
+        if not self._acquire_or_renew_bot_session():
+            self._heartbeat("blocked")
             return False
         self._heartbeat("idle")
         claim = self.store.claim_target(
@@ -144,10 +188,23 @@ class CrawlerWorker:
             decision = classify_failure(error)
             retry_at = None
             if decision.retryable and claim.attempt < self.max_attempts:
-                delay_ms = int(
-                    self.retry_base_seconds * (2 ** (claim.attempt - 1)) * 1_000
-                )
+                delay_seconds = self.retry_base_seconds * (2 ** (claim.attempt - 1))
+                if decision.category is FailureCategory.RATE_LIMITED:
+                    delay_seconds = max(
+                        delay_seconds, float(self.rate_limit_cooldown_seconds)
+                    )
+                    self.cooldown_until = self.clock() + int(delay_seconds * 1_000)
+                delay_ms = int(delay_seconds * 1_000)
                 retry_at = self.clock() + delay_ms
+            if (
+                decision.category is FailureCategory.TRANSIENT_NETWORK
+                and self.proxy_alias is not None
+                and self.proxy_failure is not None
+            ):
+                self.proxy_failure(
+                    self.proxy_alias,
+                    self.clock() + int(self.retry_base_seconds * 1_000),
+                )
             self.store.fail_target(
                 claim,
                 decision.category,
@@ -179,8 +236,23 @@ class CrawlerWorker:
         idle_sleep_seconds: float = 1.0,
     ) -> None:
         self._heartbeat("starting")
-        while not stop_event.is_set() and not self.disabled:
-            worked = self.run_once()
-            if not worked:
-                stop_event.wait(idle_sleep_seconds)
-        self._heartbeat("disabled" if self.disabled else "stopped")
+        try:
+            while not stop_event.is_set() and not self.disabled:
+                worked = self.run_once()
+                if worked and self.request_delay_seconds > 0:
+                    jitter = (
+                        (self.random_value() * 2 - 1)
+                        * self.request_jitter_fraction
+                        * self.request_delay_seconds
+                    )
+                    stop_event.wait(max(0, self.request_delay_seconds + jitter))
+                elif not worked:
+                    stop_event.wait(idle_sleep_seconds)
+            self._heartbeat("disabled" if self.disabled else "stopped")
+        finally:
+            self.close()
+
+    def close(self) -> None:
+        if self._owns_bot_session:
+            self.store.release_bot_session(self.bot_pk, self.worker_id)
+            self._owns_bot_session = False

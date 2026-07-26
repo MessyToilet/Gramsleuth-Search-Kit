@@ -59,8 +59,11 @@ class CrawlerSettings:
     heartbeat_seconds: int
     max_attempts: int
     request_delay_seconds: float
+    request_jitter_fraction: float
     retry_base_seconds: float
+    rate_limit_cooldown_seconds: int
     proxy_url: str | None
+    proxy_alias: str | None
 
     @classmethod
     def from_env(cls, *, require_worker_credentials: bool = False) -> "CrawlerSettings":
@@ -109,6 +112,23 @@ class CrawlerSettings:
                 "CRAWLER_HEARTBEAT_SECONDS must be less than CRAWLER_LEASE_SECONDS"
             )
 
+        jitter_fraction = _nonnegative_float(
+            "CRAWLER_REQUEST_JITTER_FRACTION",
+            os.getenv("CRAWLER_REQUEST_JITTER_FRACTION", "0.25"),
+        )
+        if jitter_fraction > 1:
+            raise CrawlerConfigurationError(
+                "CRAWLER_REQUEST_JITTER_FRACTION must be between 0 and 1"
+            )
+
+        proxy_url = os.getenv("CRAWLER_PROXY_URL") or None
+        if proxy_url is not None:
+            parsed_proxy = urlsplit(proxy_url)
+            if parsed_proxy.scheme not in {"http", "https"} or not parsed_proxy.hostname:
+                raise CrawlerConfigurationError(
+                    "CRAWLER_PROXY_URL must be an http:// or https:// URL"
+                )
+
         return cls(
             redis_url=redis_url,
             key_prefix=key_prefix,
@@ -128,11 +148,17 @@ class CrawlerSettings:
                 "CRAWLER_REQUEST_DELAY_SECONDS",
                 os.getenv("CRAWLER_REQUEST_DELAY_SECONDS", "1"),
             ),
+            request_jitter_fraction=jitter_fraction,
             retry_base_seconds=_nonnegative_float(
                 "CRAWLER_RETRY_BASE_SECONDS",
                 os.getenv("CRAWLER_RETRY_BASE_SECONDS", "30"),
             ),
-            proxy_url=os.getenv("CRAWLER_PROXY_URL") or None,
+            rate_limit_cooldown_seconds=_positive_int(
+                "CRAWLER_RATE_LIMIT_COOLDOWN_SECONDS",
+                os.getenv("CRAWLER_RATE_LIMIT_COOLDOWN_SECONDS", "900"),
+            ),
+            proxy_url=proxy_url,
+            proxy_alias=os.getenv("CRAWLER_PROXY_ALIAS") or None,
         )
 
     def public_summary(self) -> dict[str, object]:
@@ -149,6 +175,9 @@ class CrawlerSettings:
             "heartbeatSeconds": self.heartbeat_seconds,
             "maxAttempts": self.max_attempts,
             "requestDelaySeconds": self.request_delay_seconds,
+            "requestJitterFraction": self.request_jitter_fraction,
             "retryBaseSeconds": self.retry_base_seconds,
+            "rateLimitCooldownSeconds": self.rate_limit_cooldown_seconds,
+            "proxyAlias": self.proxy_alias,
             "proxy": redact_url(self.proxy_url) if self.proxy_url else None,
         }

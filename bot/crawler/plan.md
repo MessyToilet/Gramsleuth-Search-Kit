@@ -3,7 +3,7 @@
 **Status:** Implementation in progress on `dev/crawler-v1`; the existing
 crawler runtime remains a prototype until the milestone exit criteria pass.
 
-**Completed milestones:** 0 through 5.
+**Completed milestones:** 0 through 6.
 
 **Primary goal:** Run multiple independently supervised Instagram crawler
 workers that discover users recursively, produce only complete Gramsleuth
@@ -497,9 +497,12 @@ CRAWLER_LEASE_SECONDS=120
 CRAWLER_HEARTBEAT_SECONDS=15
 CRAWLER_MAX_ATTEMPTS=5
 CRAWLER_REQUEST_DELAY_SECONDS=1
+CRAWLER_REQUEST_JITTER_FRACTION=0.25
 CRAWLER_RETRY_BASE_SECONDS=30
+CRAWLER_RATE_LIMIT_COOLDOWN_SECONDS=900
 
 # Optional proxy alias/configuration
+# CRAWLER_PROXY_ALIAS=proxy-east
 # CRAWLER_PROXY_URL=http://user:password@proxy.example:8080
 ```
 

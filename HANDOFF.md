@@ -54,6 +54,15 @@ backend success. Snapshot conflicts pause the affected run. The combined
 offline Python suite contains 32 passing tests, and the crawler-to-real-HTTP-API
 path passes against a disposable SQLite database.
 
+Crawler Milestone 6 is complete: distributed bot-session leases prevent two
+workers from using one authenticated account concurrently; multiple workers can
+claim distinct same-depth targets; each runtime worker retains one web session;
+page and target pacing support jitter; HTTP 429 responses trigger a long
+circuit-breaker cooldown; and sticky proxy assignment, independent cooldown,
+and credential-redacted status are implemented. The default Python suite now
+runs 38 passing offline tests plus one explicitly enabled backend integration
+test.
+
 ## Executive summary
 
 Gramsleuth now has a working TypeScript backend data layer for complete
