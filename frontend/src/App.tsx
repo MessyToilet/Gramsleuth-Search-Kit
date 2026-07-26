@@ -1269,13 +1269,13 @@ export default function App() {
         <span className={connected ? 'connection connected' : 'connection'}>
           <i /> {connected ? `${provider === 'postgresql' ? 'PostgreSQL' : 'SQLite'} ready` : 'Backend unavailable'}
         </span>
-        <span>{renderedNodeCount.toLocaleString()} nodes <b className="built-percentage">{builtPercentage}%</b></span>
-        <span>{view.edges.length.toLocaleString()} directed edges</span>
-        <span>
+        <span className="status-nodes">{renderedNodeCount.toLocaleString()} nodes <b className="built-percentage">{builtPercentage}%</b></span>
+        <span className="status-edges">{view.edges.length.toLocaleString()} directed edges</span>
+        <span className="status-layout">
           {layoutRunning ? 'Layout running' : layoutPaused ? 'Layout paused' : 'Layout settled'}
           <b className="render-progress">{renderedPercentage}% rendered</b>
         </span>
-        {view.hasMore && <span className="truncated">Bounded result — more data available</span>}
+        {view.hasMore && <span className="truncated status-truncated">Bounded result — more data available</span>}
         <div className="footer-relation-key" aria-label="Graph relationship legend">
           <span className="footer-key-item subject-text"><i className="footer-key-dot subject" aria-hidden="true" />Subject</span>
           <span>·</span>
