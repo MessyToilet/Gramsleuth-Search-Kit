@@ -1,21 +1,26 @@
 # Gramsleuth project handoff
 
-**Handoff date:** July 25, 2026
+**Handoff date:** July 26, 2026
 
 **Backend version:** `0.1.0`
 **Frontend version:** `0.1.0`
 **Status:** Version 1 backend, HTTP API, snapshot producer, Redis-backed crawler,
-and the first usable Sigma/Graphology frontend slice are implemented. Live
-PostgreSQL and Redis deployment verification, an authorized crawler smoke run,
-large-graph browser profiling, nested set expressions, and production
-deployment remain.
+the first usable Sigma/Graphology frontend slice, and split-service Docker
+Compose orchestration are implemented. Live Docker, PostgreSQL, and Redis
+deployment verification, an authorized crawler smoke run, large-graph browser
+profiling, nested set expressions, and production deployment remain.
 
-**Active development:** Redis-backed crawler milestones 0 through 8 are complete
-on `dev/crawler-v1`. The safety invariants, ordered import design, acceptance
-criteria, and remaining live checks are maintained in
+**Active development:** Redis-backed crawler milestones 0 through 8 are complete.
+The crawler branch was merged into `main` through pull request #3 at merge commit
+`5970938`. Its safety invariants, ordered import design, acceptance criteria, and
+remaining live checks are maintained in
 [`bot/crawler/plan.md`](bot/crawler/plan.md). The implementation is ready for a
 controlled deployment trial, but must not be treated as production-accepted
 until live Redis and authorized Instagram smoke validation pass.
+
+The current branch is `codex/docker-compose`, published at commit `7f2ac16` and
+based directly on the crawler merge in `origin/main`. It contains only the
+containerization follow-up and is ready for a pull request targeting `main`.
 
 Crawler Milestone 1 is complete: the web scraper now exposes an injectable,
 transport-neutral collector, keeps one request session per client, supports
@@ -83,14 +88,15 @@ adapter passes in-process Redis protocol tests. The default Python suite runs
 passes separately against the real HTTP server and disposable SQLite.
 
 Container orchestration is implemented on `codex/docker-compose` as a separate
-follow-up stacked on the crawler branch. It builds dedicated frontend, backend,
-and non-root crawler images; runs Redis, the ordered importer, and profiled
-workers through Compose; keeps the API and Redis private; injects backend auth
-through the same-origin Nginx proxy; persists SQLite/Redis/crawler data; and
-offers an optional PostgreSQL override. Docker Engine was unavailable on the
-implementation workstation, so image builds and live Compose startup remain an
-explicit external validation step. Static container-contract coverage raises
-the branch suite to 59 passing Python tests plus one opt-in integration test.
+follow-up based on the crawler merge in `main`. It builds dedicated frontend,
+backend, and non-root crawler images; runs Redis, the ordered importer, and
+profiled workers through Compose; keeps the API and Redis private; injects
+backend auth through the same-origin Nginx proxy; persists
+SQLite/Redis/crawler data; and offers an optional PostgreSQL override. Docker
+Engine was unavailable on the implementation workstation, so image builds and
+live Compose startup remain an explicit external validation step. Static
+container-contract coverage raises the branch suite to 59 passing Python tests
+plus one opt-in integration test.
 
 ## Executive summary
 
@@ -856,6 +862,11 @@ can be invoked explicitly if the normal `npm` command fails.
 | `bot/scraper/__main__.py` | Snapshot producer command-line entry point |
 | `bot/tests/test_scraper.py` | Offline Python producer tests |
 | `bot/crawler/` | Redis-backed recursive crawler, ordered importer, CLI, service, and operator guide |
+| `compose.yaml` | Default frontend, backend, Redis, importer, worker, and CLI service topology |
+| `compose.postgres.yaml` | Optional PostgreSQL service and backend override |
+| `compose.workers.example.yaml` | Example additional worker with separate bot credentials |
+| `docker.env.example` | Safe Compose environment template |
+| `docker/README.md` | Container startup, profiles, persistence, backup, and operational guidance |
 
 ## Verification completed
 
@@ -882,8 +893,10 @@ The final local verification passed all 14 automated backend tests:
 Additional checks completed:
 
 - All 9 offline Python scraper tests pass.
-- The complete default Python suite passes 53 tests, with the real-backend
+- The complete default Python suite passes 59 tests, with the real-backend
   integration test skipped unless explicitly enabled.
+- Static Compose topology, Dockerfile security, Nginx proxy, and crawler
+  container-configuration contract checks pass without requiring Docker Engine.
 - The production Redis store passes in-process protocol tests covering leases,
   events, metrics, and bot-session locking through `fakeredis`.
 - The opt-in crawler integration starts the real backend HTTP server, imports a
@@ -994,6 +1007,24 @@ Additional checks completed:
 
 ## Recommended next work
 
+### Container pull request and deployment validation
+
+1. Open a pull request from `codex/docker-compose` into `main`; the published
+   branch is already rebased onto the crawler merge and its diff contains only
+   the containerization commit.
+2. On a machine with Docker Engine and the Compose plugin, copy
+   `docker.env.example` to `.env`, replace every secret, and validate the fully
+   rendered Compose configuration.
+3. Build the frontend, backend, and crawler images without using cached layers.
+4. Start the default SQLite stack and confirm frontend health, authenticated
+   same-origin API access, Redis persistence, importer readiness, and orderly
+   shutdown/restart behavior.
+5. Exercise the opt-in worker with authorized, count-limited Instagram
+   credentials; do not scale a worker configuration that reuses one bot
+   account.
+6. Verify SQLite and crawler-artifact backup/restore procedures, then repeat the
+   deployment checks with the PostgreSQL override.
+
 ### Before external PostgreSQL production use
 
 1. Select the managed PostgreSQL provider.
@@ -1083,6 +1114,8 @@ boundary are verified end to end.
 Managed PostgreSQL is fully implemented at the code and schema level but must
 pass live service and HTTP integration testing before production deployment.
 Remote deployment also requires TLS termination, an explicit security policy,
-rate limits, and tested backup/restore operations. Future changes should
+rate limits, and tested backup/restore operations. The split-service Compose
+deployment is documented and statically verified, but still requires its first
+live Docker build and startup check. Future changes should
 preserve the identity, completeness, transaction, history, migration, and
 single-authoritative-provider invariants documented above.
