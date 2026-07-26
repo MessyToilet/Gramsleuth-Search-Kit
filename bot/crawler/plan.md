@@ -127,7 +127,7 @@ CLI C2 / future admin panel
         v
 Crawler application service
         |
-        +--> Redis run state, target dedupe, work stream, retries, heartbeats
+        +--> Redis run state, target dedupe, leased queues, retries, heartbeats
         |
         +--> one or more crawler workers
         |       |
@@ -272,9 +272,10 @@ Recommended keys:
 <prefix>:run:<run_id>                 run metadata hash
 <prefix>:run:<run_id>:targets         set of discovered target IDs
 <prefix>:run:<run_id>:target:<id>     target metadata hash
-<prefix>:jobs                         Redis stream of collection jobs
+<prefix>:jobs:ready                   ordered set of claimable collection jobs
+<prefix>:jobs:processing              leased jobs scored by expiry time
 <prefix>:jobs:retry                   sorted set scored by not-before time
-<prefix>:imports                      Redis stream of staged results
+<prefix>:imports:ready                ordered set of staged results
 <prefix>:imports:retry                sorted set scored by not-before time
 <prefix>:workers                      set of worker IDs
 <prefix>:worker:<worker_id>           heartbeat and non-secret capability hash
@@ -283,9 +284,12 @@ Recommended keys:
 <prefix>:clock:last_snapshot_at       last timestamp assigned by the coordinator
 ```
 
-Use Redis consumer groups for the collection and import streams. A message is
-acknowledged only after its next durable state has been recorded. Reclaim
-abandoned pending messages after their lease expires.
+The initial implementation uses sorted sets plus target hashes rather than
+consumer groups. Claims atomically move a member from `jobs:ready` to
+`jobs:processing`, record its worker and lease in the target hash, and reclaim
+it after expiry. This keeps job state inspectable and makes delayed retries and
+breadth-first ordering explicit. Redis 6.2 or newer and `redis-py` 5.x or 6.x
+are the supported baseline.
 
 Use atomic Redis transactions or small Lua scripts for operations that combine
 deduplication with state changes:
@@ -713,7 +717,7 @@ Deliverables:
 
 - Typed configuration and `REDIS_URL` connection handling.
 - Versioned Redis key schema and store interface.
-- Run creation, seed validation, target state, stream consumer groups, leases,
+- Run creation, seed validation, target state, leased sorted-set queues,
   retries, deduplication, pause/resume/cancel, and heartbeats.
 - Atomic state-transition operations.
 - Unit tests plus disposable-Redis integration tests.

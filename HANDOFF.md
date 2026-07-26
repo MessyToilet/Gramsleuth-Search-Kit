@@ -21,6 +21,15 @@ transport-neutral collector, keeps one request session per client, supports
 proxy/timeout/pacing/cancellation injection, and separates complete collection
 from final snapshot identity assignment while preserving the standalone CLI.
 
+Crawler Milestone 2 is complete at the offline-test boundary: validated and
+redacted configuration, typed run/target states, thread-safe reference storage,
+a Redis 6.2+ adapter with leased sorted-set queues, atomic target deduplication,
+retry scheduling, expired-lease recovery, pause/resume/cancel operations, seed
+parsing, and bounded depth discovery are implemented. No Redis server is
+installed on the current workstation, so live Redis integration remains an
+explicit later verification step; equivalent state semantics are covered by
+offline concurrency tests.
+
 ## Executive summary
 
 Gramsleuth now has a working TypeScript backend data layer for complete

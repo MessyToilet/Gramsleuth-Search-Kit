@@ -1,4 +1,4 @@
 requests
 python-dotenv
-redis
+redis>=5.0,<7.0
 
