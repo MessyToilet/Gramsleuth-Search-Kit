@@ -1,0 +1,16 @@
+.git
+.github
+.env
+docker.env
+venv
+**/__pycache__
+**/*.pyc
+**/node_modules
+**/dist
+backend/data
+backend/backups
+bot/scraper/data
+bot/crawler/data
+bot/crawler/scrape_list.txt
+frontend/coverage
+

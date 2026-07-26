@@ -74,6 +74,33 @@ class CrawlerConfigurationTests(unittest.TestCase):
             with self.assertRaises(CrawlerConfigurationError):
                 CrawlerSettings.from_env()
 
+    def test_settings_allow_explicit_isolated_network_hosts(self):
+        with patch.dict(
+            os.environ,
+            {
+                "CRAWLER_REDIS_URL": "redis://redis:6379/0",
+                "GRAMSLEUTH_API_BASE_URL": "http://backend:3000",
+                "CRAWLER_PLAINTEXT_HOST_ALLOWLIST": "redis,backend",
+            },
+            clear=True,
+        ):
+            settings = CrawlerSettings.from_env()
+
+        self.assertEqual(settings.plaintext_host_allowlist, ("backend", "redis"))
+        self.assertEqual(
+            settings.public_summary()["plaintextHostAllowlist"],
+            ["backend", "redis"],
+        )
+
+    def test_settings_reject_malformed_plaintext_allowlist(self):
+        with patch.dict(
+            os.environ,
+            {"CRAWLER_PLAINTEXT_HOST_ALLOWLIST": "redis,https://backend"},
+            clear=True,
+        ):
+            with self.assertRaises(CrawlerConfigurationError):
+                CrawlerSettings.from_env()
+
 
 class CrawlerSchedulerTests(unittest.TestCase):
     def setUp(self):

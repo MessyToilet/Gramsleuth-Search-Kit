@@ -41,6 +41,8 @@ Implemented:
 - Complete Python snapshot producer using authenticated web pagination
 - Redis-backed, leased, bounded-depth crawler with multi-worker collection,
   ordered automatic imports, proxy/session controls, and CLI command-and-control
+- Split-service Docker Compose deployment for the frontend, backend, Redis,
+  crawler importer, independently credentialed workers, and optional PostgreSQL
 - HTTP API with health/readiness, user, relationship, graph, and snapshot routes
 - Request IDs, structured request logs, JSON errors, body limits, optional
   bearer authentication, and graceful shutdown
@@ -58,7 +60,7 @@ Implemented:
 Not implemented yet:
 
 - Nested or mixed-operator set-expression execution
-- Frontend bearer-key entry and production same-origin authentication proxy
+- Production authentication beyond the containerized same-origin proxy
 - Live browser profiling and automated end-to-end interaction tests
 - Live Redis deployment validation, crawler admin panel, and a true
   mobile-session scraper transport
@@ -88,6 +90,8 @@ bot/
   crawler/                     Redis-backed recursive crawler and ordered importer
 
 frontend/                      Vite, React, Sigma.js, and Graphology UI
+docker/README.md               Container setup, scaling, backup, and operations
+compose.yaml                   Default SQLite container stack
 GRAMSLEUTH_PROJECT_BRIEF.md     Architecture and implementation brief
 ```
 
@@ -101,6 +105,7 @@ TypeScript importer. Collected files remain ignored local data.
 - Python 3.10 or newer for snapshot collection
 - A SQLite build with `STRICT` table and JSON-function support
 - Optional PostgreSQL service and connection URL for external hosting
+- Optional Docker Engine/Desktop with Compose v2 for the containerized stack
 
 The backend currently uses Node's built-in `node:sqlite` API. Node 22 reports an
 experimental-feature warning when it loads; the warning does not mean an import
@@ -152,6 +157,17 @@ The current local frontend expects the API to run without
 `GRAMSLEUTH_API_KEY`. A production deployment should keep the browser and API
 on one HTTPS origin and enforce authentication at that boundary rather than
 embedding a bearer key in frontend files.
+
+## Container setup
+
+The containerized workflow builds separate frontend, backend, and crawler
+images, then runs Redis, the ordered importer, and optional independently
+credentialed workers through Compose. Nginx provides a same-origin API proxy and
+injects the backend key without exposing it to browser JavaScript.
+
+Start with [`docker/README.md`](docker/README.md). The default stack uses
+persistent SQLite; `compose.postgres.yaml` switches the backend to a persistent
+local PostgreSQL service. Only the frontend port is published.
 
 On startup, the explorer caches the complete current network for totals and
 **Show all**, but opens with an empty canvas. Choose **Build**, search by
