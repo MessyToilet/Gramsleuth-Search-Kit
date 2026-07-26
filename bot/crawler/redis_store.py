@@ -249,6 +249,22 @@ class InMemoryCrawlerStore:
                 target = self._targets[(run_id, target_id)]
                 if run.state is not RunState.RUNNING or target.state is not TargetState.QUEUED:
                     continue
+                active_depths = [
+                    candidate.depth
+                    for key, candidate in self._targets.items()
+                    if key[0] == run_id
+                    and candidate.state
+                    in {
+                        TargetState.DISCOVERED,
+                        TargetState.QUEUED,
+                        TargetState.COLLECTING,
+                        TargetState.STAGED,
+                        TargetState.IMPORTING,
+                        TargetState.RETRY_WAIT,
+                    }
+                ]
+                if active_depths and target.depth != min(active_depths):
+                    continue
                 self._ready.pop(index)
                 target.state = TargetState.COLLECTING
                 target.attempt_count += 1
@@ -672,6 +688,21 @@ class RedisCrawlerStore:
                     run = self._run_from_mapping(run_data)
                     target = self._target_from_mapping(target_data)
                     if run.state is not RunState.RUNNING:
+                        continue
+                    active_depths = [
+                        candidate.depth
+                        for candidate in self.list_targets(run_id)
+                        if candidate.state
+                        in {
+                            TargetState.DISCOVERED,
+                            TargetState.QUEUED,
+                            TargetState.COLLECTING,
+                            TargetState.STAGED,
+                            TargetState.IMPORTING,
+                            TargetState.RETRY_WAIT,
+                        }
+                    ]
+                    if active_depths and target.depth != min(active_depths):
                         continue
                     if target.state is not TargetState.QUEUED:
                         pipeline.multi()

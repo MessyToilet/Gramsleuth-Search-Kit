@@ -13,6 +13,8 @@ backend/data/*.sqlite-wal
 backend/backups/
 
 bot/scraper/data/
+bot/crawler/data/
+bot/crawler/scrape_list.txt
 
 .pnpm-store/
 node_modules/

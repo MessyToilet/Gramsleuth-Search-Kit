@@ -134,6 +134,38 @@ class CrawlerSchedulerTests(unittest.TestCase):
             0,
         )
 
+    def test_claims_do_not_cross_a_breadth_first_depth_barrier(self):
+        run = self.scheduler.create_run(["1", "2"], 2, now=100)
+        first = self.store.claim_target("worker-a", 10, now=101)
+        second = self.store.claim_target("worker-b", 10, now=102)
+        self.assertEqual({first.target_id, second.target_id}, {"1", "2"})
+        self.scheduler.discover_from_bundle(
+            run.run_id,
+            first.target_id,
+            0,
+            bundle(first.target_id, ("3",), ()),
+            now=103,
+        )
+        self.store.fail_target(
+            first,
+            FailureCategory.TARGET_UNAVAILABLE,
+            "finished for barrier test",
+            now=104,
+        )
+
+        self.assertIsNone(self.store.claim_target("worker-c", 10, now=105))
+
+        self.store.fail_target(
+            second,
+            FailureCategory.TARGET_UNAVAILABLE,
+            "finished for barrier test",
+            now=106,
+        )
+        next_depth = self.store.claim_target("worker-c", 10, now=107)
+        self.assertIsNotNone(next_depth)
+        self.assertEqual(next_depth.target_id, "3")
+        self.assertEqual(next_depth.depth, 1)
+
     def test_pause_resume_cancel_and_completion(self):
         run = self.scheduler.create_run(["1"], 0, now=100)
         self.scheduler.pause(run.run_id, now=101)

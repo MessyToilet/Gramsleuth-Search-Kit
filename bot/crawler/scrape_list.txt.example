@@ -1,3 +1,4 @@
-Instagram ID
-Insagram ID
-...
+# One permanent digit-only Instagram ID per line.
+# Blank lines and comment lines are ignored.
+12345678901234567890
+23456789012345678901

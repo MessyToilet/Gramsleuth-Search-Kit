@@ -37,6 +37,14 @@ atomically stages complete internal bundles with SHA-256 verification, reuses a
 durable artifact after worker loss, and shuts down without claiming new work.
 The combined offline Python suite contains 23 passing tests.
 
+Crawler Milestone 4 is complete: seed files are read without mutation, malformed
+or username-like values are rejected, multi-root discoveries retain the lowest
+depth, overlapping relationships enqueue once, recursion is bounded, cancelled
+runs do not expand, and a strict per-run breadth-first barrier prevents faster
+workers from crossing into a deeper layer while shallower work remains. Local
+seed lists and crawler artifacts are ignored. The combined offline Python suite
+contains 24 passing tests.
+
 ## Executive summary
 
 Gramsleuth now has a working TypeScript backend data layer for complete
