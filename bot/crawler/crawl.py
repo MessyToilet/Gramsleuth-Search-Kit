@@ -7,7 +7,7 @@ class Crawler:
         print(f"[+] Starting Crawler")
         self.pk = pk # crawlers pk number
         self.is_crawling = True
-        print(f"[+] Crawler pk #: {self.pk}")
+        print(f"[+] Crawler instagram ID #: {self.pk}")
         print(f"[+] {get_scrapable_users()} possible targets!")
 
     def crawling(self) -> bool:
@@ -46,6 +46,13 @@ class Crawler:
             self.save(user)
             if not user["is_private"] or pk == self.pk:
                 self.remember(user)
+
+    def scrape_from_list(self):
+        try:
+            with open("scrape_list.txt", "w"):
+                pass 
+        except: 
+            print("no list found") 
 
 
     def remember(self, user: dict):
