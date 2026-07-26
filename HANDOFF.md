@@ -9,6 +9,13 @@ Sigma/Graphology frontend slice are implemented. Live PostgreSQL verification,
 large-graph browser profiling, nested set expressions, crawler work, and
 production deployment remain.
 
+**Active development:** Redis-backed crawler implementation is underway on
+`dev/crawler-v1`. The approved milestone sequence, safety invariants, ordered
+import design, and acceptance criteria are maintained in
+[`bot/crawler/plan.md`](bot/crawler/plan.md). Until its milestone tests pass,
+the legacy files in `bot/crawler/` remain an incomplete prototype and must not
+be used for authoritative collection.
+
 ## Executive summary
 
 Gramsleuth now has a working TypeScript backend data layer for complete
