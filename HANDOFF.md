@@ -82,6 +82,16 @@ adapter passes in-process Redis protocol tests. The default Python suite runs
 53 passing tests with one opt-in integration test, and that integration test
 passes separately against the real HTTP server and disposable SQLite.
 
+Container orchestration is implemented on `codex/docker-compose` as a separate
+follow-up stacked on the crawler branch. It builds dedicated frontend, backend,
+and non-root crawler images; runs Redis, the ordered importer, and profiled
+workers through Compose; keeps the API and Redis private; injects backend auth
+through the same-origin Nginx proxy; persists SQLite/Redis/crawler data; and
+offers an optional PostgreSQL override. Docker Engine was unavailable on the
+implementation workstation, so image builds and live Compose startup remain an
+explicit external validation step. Static container-contract coverage raises
+the branch suite to 59 passing Python tests plus one opt-in integration test.
+
 ## Executive summary
 
 Gramsleuth now has a working TypeScript backend data layer for complete
@@ -950,9 +960,10 @@ Additional checks completed:
 - Version 1 set equations accept only one relationship direction and one
   operator per equation. Parentheses, mixed operators, and nested AST execution
   remain deferred.
-- The frontend currently assumes a local API without `GRAMSLEUTH_API_KEY`.
-  Production needs a same-origin authentication boundary rather than a key
-  embedded in browser assets.
+- The non-container frontend development server assumes a local API without
+  `GRAMSLEUTH_API_KEY`. The Compose deployment supplies a same-origin Nginx
+  proxy that injects the key server-side; other deployments need an equivalent
+  authentication boundary and must not embed a key in browser assets.
 - SQL export is generated from the already loaded displayed subset. It uses
   standalone namespaced tables and is not a canonical database backup or a
   complete relationship-history export.

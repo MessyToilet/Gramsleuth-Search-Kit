@@ -64,6 +64,7 @@ class CrawlerSettings:
     rate_limit_cooldown_seconds: int
     proxy_url: str | None
     proxy_alias: str | None
+    plaintext_host_allowlist: tuple[str, ...]
 
     @classmethod
     def from_env(cls, *, require_worker_credentials: bool = False) -> "CrawlerSettings":
@@ -73,8 +74,32 @@ class CrawlerSettings:
             raise CrawlerConfigurationError(
                 "CRAWLER_REDIS_URL must be a redis:// or rediss:// URL"
             )
-        loopback_hosts = {"127.0.0.1", "::1", "localhost"}
-        if parsed_redis.hostname not in loopback_hosts and parsed_redis.scheme != "rediss":
+        raw_plaintext_hosts = os.getenv("CRAWLER_PLAINTEXT_HOST_ALLOWLIST", "")
+        plaintext_host_allowlist = tuple(
+            sorted(
+                {
+                    host.strip().lower()
+                    for host in raw_plaintext_hosts.split(",")
+                    if host.strip()
+                }
+            )
+        )
+        allowed_host_characters = set(
+            "abcdefghijklmnopqrstuvwxyz0123456789.-_"
+        )
+        if any(
+            not host.isascii()
+            or any(character not in allowed_host_characters for character in host)
+            for host in plaintext_host_allowlist
+        ):
+            raise CrawlerConfigurationError(
+                "CRAWLER_PLAINTEXT_HOST_ALLOWLIST must contain comma-separated hostnames"
+            )
+        plaintext_hosts = {"127.0.0.1", "::1", "localhost", *plaintext_host_allowlist}
+        if (
+            parsed_redis.hostname.lower() not in plaintext_hosts
+            and parsed_redis.scheme != "rediss"
+        ):
             raise CrawlerConfigurationError(
                 "non-loopback CRAWLER_REDIS_URL must use rediss://"
             )
@@ -104,7 +129,10 @@ class CrawlerSettings:
             raise CrawlerConfigurationError(
                 "GRAMSLEUTH_API_BASE_URL must be an http:// or https:// URL"
             )
-        if parsed_api.hostname not in loopback_hosts and parsed_api.scheme != "https":
+        if (
+            parsed_api.hostname.lower() not in plaintext_hosts
+            and parsed_api.scheme != "https"
+        ):
             raise CrawlerConfigurationError(
                 "non-loopback GRAMSLEUTH_API_BASE_URL must use https://"
             )
@@ -168,6 +196,7 @@ class CrawlerSettings:
             ),
             proxy_url=proxy_url,
             proxy_alias=os.getenv("CRAWLER_PROXY_ALIAS") or None,
+            plaintext_host_allowlist=plaintext_host_allowlist,
         )
 
     def public_summary(self) -> dict[str, object]:
@@ -189,4 +218,5 @@ class CrawlerSettings:
             "rateLimitCooldownSeconds": self.rate_limit_cooldown_seconds,
             "proxyAlias": self.proxy_alias,
             "proxy": redact_url(self.proxy_url) if self.proxy_url else None,
+            "plaintextHostAllowlist": list(self.plaintext_host_allowlist),
         }

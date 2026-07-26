@@ -1,0 +1,15 @@
+# Optional second worker. Supply this file in addition to compose.yaml and give
+# every worker a distinct bot/session. Do not scale one credential set.
+services:
+  crawler-worker-02:
+    extends:
+      file: compose.yaml
+      service: crawler-worker
+    environment:
+      CRAWLER_WORKER_ID: worker-02
+      BOT_PK: ${BOT_PK_02:-}
+      INSTAGRAM_COOKIES: ${INSTAGRAM_COOKIES_02:-}
+      USER_AGENT: ${USER_AGENT_02:-}
+      CRAWLER_PROXY_ALIAS: ${CRAWLER_PROXY_ALIAS_02:-}
+      CRAWLER_PROXY_URL: ${CRAWLER_PROXY_URL_02:-}
+

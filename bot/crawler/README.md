@@ -31,6 +31,7 @@ reuse `CrawlerService`; it must not manipulate Redis keys directly.
 - One authenticated Instagram browser session per active crawler worker
 - Shared access to `CRAWLER_STAGING_DIR` when worker and importer processes run
   on different hosts
+- Optional Docker Engine/Desktop with Compose v2 for container operation
 
 Install the Python dependencies from the repository root:
 
@@ -51,6 +52,8 @@ remains independently stored in `backend/.env`.
 CRAWLER_REDIS_URL=redis://127.0.0.1:6379/0
 CRAWLER_KEY_PREFIX=gramsleuth:crawler:v1
 CRAWLER_STAGING_DIR=bot/crawler/data
+# Only for explicit isolated-network names such as the supplied Compose stack:
+# CRAWLER_PLAINTEXT_HOST_ALLOWLIST=redis,backend
 
 # Backend API used by the ordered importer
 GRAMSLEUTH_API_BASE_URL=http://127.0.0.1:3000
@@ -88,6 +91,20 @@ Rules:
 - Use a unique key prefix for each authoritative backend database.
 - Remote Redis URLs must use `rediss://`; remote backend URLs must use
   `https://`. Plaintext URLs are accepted only for loopback development.
+- `CRAWLER_PLAINTEXT_HOST_ALLOWLIST` is an explicit exception for isolated
+  container-network hostnames. Never add a public or remotely routed host.
+
+## Container operation
+
+The repository includes separate frontend, backend, and crawler images plus a
+Compose stack with Redis and shared persistent storage. The worker is behind an
+opt-in profile so the core application can start without Instagram credentials.
+See [`../../docker/README.md`](../../docker/README.md) for configuration,
+commands, PostgreSQL override, worker scaling, backup, and security boundaries.
+
+Each additional container worker still requires its own authenticated bot
+session and optional sticky proxy. Do not use Compose replica scaling to clone
+one `BOT_PK` and cookie across workers.
 
 ## Startup order
 
@@ -328,7 +345,8 @@ Run the offline suite from the repository root:
 ```
 
 The development requirements include `fakeredis`, which exercises the
-production Redis adapter in process without requiring a live service.
+production Redis adapter in process without requiring a live service, and
+PyYAML for the static Compose topology and proxy-contract tests.
 
 Run the crawler through a real local HTTP API and disposable SQLite database
 after building the backend:
