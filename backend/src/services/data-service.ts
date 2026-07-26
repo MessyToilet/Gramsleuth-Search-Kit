@@ -68,6 +68,7 @@ export interface DataService {
   readonly relationships: RelationshipQueries;
   readonly graph: GraphQueries;
   migrate(): Promise<MigrationResult>;
+  getImportState(): Promise<{ readonly lastSnapshotAt: number | null }>;
   importSnapshot(input: unknown, importedAt?: number): Promise<SnapshotImportResult>;
   close(): Promise<void>;
 }

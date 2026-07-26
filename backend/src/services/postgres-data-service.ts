@@ -27,6 +27,23 @@ export class PostgresDataService implements DataService {
     return migratePostgres(this.pool);
   }
 
+  async getImportState() {
+    const result = await this.pool.query<{ last_snapshot_at: string }>(`
+      SELECT last_snapshot_at
+      FROM import_state
+      WHERE singleton = 1
+    `);
+    const value = result.rows[0]?.last_snapshot_at;
+    if (value === undefined) {
+      return { lastSnapshotAt: null };
+    }
+    const lastSnapshotAt = Number(value);
+    if (!Number.isSafeInteger(lastSnapshotAt) || lastSnapshotAt < 0) {
+      throw new RangeError('PostgreSQL last_snapshot_at was not a safe integer.');
+    }
+    return { lastSnapshotAt };
+  }
+
   async importSnapshot(input: unknown, importedAt: number = Date.now()) {
     return importPostgresSnapshot(this.pool, input, importedAt);
   }

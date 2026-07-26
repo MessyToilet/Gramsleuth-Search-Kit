@@ -93,6 +93,19 @@ class JobClaim:
 
 
 @dataclass(slots=True)
+class ImportClaim:
+    run_id: str
+    target_id: str
+    depth: int
+    coordinator_id: str
+    lease_expires_at: int
+    artifact_path: str
+    artifact_checksum: str
+    import_id: str | None = None
+    snapshot_at: int | None = None
+
+
+@dataclass(slots=True)
 class WorkerStatus:
     worker_id: str
     bot_pk: str

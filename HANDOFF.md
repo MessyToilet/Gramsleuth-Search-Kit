@@ -45,6 +45,15 @@ workers from crossing into a deeper layer while shallower work remains. Local
 seed lists and crawler artifacts are ignored. The combined offline Python suite
 contains 24 passing tests.
 
+Crawler Milestone 5 is complete: the backend exposes an authenticated,
+provider-neutral import-watermark query; one leased coordinator synchronizes
+that watermark, assigns immutable monotonic snapshot identities, finalizes
+version 1 files atomically, serializes imports, blocks later imports behind a
+retry, accepts imported/replayed results, and expands recursion only after
+backend success. Snapshot conflicts pause the affected run. The combined
+offline Python suite contains 32 passing tests, and the crawler-to-real-HTTP-API
+path passes against a disposable SQLite database.
+
 ## Executive summary
 
 Gramsleuth now has a working TypeScript backend data layer for complete
@@ -210,6 +219,7 @@ The application-facing database API is asynchronous regardless of provider.
 - `relationships`
 - `graph`
 - `migrate()`
+- `getImportState()`
 - `importSnapshot()`
 - `close()`
 
@@ -226,6 +236,8 @@ provider-specific repositories.
   historical following/follower queries, directed-pair history, graph set
   operations, per-user follower changes between consecutive subject snapshots,
   and transactional snapshot import routes.
+- Adds authenticated `/api/v1/import-state` for crawler watermark
+  synchronization without exposing database configuration.
 - Adds `/api/v1/graph/view`, which returns paginated set-operation users and the
   canonical current directed edges connecting those users to the subjects.
 - Adds `/api/v1/graph/all`, which intentionally returns every current user and

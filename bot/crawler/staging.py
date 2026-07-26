@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from bot.scraper.client import CollectedBundle, normalize_id
+from bot.scraper.scrape import finalize_collected_bundle
 
 from .models import JobClaim
 
@@ -26,6 +27,13 @@ class StagedArtifact:
     bundle: CollectedBundle
 
 
+@dataclass(frozen=True, slots=True)
+class FinalArtifact:
+    path: Path
+    checksum: str
+    snapshot: dict[str, Any]
+
+
 class FileStagingStore:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
@@ -37,6 +45,22 @@ class FileStagingStore:
         path = (self.root / "staged" / run_id / f"{normalized_target}.json").resolve()
         if self.root not in path.parents:
             raise StagingError("staging path escaped the configured root")
+        return path
+
+    def _safe_final_path(
+        self, run_id: str, target_id: str, snapshot_at: int
+    ) -> Path:
+        self._safe_path(run_id, target_id)
+        if snapshot_at < 0:
+            raise StagingError("snapshot timestamp must be nonnegative")
+        path = (
+            self.root
+            / "final"
+            / run_id
+            / f"instagram-{target_id}-{snapshot_at}.json"
+        ).resolve()
+        if self.root not in path.parents:
+            raise StagingError("final artifact path escaped the configured root")
         return path
 
     @staticmethod
@@ -136,3 +160,40 @@ class FileStagingStore:
             raise StagingError("staged artifact identity does not match its path")
         bundle = self._validate_bundle(document.get("bundle"), document["targetId"])
         return StagedArtifact(path=resolved, checksum=checksum, bundle=bundle)
+
+    def finalize(
+        self,
+        staged: StagedArtifact,
+        *,
+        run_id: str,
+        target_id: str,
+        import_id: str,
+        snapshot_at: int,
+    ) -> FinalArtifact:
+        expected_import_id = f"instagram-{normalize_id(target_id, 'target ID')}-{snapshot_at}"
+        if import_id != expected_import_id:
+            raise StagingError("reserved import ID did not match its target and timestamp")
+        snapshot = finalize_collected_bundle(staged.bundle, snapshot_at)
+        if snapshot["importId"] != import_id:
+            raise StagingError("final snapshot identity did not match its reservation")
+        path = self._safe_final_path(run_id, target_id, snapshot_at)
+        encoded = self._encode(snapshot)
+        checksum = hashlib.sha256(encoded).hexdigest()
+        if path.exists():
+            existing = path.read_bytes()
+            if existing != encoded:
+                raise StagingError("finalized snapshot file conflicts with reserved identity")
+            return FinalArtifact(path=path, checksum=checksum, snapshot=snapshot)
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            with temporary.open("xb") as file:
+                file.write(encoded)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temporary, path)
+        finally:
+            if temporary.exists():
+                temporary.unlink()
+        return FinalArtifact(path=path, checksum=checksum, snapshot=snapshot)

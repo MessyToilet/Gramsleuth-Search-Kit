@@ -14,6 +14,7 @@ from .models import (
     CrawlRun,
     CrawlTarget,
     FailureCategory,
+    ImportClaim,
     JobClaim,
     RunState,
     TargetState,
@@ -98,6 +99,46 @@ class CrawlerStore(Protocol):
 
     def list_workers(self) -> list[WorkerStatus]: ...
 
+    def acquire_importer(
+        self, coordinator_id: str, lease_seconds: int, *, now: int | None = None
+    ) -> bool: ...
+
+    def renew_importer(
+        self, coordinator_id: str, lease_seconds: int, *, now: int | None = None
+    ) -> bool: ...
+
+    def release_importer(self, coordinator_id: str) -> bool: ...
+
+    def sync_snapshot_clock(self, watermark: int | None) -> int: ...
+
+    def claim_import(
+        self, coordinator_id: str, lease_seconds: int, *, now: int | None = None
+    ) -> ImportClaim | None: ...
+
+    def reserve_snapshot_identity(
+        self, claim: ImportClaim, *, now: int | None = None
+    ) -> tuple[str, int]: ...
+
+    def record_final_artifact(self, claim: ImportClaim, final_path: str) -> bool: ...
+
+    def complete_import(
+        self,
+        claim: ImportClaim,
+        payload_hash: str,
+        *,
+        now: int | None = None,
+    ) -> bool: ...
+
+    def fail_import(
+        self,
+        claim: ImportClaim,
+        category: FailureCategory,
+        message: str,
+        *,
+        retry_at: int | None = None,
+        now: int | None = None,
+    ) -> bool: ...
+
 
 def _job_member(run_id: str, target_id: str) -> str:
     return f"{run_id}|{target_id}"
@@ -119,8 +160,13 @@ class InMemoryCrawlerStore:
         self._targets: dict[tuple[str, str], CrawlTarget] = {}
         self._ready: list[tuple[int, str, str]] = []
         self._retry: dict[tuple[str, str], int] = {}
+        self._imports_ready: list[tuple[int, str, str]] = []
+        self._imports_retry: dict[tuple[str, str], int] = {}
         self._workers: dict[str, WorkerStatus] = {}
         self._sequence = 0
+        self._importer_owner: str | None = None
+        self._importer_expires_at: int | None = None
+        self._snapshot_clock = -1
 
     def _next_sequence(self) -> int:
         self._sequence += 1
@@ -322,6 +368,9 @@ class InMemoryCrawlerStore:
             target.worker_id = None
             target.lease_expires_at = None
             target.updated_at = timestamp
+            self._imports_ready.append(
+                (self._next_sequence(), claim.run_id, claim.target_id)
+            )
             return True
 
     def fail_target(
@@ -412,6 +461,206 @@ class InMemoryCrawlerStore:
     def list_workers(self) -> list[WorkerStatus]:
         with self._lock:
             return sorted(self._workers.values(), key=lambda worker: worker.worker_id)
+
+    def acquire_importer(
+        self, coordinator_id: str, lease_seconds: int, *, now: int | None = None
+    ) -> bool:
+        timestamp = unix_milliseconds() if now is None else now
+        with self._lock:
+            if (
+                self._importer_owner not in {None, coordinator_id}
+                and self._importer_expires_at is not None
+                and self._importer_expires_at > timestamp
+            ):
+                return False
+            self._importer_owner = coordinator_id
+            self._importer_expires_at = timestamp + lease_seconds * 1_000
+            return True
+
+    def renew_importer(
+        self, coordinator_id: str, lease_seconds: int, *, now: int | None = None
+    ) -> bool:
+        timestamp = unix_milliseconds() if now is None else now
+        with self._lock:
+            if self._importer_owner != coordinator_id:
+                return False
+            self._importer_expires_at = timestamp + lease_seconds * 1_000
+            return True
+
+    def release_importer(self, coordinator_id: str) -> bool:
+        with self._lock:
+            if self._importer_owner != coordinator_id:
+                return False
+            self._importer_owner = None
+            self._importer_expires_at = None
+            return True
+
+    def sync_snapshot_clock(self, watermark: int | None) -> int:
+        with self._lock:
+            if watermark is not None:
+                self._snapshot_clock = max(self._snapshot_clock, watermark)
+            return self._snapshot_clock
+
+    def _reclaim_expired_import(self, timestamp: int) -> None:
+        for target in self._targets.values():
+            if (
+                target.state is TargetState.IMPORTING
+                and target.lease_expires_at is not None
+                and target.lease_expires_at <= timestamp
+            ):
+                target.state = TargetState.STAGED
+                target.worker_id = None
+                target.lease_expires_at = None
+                target.updated_at = timestamp
+                self._imports_retry[(target.run_id, target.target_id)] = timestamp
+
+    def claim_import(
+        self, coordinator_id: str, lease_seconds: int, *, now: int | None = None
+    ) -> ImportClaim | None:
+        timestamp = unix_milliseconds() if now is None else now
+        with self._lock:
+            if (
+                self._importer_owner != coordinator_id
+                or self._importer_expires_at is None
+                or self._importer_expires_at <= timestamp
+            ):
+                return None
+            self._reclaim_expired_import(timestamp)
+            key: tuple[str, str] | None = None
+            if self._imports_retry:
+                key, retry_at = min(
+                    self._imports_retry.items(), key=lambda item: (item[1], item[0])
+                )
+                if retry_at > timestamp:
+                    return None
+                del self._imports_retry[key]
+            else:
+                self._imports_ready.sort()
+                while self._imports_ready:
+                    _, run_id, target_id = self._imports_ready.pop(0)
+                    candidate = self._targets.get((run_id, target_id))
+                    run = self._runs.get(run_id)
+                    if (
+                        candidate is not None
+                        and run is not None
+                        and candidate.state is TargetState.STAGED
+                        and run.state is RunState.RUNNING
+                    ):
+                        key = (run_id, target_id)
+                        break
+            if key is None:
+                return None
+            target = self._targets.get(key)
+            run = self._runs.get(key[0])
+            if (
+                target is None
+                or run is None
+                or target.state is not TargetState.STAGED
+                or run.state is not RunState.RUNNING
+                or target.artifact_path is None
+                or target.artifact_checksum is None
+            ):
+                return None
+            target.state = TargetState.IMPORTING
+            target.worker_id = coordinator_id
+            target.lease_expires_at = timestamp + lease_seconds * 1_000
+            target.updated_at = timestamp
+            return ImportClaim(
+                run_id=target.run_id,
+                target_id=target.target_id,
+                depth=target.depth,
+                coordinator_id=coordinator_id,
+                lease_expires_at=target.lease_expires_at,
+                artifact_path=target.artifact_path,
+                artifact_checksum=target.artifact_checksum,
+                import_id=target.import_id,
+                snapshot_at=target.snapshot_at,
+            )
+
+    def reserve_snapshot_identity(
+        self, claim: ImportClaim, *, now: int | None = None
+    ) -> tuple[str, int]:
+        timestamp = unix_milliseconds() if now is None else now
+        with self._lock:
+            target = self._targets[(claim.run_id, claim.target_id)]
+            if (
+                target.state is not TargetState.IMPORTING
+                or target.worker_id != claim.coordinator_id
+            ):
+                raise RuntimeError("import coordinator lost its target lease")
+            if target.snapshot_at is None or target.import_id is None:
+                target.snapshot_at = max(timestamp, self._snapshot_clock + 1)
+                target.import_id = f"instagram-{target.target_id}-{target.snapshot_at}"
+                target.updated_at = timestamp
+                self._snapshot_clock = target.snapshot_at
+            claim.snapshot_at = target.snapshot_at
+            claim.import_id = target.import_id
+            return target.import_id, target.snapshot_at
+
+    def record_final_artifact(self, claim: ImportClaim, final_path: str) -> bool:
+        with self._lock:
+            target = self._targets.get((claim.run_id, claim.target_id))
+            if (
+                target is None
+                or target.state is not TargetState.IMPORTING
+                or target.worker_id != claim.coordinator_id
+            ):
+                return False
+            target.final_path = final_path
+            return True
+
+    def complete_import(
+        self,
+        claim: ImportClaim,
+        payload_hash: str,
+        *,
+        now: int | None = None,
+    ) -> bool:
+        timestamp = unix_milliseconds() if now is None else now
+        with self._lock:
+            target = self._targets.get((claim.run_id, claim.target_id))
+            if (
+                target is None
+                or target.state is not TargetState.IMPORTING
+                or target.worker_id != claim.coordinator_id
+            ):
+                return False
+            target.state = TargetState.IMPORTED
+            target.payload_hash = payload_hash
+            target.worker_id = None
+            target.lease_expires_at = None
+            target.updated_at = timestamp
+            return True
+
+    def fail_import(
+        self,
+        claim: ImportClaim,
+        category: FailureCategory,
+        message: str,
+        *,
+        retry_at: int | None = None,
+        now: int | None = None,
+    ) -> bool:
+        timestamp = unix_milliseconds() if now is None else now
+        with self._lock:
+            target = self._targets.get((claim.run_id, claim.target_id))
+            if (
+                target is None
+                or target.state is not TargetState.IMPORTING
+                or target.worker_id != claim.coordinator_id
+            ):
+                return False
+            target.last_error_category = category
+            target.last_error_message = message
+            target.worker_id = None
+            target.lease_expires_at = None
+            target.updated_at = timestamp
+            if retry_at is None:
+                target.state = TargetState.FAILED
+            else:
+                target.state = TargetState.STAGED
+                self._imports_retry[(claim.run_id, claim.target_id)] = retry_at
+            return True
 
 
 class RedisCrawlerStore:
@@ -938,3 +1187,283 @@ class RedisCrawlerStore:
                 )
             )
         return sorted(workers, key=lambda worker: worker.worker_id)
+
+    def acquire_importer(
+        self, coordinator_id: str, lease_seconds: int, *, now: int | None = None
+    ) -> bool:
+        del now
+        lock_key = self._key("locks:importer")
+        if self.client.set(lock_key, coordinator_id, nx=True, ex=lease_seconds):
+            return True
+        if self.client.get(lock_key) == coordinator_id:
+            return bool(self.client.expire(lock_key, lease_seconds))
+        return False
+
+    def renew_importer(
+        self, coordinator_id: str, lease_seconds: int, *, now: int | None = None
+    ) -> bool:
+        del now
+        lock_key = self._key("locks:importer")
+        while True:
+            with self.client.pipeline() as pipeline:
+                try:
+                    pipeline.watch(lock_key)
+                    if pipeline.get(lock_key) != coordinator_id:
+                        return False
+                    pipeline.multi()
+                    pipeline.expire(lock_key, lease_seconds)
+                    return bool(pipeline.execute()[0])
+                except Exception as error:
+                    if error.__class__.__name__ == "WatchError":
+                        continue
+                    raise
+
+    def release_importer(self, coordinator_id: str) -> bool:
+        lock_key = self._key("locks:importer")
+        while True:
+            with self.client.pipeline() as pipeline:
+                try:
+                    pipeline.watch(lock_key)
+                    if pipeline.get(lock_key) != coordinator_id:
+                        return False
+                    pipeline.multi()
+                    pipeline.delete(lock_key)
+                    return bool(pipeline.execute()[0])
+                except Exception as error:
+                    if error.__class__.__name__ == "WatchError":
+                        continue
+                    raise
+
+    def sync_snapshot_clock(self, watermark: int | None) -> int:
+        clock_key = self._key("clock:last_snapshot_at")
+        while True:
+            with self.client.pipeline() as pipeline:
+                try:
+                    pipeline.watch(clock_key)
+                    raw_current = pipeline.get(clock_key)
+                    current = int(raw_current) if raw_current is not None else -1
+                    updated = max(current, watermark) if watermark is not None else current
+                    if updated != current:
+                        pipeline.multi()
+                        pipeline.set(clock_key, updated)
+                        pipeline.execute()
+                    return updated
+                except Exception as error:
+                    if error.__class__.__name__ == "WatchError":
+                        continue
+                    raise
+
+    def _reclaim_expired_imports(self, timestamp: int) -> None:
+        processing_key = self._key("imports:processing")
+        for member in self.client.zrangebyscore(processing_key, 0, timestamp):
+            run_id, target_id = _split_job_member(member)
+            target = self.get_target(run_id, target_id)
+            if (
+                target is not None
+                and target.state is TargetState.IMPORTING
+                and target.lease_expires_at is not None
+                and target.lease_expires_at <= timestamp
+            ):
+                target.state = TargetState.STAGED
+                target.worker_id = None
+                target.lease_expires_at = None
+                target.updated_at = timestamp
+                with self.client.pipeline(transaction=True) as pipeline:
+                    pipeline.hset(
+                        self._target_key(run_id, target_id),
+                        mapping=self._target_mapping(target),
+                    )
+                    pipeline.zrem(processing_key, member)
+                    pipeline.zadd(self._key("imports:retry"), {member: timestamp})
+                    pipeline.execute()
+            else:
+                self.client.zrem(processing_key, member)
+
+    def claim_import(
+        self, coordinator_id: str, lease_seconds: int, *, now: int | None = None
+    ) -> ImportClaim | None:
+        timestamp = unix_milliseconds() if now is None else now
+        if self.client.get(self._key("locks:importer")) != coordinator_id:
+            return None
+        self._reclaim_expired_imports(timestamp)
+
+        retry_items = self.client.zrange(
+            self._key("imports:retry"), 0, 0, withscores=True
+        )
+        source_key = self._key("imports:ready")
+        member: str | None = None
+        if retry_items:
+            retry_member, retry_at = retry_items[0]
+            if int(retry_at) > timestamp:
+                return None
+            member = retry_member
+            source_key = self._key("imports:retry")
+        else:
+            ready = self.client.zrange(source_key, 0, 0)
+            if ready:
+                member = ready[0]
+        if member is None:
+            return None
+
+        run_id, target_id = _split_job_member(member)
+        run = self.get_run(run_id)
+        target = self.get_target(run_id, target_id)
+        if (
+            run is None
+            or target is None
+            or run.state is not RunState.RUNNING
+            or target.state is not TargetState.STAGED
+            or target.artifact_path is None
+            or target.artifact_checksum is None
+        ):
+            if run is None or target is None or target.state is not TargetState.STAGED:
+                self.client.zrem(source_key, member)
+            return None
+        target.state = TargetState.IMPORTING
+        target.worker_id = coordinator_id
+        target.lease_expires_at = timestamp + lease_seconds * 1_000
+        target.updated_at = timestamp
+        with self.client.pipeline(transaction=True) as pipeline:
+            pipeline.hset(
+                self._target_key(run_id, target_id),
+                mapping=self._target_mapping(target),
+            )
+            pipeline.zrem(source_key, member)
+            pipeline.zadd(
+                self._key("imports:processing"),
+                {member: target.lease_expires_at},
+            )
+            pipeline.execute()
+        return ImportClaim(
+            run_id=run_id,
+            target_id=target_id,
+            depth=target.depth,
+            coordinator_id=coordinator_id,
+            lease_expires_at=target.lease_expires_at,
+            artifact_path=target.artifact_path,
+            artifact_checksum=target.artifact_checksum,
+            import_id=target.import_id,
+            snapshot_at=target.snapshot_at,
+        )
+
+    def reserve_snapshot_identity(
+        self, claim: ImportClaim, *, now: int | None = None
+    ) -> tuple[str, int]:
+        timestamp = unix_milliseconds() if now is None else now
+        target_key = self._target_key(claim.run_id, claim.target_id)
+        clock_key = self._key("clock:last_snapshot_at")
+        while True:
+            with self.client.pipeline() as pipeline:
+                try:
+                    pipeline.watch(target_key, clock_key)
+                    data = pipeline.hgetall(target_key)
+                    target = self._target_from_mapping(data)
+                    if (
+                        target.state is not TargetState.IMPORTING
+                        or target.worker_id != claim.coordinator_id
+                    ):
+                        raise RuntimeError("import coordinator lost its target lease")
+                    if target.snapshot_at is not None and target.import_id is not None:
+                        claim.snapshot_at = target.snapshot_at
+                        claim.import_id = target.import_id
+                        return target.import_id, target.snapshot_at
+                    raw_clock = pipeline.get(clock_key)
+                    current = int(raw_clock) if raw_clock is not None else -1
+                    snapshot_at = max(timestamp, current + 1)
+                    import_id = f"instagram-{target.target_id}-{snapshot_at}"
+                    pipeline.multi()
+                    pipeline.set(clock_key, snapshot_at)
+                    pipeline.hset(
+                        target_key,
+                        mapping={
+                            "snapshot_at": snapshot_at,
+                            "import_id": import_id,
+                            "updated_at": timestamp,
+                        },
+                    )
+                    pipeline.execute()
+                    claim.snapshot_at = snapshot_at
+                    claim.import_id = import_id
+                    return import_id, snapshot_at
+                except Exception as error:
+                    if error.__class__.__name__ == "WatchError":
+                        continue
+                    raise
+
+    def record_final_artifact(self, claim: ImportClaim, final_path: str) -> bool:
+        target = self.get_target(claim.run_id, claim.target_id)
+        if (
+            target is None
+            or target.state is not TargetState.IMPORTING
+            or target.worker_id != claim.coordinator_id
+        ):
+            return False
+        self.client.hset(
+            self._target_key(claim.run_id, claim.target_id), "final_path", final_path
+        )
+        return True
+
+    def complete_import(
+        self,
+        claim: ImportClaim,
+        payload_hash: str,
+        *,
+        now: int | None = None,
+    ) -> bool:
+        timestamp = unix_milliseconds() if now is None else now
+        target = self.get_target(claim.run_id, claim.target_id)
+        if (
+            target is None
+            or target.state is not TargetState.IMPORTING
+            or target.worker_id != claim.coordinator_id
+        ):
+            return False
+        target.state = TargetState.IMPORTED
+        target.payload_hash = payload_hash
+        target.worker_id = None
+        target.lease_expires_at = None
+        target.updated_at = timestamp
+        member = _job_member(claim.run_id, claim.target_id)
+        with self.client.pipeline(transaction=True) as pipeline:
+            pipeline.hset(
+                self._target_key(claim.run_id, claim.target_id),
+                mapping=self._target_mapping(target),
+            )
+            pipeline.zrem(self._key("imports:processing"), member)
+            pipeline.execute()
+        return True
+
+    def fail_import(
+        self,
+        claim: ImportClaim,
+        category: FailureCategory,
+        message: str,
+        *,
+        retry_at: int | None = None,
+        now: int | None = None,
+    ) -> bool:
+        timestamp = unix_milliseconds() if now is None else now
+        target = self.get_target(claim.run_id, claim.target_id)
+        if (
+            target is None
+            or target.state is not TargetState.IMPORTING
+            or target.worker_id != claim.coordinator_id
+        ):
+            return False
+        target.state = TargetState.STAGED if retry_at is not None else TargetState.FAILED
+        target.last_error_category = category
+        target.last_error_message = message
+        target.worker_id = None
+        target.lease_expires_at = None
+        target.updated_at = timestamp
+        member = _job_member(claim.run_id, claim.target_id)
+        with self.client.pipeline(transaction=True) as pipeline:
+            pipeline.hset(
+                self._target_key(claim.run_id, claim.target_id),
+                mapping=self._target_mapping(target),
+            )
+            pipeline.zrem(self._key("imports:processing"), member)
+            if retry_at is not None:
+                pipeline.zadd(self._key("imports:retry"), {member: retry_at})
+            pipeline.execute()
+        return True

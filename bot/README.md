@@ -459,6 +459,7 @@ Health routes are public. API routes include:
 | `GET` | `/api/v1/users/:id/changes` | Followers gained and lost between the latest two follower-capable snapshots for the user |
 | `GET` | `/api/v1/relationships/history` | `followerId`, `followedId`, optional pagination |
 | `GET` | `/api/v1/graph/all` | Complete current user and active-edge graph |
+| `GET` | `/api/v1/import-state` | Current accepted-snapshot watermark for ordered producers |
 | `POST` | `/api/v1/graph/combine` | JSON set-operation request |
 | `POST` | `/api/v1/graph/view` | Same request plus directed evidence edges in the response |
 | `POST` | `/api/v1/snapshots` | Complete version 1 snapshot JSON |

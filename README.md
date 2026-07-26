@@ -581,6 +581,7 @@ authenticated HTTPS reverse proxy before exposing it outside the machine.
 | `GET` | `/api/v1/users/:id/changes` | Followers gained and lost since the previous subject snapshot |
 | `GET` | `/api/v1/relationships/history` | Directed-pair relationship history |
 | `GET` | `/api/v1/graph/all` | Every current user and active directed edge |
+| `GET` | `/api/v1/import-state` | Current accepted-snapshot watermark for ordered producers |
 | `POST` | `/api/v1/graph/combine` | Union, intersection, or difference |
 | `POST` | `/api/v1/graph/view` | Set-operation users plus directed evidence edges |
 | `POST` | `/api/v1/snapshots` | Validate and transactionally import a complete snapshot |
