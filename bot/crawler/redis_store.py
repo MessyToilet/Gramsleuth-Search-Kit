@@ -95,6 +95,10 @@ class CrawlerStore(Protocol):
 
     def counts(self, run_id: str) -> dict[str, int]: ...
 
+    def retry_target(
+        self, run_id: str, target_id: str, *, now: int | None = None
+    ) -> CrawlTarget: ...
+
     def heartbeat_worker(self, status: WorkerStatus) -> None: ...
 
     def list_workers(self) -> list[WorkerStatus]: ...
@@ -474,6 +478,36 @@ class InMemoryCrawlerStore:
     def counts(self, run_id: str) -> dict[str, int]:
         counts = Counter(target.state.value for target in self.list_targets(run_id))
         return dict(sorted(counts.items()))
+
+    def retry_target(
+        self, run_id: str, target_id: str, *, now: int | None = None
+    ) -> CrawlTarget:
+        timestamp = unix_milliseconds() if now is None else now
+        with self._lock:
+            run = self._runs.get(run_id)
+            target = self._targets.get((run_id, target_id))
+            if run is None or target is None:
+                raise KeyError("crawl target was not found")
+            if run.state not in {RunState.RUNNING, RunState.PAUSED}:
+                raise ValueError("crawl run must be running or paused before retry")
+            if target.state not in {
+                TargetState.FAILED,
+                TargetState.SKIPPED,
+                TargetState.CANCELLED,
+            }:
+                raise ValueError("only failed, skipped, or cancelled targets can be retried")
+            target.last_error_category = None
+            target.last_error_message = None
+            target.updated_at = timestamp
+            if target.artifact_path and target.artifact_checksum:
+                target.state = TargetState.STAGED
+                self._imports_ready.append(
+                    (self._next_sequence(), run_id, target_id)
+                )
+            else:
+                target.state = TargetState.QUEUED
+                self._ready.append((self._next_sequence(), run_id, target_id))
+            return target
 
     def heartbeat_worker(self, status: WorkerStatus) -> None:
         with self._lock:
@@ -1218,6 +1252,41 @@ class RedisCrawlerStore:
     def counts(self, run_id: str) -> dict[str, int]:
         counts = Counter(target.state.value for target in self.list_targets(run_id))
         return dict(sorted(counts.items()))
+
+    def retry_target(
+        self, run_id: str, target_id: str, *, now: int | None = None
+    ) -> CrawlTarget:
+        timestamp = unix_milliseconds() if now is None else now
+        run = self.get_run(run_id)
+        target = self.get_target(run_id, target_id)
+        if run is None or target is None:
+            raise KeyError("crawl target was not found")
+        if run.state not in {RunState.RUNNING, RunState.PAUSED}:
+            raise ValueError("crawl run must be running or paused before retry")
+        if target.state not in {
+            TargetState.FAILED,
+            TargetState.SKIPPED,
+            TargetState.CANCELLED,
+        }:
+            raise ValueError("only failed, skipped, or cancelled targets can be retried")
+        target.last_error_category = None
+        target.last_error_message = None
+        target.updated_at = timestamp
+        member = _job_member(run_id, target_id)
+        sequence = int(self.client.incr(self._key("sequence")))
+        with self.client.pipeline(transaction=True) as pipeline:
+            if target.artifact_path and target.artifact_checksum:
+                target.state = TargetState.STAGED
+                pipeline.zadd(self._key("imports:ready"), {member: sequence})
+            else:
+                target.state = TargetState.QUEUED
+                pipeline.zadd(self._key("jobs:ready"), {member: sequence})
+            pipeline.hset(
+                self._target_key(run_id, target_id),
+                mapping=self._target_mapping(target),
+            )
+            pipeline.execute()
+        return target
 
     def heartbeat_worker(self, status: WorkerStatus) -> None:
         mapping: dict[str, str | int] = {

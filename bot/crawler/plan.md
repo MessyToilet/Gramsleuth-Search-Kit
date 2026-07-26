@@ -3,7 +3,7 @@
 **Status:** Implementation in progress on `dev/crawler-v1`; the existing
 crawler runtime remains a prototype until the milestone exit criteria pass.
 
-**Completed milestones:** 0 through 6.
+**Completed milestones:** 0 through 7.
 
 **Primary goal:** Run multiple independently supervised Instagram crawler
 workers that discover users recursively, produce only complete Gramsleuth

@@ -63,6 +63,14 @@ and credential-redacted status are implemented. The default Python suite now
 runs 38 passing offline tests plus one explicitly enabled backend integration
 test.
 
+Crawler Milestone 7 is complete: the legacy entry point is replaced by a
+command-and-control CLI and reusable application service for run creation,
+status, pause/resume/cancel, failure inspection, confirmed retry, worker status,
+worker startup, and importer startup. `bot/crawler/README.md` documents Redis,
+credentials, startup order, recursion, commands, recovery, and troubleshooting.
+The default Python suite runs 43 passing offline tests plus one opt-in backend
+integration test.
+
 ## Executive summary
 
 Gramsleuth now has a working TypeScript backend data layer for complete

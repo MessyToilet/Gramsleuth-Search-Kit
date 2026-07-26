@@ -1,13 +1,5 @@
-from .crawl import Crawler
-from crawler import BOT_PK
+from .cli import main
 
-def main():
-    crawler = Crawler(BOT_PK)
-    
-    while crawler.crawling():
-        print('[+] Scraping...')
-        
-    return 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

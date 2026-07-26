@@ -39,6 +39,8 @@ Implemented:
 - Optional managed PostgreSQL with pooling, migrations, imports, and queries
 - Guarded SQLite-to-PostgreSQL data transfer
 - Complete Python snapshot producer using authenticated web pagination
+- Redis-backed, leased, bounded-depth crawler with multi-worker collection,
+  ordered automatic imports, proxy/session controls, and CLI command-and-control
 - HTTP API with health/readiness, user, relationship, graph, and snapshot routes
 - Request IDs, structured request logs, JSON errors, body limits, optional
   bearer authentication, and graceful shutdown
@@ -58,7 +60,8 @@ Not implemented yet:
 - Nested or mixed-operator set-expression execution
 - Frontend bearer-key entry and production same-origin authentication proxy
 - Live browser profiling and automated end-to-end interaction tests
-- Redis-backed crawler completion and a true mobile-session scraper transport
+- Live Redis deployment validation, crawler admin panel, and a true
+  mobile-session scraper transport
 - Live PostgreSQL service verification and production backup/restore procedures
 
 ## Repository structure
