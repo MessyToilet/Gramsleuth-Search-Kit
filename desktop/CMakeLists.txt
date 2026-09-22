@@ -19,6 +19,8 @@ add_library(gramsleuth_db STATIC
     src/db/ImportTypes.h
     src/db/PostgresProvider.cpp
     src/db/PostgresProvider.h
+    src/db/PostgresImporter.cpp
+    src/db/PostgresImporter.h
     src/db/Repositories/GraphRepository.cpp
     src/db/Repositories/GraphRepository.h
     src/db/Repositories/RelationshipRepository.cpp
@@ -101,6 +103,11 @@ if(BUILD_TESTING)
     target_link_libraries(postgres_provider_test PRIVATE gramsleuth_db Qt6::Concurrent Qt6::Test)
     target_compile_features(postgres_provider_test PRIVATE cxx_std_20)
     add_test(NAME db_postgres_provider COMMAND postgres_provider_test)
+
+    add_executable(postgres_importer_test tests/db/postgres_importer_test.cpp)
+    target_link_libraries(postgres_importer_test PRIVATE gramsleuth_db Qt6::Test)
+    target_compile_features(postgres_importer_test PRIVATE cxx_std_20)
+    add_test(NAME db_postgres_importer COMMAND postgres_importer_test)
 
     add_executable(data_service_test tests/db/data_service_test.cpp)
     target_link_libraries(data_service_test PRIVATE gramsleuth_db Qt6::Test)
