@@ -1,4 +1,4 @@
-find_package(Qt6 6.6 REQUIRED COMPONENTS Widgets Test)
+find_package(Qt6 6.6 REQUIRED COMPONENTS Widgets Sql Test)
 
 qt_standard_project_setup(REQUIRES 6.6)
 
@@ -13,10 +13,17 @@ target_compile_features(gramsleuth_ui PUBLIC cxx_std_20)
 add_library(gramsleuth_db STATIC
     src/db/ConnectionManager.cpp
     src/db/ConnectionManager.h
+    src/db/SqliteProvider.cpp
+    src/db/SqliteProvider.h
 )
 target_include_directories(gramsleuth_db PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(gramsleuth_db PUBLIC Qt6::Core)
+target_link_libraries(gramsleuth_db PUBLIC Qt6::Core Qt6::Sql)
 target_compile_features(gramsleuth_db PUBLIC cxx_std_20)
+qt_add_resources(gramsleuth_db "gramsleuth_db_resources"
+    PREFIX "/gramsleuth/db"
+    BASE "src/db/migrations"
+    FILES "src/db/migrations/001_initial.sql"
+)
 
 qt_add_executable(Gramsleuth WIN32 src/app/main.cpp resources/desktop.qrc)
 
@@ -63,6 +70,11 @@ if(BUILD_TESTING)
     target_link_libraries(connection_manager_test PRIVATE gramsleuth_db Qt6::Test)
     target_compile_features(connection_manager_test PRIVATE cxx_std_20)
     add_test(NAME db_connection_manager COMMAND connection_manager_test)
+
+    add_executable(sqlite_provider_test tests/db/sqlite_provider_test.cpp)
+    target_link_libraries(sqlite_provider_test PRIVATE gramsleuth_db Qt6::Test)
+    target_compile_features(sqlite_provider_test PRIVATE cxx_std_20)
+    add_test(NAME db_sqlite_provider COMMAND sqlite_provider_test)
 
     add_executable(parity_contract_test
         tests/parity/pagination_contract_test.cpp
