@@ -4,6 +4,7 @@ qt_standard_project_setup(REQUIRES 6.6)
 
 qt_add_executable(Gramsleuth WIN32
     src/app/main.cpp
+    resources/desktop.qrc
 )
 
 target_link_libraries(Gramsleuth PRIVATE Qt6::Widgets)
@@ -30,4 +31,16 @@ if(BUILD_TESTING)
     target_link_libraries(gramsleuth_smoke_test PRIVATE Qt6::Test)
     target_compile_features(gramsleuth_smoke_test PRIVATE cxx_std_20)
     add_test(NAME smoke COMMAND gramsleuth_smoke_test)
+
+    add_test(NAME qss_policy
+        COMMAND ${CMAKE_COMMAND}
+                -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/resources/app.qss
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ValidateQss.cmake
+    )
+    add_test(NAME qss_policy_rejects_invalid
+        COMMAND ${CMAKE_COMMAND}
+                -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/invalid.qss
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ValidateQss.cmake
+    )
+    set_tests_properties(qss_policy_rejects_invalid PROPERTIES WILL_FAIL TRUE)
 endif()

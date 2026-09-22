@@ -8,7 +8,7 @@
       "name": "qtbase",
       "version>=": "6.6.0",
       "default-features": false,
-      "features": ["gui", "testlib", "widgets"]
+      "features": ["gui", "testlib", "widgets", "windeployqt"]
     },
     "sqlite3",
     "libpq",
