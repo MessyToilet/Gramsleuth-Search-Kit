@@ -49,12 +49,19 @@ jobs:
           git -C C:\vcpkg fetch origin cd49c5c9fec3f600b63952873168c011aa253c73 --depth=1
           git -C C:\vcpkg checkout --detach origin/master
       - name: Restore vcpkg binaries
-        uses: actions/cache@v4
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
         with:
           path: C:\vcpkg-binary-cache
           key: vcpkg-${{ matrix.os }}-${{ hashFiles('vcpkg.json') }}
       - name: Install dependencies
         run: C:\vcpkg\vcpkg.exe install --triplet x64-windows
+      - name: Save vcpkg binaries
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: C:\vcpkg-binary-cache
+          key: vcpkg-${{ matrix.os }}-${{ hashFiles('vcpkg.json') }}
       - name: Configure
         run: cmake --preset ci
       - name: Build

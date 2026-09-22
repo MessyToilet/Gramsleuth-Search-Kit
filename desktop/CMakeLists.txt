@@ -83,7 +83,7 @@ if(BUILD_TESTING)
     add_executable(connection_manager_test tests/db/connection_manager_test.cpp)
     target_link_libraries(connection_manager_test PRIVATE gramsleuth_db Qt6::Test)
     target_compile_features(connection_manager_test PRIVATE cxx_std_20)
-    add_test(NAME db_connection_manager COMMAND connection_manager_test)
+    add_test(NAME db_connection_manager COMMAND connection_manager_test -o -,txt)
 
     add_executable(sqlite_provider_test tests/db/sqlite_provider_test.cpp)
     target_link_libraries(sqlite_provider_test PRIVATE gramsleuth_db Qt6::Test)
@@ -103,7 +103,7 @@ if(BUILD_TESTING)
     add_executable(repository_parity_test tests/db/repository_parity_test.cpp)
     target_link_libraries(repository_parity_test PRIVATE gramsleuth_db Qt6::Test)
     target_compile_features(repository_parity_test PRIVATE cxx_std_20)
-    add_test(NAME db_repository_parity COMMAND repository_parity_test)
+    add_test(NAME db_repository_parity COMMAND repository_parity_test -o -,txt)
 
     add_executable(parity_contract_test
         tests/parity/pagination_contract_test.cpp

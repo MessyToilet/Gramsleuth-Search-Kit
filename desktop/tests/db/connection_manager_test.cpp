@@ -54,5 +54,5 @@ void ConnectionManagerTest::validatesAndRedactsPostgresUrls()
     QVERIFY(!ConnectionManager::validate(connection, &error));
 }
 
-QTEST_MAIN(ConnectionManagerTest)
+QTEST_GUILESS_MAIN(ConnectionManagerTest)
 #include "connection_manager_test.moc"
