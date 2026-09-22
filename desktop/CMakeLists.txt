@@ -13,13 +13,15 @@ target_compile_features(gramsleuth_ui PUBLIC cxx_std_20)
 add_library(gramsleuth_db STATIC
     src/db/ConnectionManager.cpp
     src/db/ConnectionManager.h
+    src/db/DataService.cpp
+    src/db/DataService.h
     src/db/PostgresProvider.cpp
     src/db/PostgresProvider.h
     src/db/SqliteProvider.cpp
     src/db/SqliteProvider.h
 )
 target_include_directories(gramsleuth_db PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(gramsleuth_db PUBLIC Qt6::Core Qt6::Sql)
+target_link_libraries(gramsleuth_db PUBLIC Qt6::Core Qt6::Sql Qt6::Concurrent)
 target_compile_features(gramsleuth_db PUBLIC cxx_std_20)
 qt_add_resources(gramsleuth_db "gramsleuth_db_resources"
     PREFIX "/gramsleuth/db"
@@ -84,6 +86,11 @@ if(BUILD_TESTING)
     target_link_libraries(postgres_provider_test PRIVATE gramsleuth_db Qt6::Concurrent Qt6::Test)
     target_compile_features(postgres_provider_test PRIVATE cxx_std_20)
     add_test(NAME db_postgres_provider COMMAND postgres_provider_test)
+
+    add_executable(data_service_test tests/db/data_service_test.cpp)
+    target_link_libraries(data_service_test PRIVATE gramsleuth_db Qt6::Test)
+    target_compile_features(data_service_test PRIVATE cxx_std_20)
+    add_test(NAME db_data_service COMMAND data_service_test)
 
     add_executable(parity_contract_test
         tests/parity/pagination_contract_test.cpp
