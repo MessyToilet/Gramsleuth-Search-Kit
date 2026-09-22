@@ -45,6 +45,12 @@ if(BUILD_TESTING)
     target_compile_features(main_window_test PRIVATE cxx_std_20)
     add_test(NAME app_navigation COMMAND main_window_test)
 
+    add_executable(core_types_test tests/core/core_types_test.cpp)
+    target_include_directories(core_types_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(core_types_test PRIVATE Qt6::Test)
+    target_compile_features(core_types_test PRIVATE cxx_std_20)
+    add_test(NAME core_types COMMAND core_types_test)
+
     add_executable(parity_contract_test
         tests/parity/pagination_contract_test.cpp
         tests/parity/repository_contract_test.cpp
