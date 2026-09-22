@@ -1,4 +1,5 @@
 find_package(Qt6 6.6 REQUIRED COMPONENTS Widgets Sql Concurrent Test)
+find_package(nlohmann_json CONFIG REQUIRED)
 
 qt_standard_project_setup(REQUIRES 6.6)
 
@@ -27,9 +28,11 @@ add_library(gramsleuth_db STATIC
     src/db/Repositories/UserRepository.h
     src/db/SqliteProvider.cpp
     src/db/SqliteProvider.h
+    src/db/Validator.cpp
+    src/db/Validator.h
 )
 target_include_directories(gramsleuth_db PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(gramsleuth_db PUBLIC Qt6::Core Qt6::Sql Qt6::Concurrent)
+target_link_libraries(gramsleuth_db PUBLIC Qt6::Core Qt6::Sql Qt6::Concurrent nlohmann_json::nlohmann_json)
 target_compile_features(gramsleuth_db PUBLIC cxx_std_20)
 qt_add_resources(gramsleuth_db "gramsleuth_db_resources"
     PREFIX "/gramsleuth/db"
@@ -100,6 +103,11 @@ if(BUILD_TESTING)
     target_link_libraries(data_service_test PRIVATE gramsleuth_db Qt6::Test)
     target_compile_features(data_service_test PRIVATE cxx_std_20)
     add_test(NAME db_data_service COMMAND data_service_test)
+
+    add_executable(validator_test tests/db/validator_test.cpp)
+    target_link_libraries(validator_test PRIVATE gramsleuth_db Qt6::Test)
+    target_compile_features(validator_test PRIVATE cxx_std_20)
+    add_test(NAME db_validator COMMAND validator_test)
 
     add_executable(repository_parity_test tests/db/repository_parity_test.cpp)
     target_link_libraries(repository_parity_test PRIVATE gramsleuth_db Qt6::Test)
