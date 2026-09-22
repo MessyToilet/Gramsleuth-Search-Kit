@@ -1,4 +1,4 @@
-find_package(Qt6 6.6 REQUIRED COMPONENTS Widgets Sql Test)
+find_package(Qt6 6.6 REQUIRED COMPONENTS Widgets Sql Concurrent Test)
 
 qt_standard_project_setup(REQUIRES 6.6)
 
@@ -13,6 +13,8 @@ target_compile_features(gramsleuth_ui PUBLIC cxx_std_20)
 add_library(gramsleuth_db STATIC
     src/db/ConnectionManager.cpp
     src/db/ConnectionManager.h
+    src/db/PostgresProvider.cpp
+    src/db/PostgresProvider.h
     src/db/SqliteProvider.cpp
     src/db/SqliteProvider.h
 )
@@ -22,7 +24,9 @@ target_compile_features(gramsleuth_db PUBLIC cxx_std_20)
 qt_add_resources(gramsleuth_db "gramsleuth_db_resources"
     PREFIX "/gramsleuth/db"
     BASE "src/db/migrations"
-    FILES "src/db/migrations/001_initial.sql"
+    FILES
+        "src/db/migrations/001_initial.sql"
+        "src/db/migrations/001_initial_postgresql.sql"
 )
 
 qt_add_executable(Gramsleuth WIN32 src/app/main.cpp resources/desktop.qrc)
@@ -75,6 +79,11 @@ if(BUILD_TESTING)
     target_link_libraries(sqlite_provider_test PRIVATE gramsleuth_db Qt6::Test)
     target_compile_features(sqlite_provider_test PRIVATE cxx_std_20)
     add_test(NAME db_sqlite_provider COMMAND sqlite_provider_test)
+
+    add_executable(postgres_provider_test tests/db/postgres_provider_test.cpp)
+    target_link_libraries(postgres_provider_test PRIVATE gramsleuth_db Qt6::Concurrent Qt6::Test)
+    target_compile_features(postgres_provider_test PRIVATE cxx_std_20)
+    add_test(NAME db_postgres_provider COMMAND postgres_provider_test)
 
     add_executable(parity_contract_test
         tests/parity/pagination_contract_test.cpp
