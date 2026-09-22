@@ -2,12 +2,17 @@ find_package(Qt6 6.6 REQUIRED COMPONENTS Widgets Test)
 
 qt_standard_project_setup(REQUIRES 6.6)
 
-qt_add_executable(Gramsleuth WIN32
-    src/app/main.cpp
-    resources/desktop.qrc
+add_library(gramsleuth_ui STATIC
+    src/app/MainWindow.cpp
+    src/app/MainWindow.h
 )
+target_include_directories(gramsleuth_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(gramsleuth_ui PUBLIC Qt6::Widgets)
+target_compile_features(gramsleuth_ui PUBLIC cxx_std_20)
 
-target_link_libraries(Gramsleuth PRIVATE Qt6::Widgets)
+qt_add_executable(Gramsleuth WIN32 src/app/main.cpp resources/desktop.qrc)
+
+target_link_libraries(Gramsleuth PRIVATE gramsleuth_ui Qt6::Widgets)
 target_compile_features(Gramsleuth PRIVATE cxx_std_20)
 
 set_target_properties(Gramsleuth PROPERTIES
@@ -31,6 +36,11 @@ if(BUILD_TESTING)
     target_link_libraries(gramsleuth_smoke_test PRIVATE Qt6::Test)
     target_compile_features(gramsleuth_smoke_test PRIVATE cxx_std_20)
     add_test(NAME smoke COMMAND gramsleuth_smoke_test)
+
+    add_executable(main_window_test tests/app/main_window_test.cpp)
+    target_link_libraries(main_window_test PRIVATE gramsleuth_ui Qt6::Test)
+    target_compile_features(main_window_test PRIVATE cxx_std_20)
+    add_test(NAME app_navigation COMMAND main_window_test)
 
     add_test(NAME qss_policy
         COMMAND ${CMAKE_COMMAND}

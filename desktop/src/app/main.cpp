@@ -1,6 +1,7 @@
 #include <QApplication>
 #include <QFile>
-#include <QLabel>
+
+#include "app/MainWindow.h"
 
 int main(int argc, char *argv[])
 {
@@ -13,9 +14,7 @@ int main(int argc, char *argv[])
         application.setStyleSheet(QString::fromUtf8(stylesheet.readAll()));
     }
 
-    QLabel window(QStringLiteral("Gramsleuth Search Kit"));
-    window.setMinimumSize(960, 640);
-    window.setWindowTitle(QApplication::applicationName());
+    gramsleuth::app::MainWindow window;
     window.show();
 
     return application.exec();
