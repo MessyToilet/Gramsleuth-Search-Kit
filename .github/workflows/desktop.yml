@@ -17,6 +17,10 @@ on:
       - "desktop/**"
       - ".github/workflows/desktop.yml"
 
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     strategy:
@@ -29,6 +33,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          arch: win64_msvc2022_64
+          cache: true
       - name: Sync vcpkg registry
         shell: pwsh
         run: |
