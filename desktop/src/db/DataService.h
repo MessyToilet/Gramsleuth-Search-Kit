@@ -2,6 +2,7 @@
 
 #include "core/types.h"
 #include "db/ConnectionManager.h"
+#include "db/ImportTypes.h"
 
 #include <QFuture>
 #include <QMutex>
@@ -12,16 +13,6 @@
 #include <memory>
 
 namespace gramsleuth::db {
-
-struct ImportState {
-    std::optional<core::Timestamp> lastSnapshotAt;
-};
-
-struct SnapshotImportResult {
-    QString importId;
-    bool replayed = false;
-    core::Timestamp snapshotAt = 0;
-};
 
 class IDataBackend
 {
