@@ -100,6 +100,11 @@ if(BUILD_TESTING)
     target_compile_features(data_service_test PRIVATE cxx_std_20)
     add_test(NAME db_data_service COMMAND data_service_test)
 
+    add_executable(repository_parity_test tests/db/repository_parity_test.cpp)
+    target_link_libraries(repository_parity_test PRIVATE gramsleuth_db Qt6::Test)
+    target_compile_features(repository_parity_test PRIVATE cxx_std_20)
+    add_test(NAME db_repository_parity COMMAND repository_parity_test)
+
     add_executable(parity_contract_test
         tests/parity/pagination_contract_test.cpp
         tests/parity/repository_contract_test.cpp
