@@ -19,6 +19,8 @@ add_library(gramsleuth_db STATIC
     src/db/DataService.cpp
     src/db/DataService.h
     src/db/ImportTypes.h
+    src/db/ImportQueue.cpp
+    src/db/ImportQueue.h
     src/db/PostgresProvider.cpp
     src/db/PostgresProvider.h
     src/db/PostgresImporter.cpp
@@ -130,6 +132,11 @@ if(BUILD_TESTING)
     target_link_libraries(bulk_importer_test PRIVATE gramsleuth_db Qt6::Test)
     target_compile_features(bulk_importer_test PRIVATE cxx_std_20)
     add_test(NAME db_bulk_importer COMMAND bulk_importer_test)
+
+    add_executable(import_queue_test tests/db/import_queue_test.cpp)
+    target_link_libraries(import_queue_test PRIVATE gramsleuth_db Qt6::Test)
+    target_compile_features(import_queue_test PRIVATE cxx_std_20)
+    add_test(NAME db_import_queue COMMAND import_queue_test)
 
     add_executable(repository_parity_test tests/db/repository_parity_test.cpp)
     target_link_libraries(repository_parity_test PRIVATE gramsleuth_db Qt6::Test)
