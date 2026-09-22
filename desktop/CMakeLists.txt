@@ -17,6 +17,14 @@ add_library(gramsleuth_db STATIC
     src/db/DataService.h
     src/db/PostgresProvider.cpp
     src/db/PostgresProvider.h
+    src/db/Repositories/GraphRepository.cpp
+    src/db/Repositories/GraphRepository.h
+    src/db/Repositories/RelationshipRepository.cpp
+    src/db/Repositories/RelationshipRepository.h
+    src/db/Repositories/RepositoryUtils.cpp
+    src/db/Repositories/RepositoryUtils.h
+    src/db/Repositories/UserRepository.cpp
+    src/db/Repositories/UserRepository.h
     src/db/SqliteProvider.cpp
     src/db/SqliteProvider.h
 )
