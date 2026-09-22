@@ -34,6 +34,7 @@ jobs:
         run: |
           "VCPKG_ROOT=C:\vcpkg" | Out-File -FilePath $env:GITHUB_ENV -Append
           git -C C:\vcpkg fetch origin master --depth=1
+          git -C C:\vcpkg checkout --detach FETCH_HEAD
       - name: Install dependencies
         run: C:\vcpkg\vcpkg.exe install --triplet x64-windows
       - name: Configure
