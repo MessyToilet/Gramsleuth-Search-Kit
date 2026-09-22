@@ -12,6 +12,8 @@ target_link_libraries(gramsleuth_ui PUBLIC Qt6::Widgets)
 target_compile_features(gramsleuth_ui PUBLIC cxx_std_20)
 
 add_library(gramsleuth_db STATIC
+    src/db/BulkImporter.cpp
+    src/db/BulkImporter.h
     src/db/ConnectionManager.cpp
     src/db/ConnectionManager.h
     src/db/DataService.cpp
@@ -123,6 +125,11 @@ if(BUILD_TESTING)
     target_link_libraries(sqlite_importer_test PRIVATE gramsleuth_db Qt6::Test)
     target_compile_features(sqlite_importer_test PRIVATE cxx_std_20)
     add_test(NAME db_sqlite_importer COMMAND sqlite_importer_test)
+
+    add_executable(bulk_importer_test tests/db/bulk_importer_test.cpp)
+    target_link_libraries(bulk_importer_test PRIVATE gramsleuth_db Qt6::Test)
+    target_compile_features(bulk_importer_test PRIVATE cxx_std_20)
+    add_test(NAME db_bulk_importer COMMAND bulk_importer_test)
 
     add_executable(repository_parity_test tests/db/repository_parity_test.cpp)
     target_link_libraries(repository_parity_test PRIVATE gramsleuth_db Qt6::Test)
