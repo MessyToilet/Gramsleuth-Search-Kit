@@ -318,6 +318,11 @@ async function route(
     return;
   }
 
+  if (method === 'GET' && url.pathname === '/api/v1/import-state') {
+    sendJson(response, 200, await service.getImportState(), id);
+    return;
+  }
+
   if (method === 'POST' && url.pathname === '/api/v1/graph/combine') {
     const body = parseGraphBody(await readJsonBody(request, config.maxBodyBytes));
     sendJson(

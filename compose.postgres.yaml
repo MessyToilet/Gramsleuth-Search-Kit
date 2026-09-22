@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gramsleuth
+      POSTGRES_USER: gramsleuth
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in docker.env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker-data/backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gramsleuth -d gramsleuth"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - internal
+
+  backend:
+    environment:
+      GRAMSLEUTH_DATABASE_PROVIDER: postgresql
+      DATABASE_URL: postgresql://gramsleuth:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in docker.env}@postgres:5432/gramsleuth
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:

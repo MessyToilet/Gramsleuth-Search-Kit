@@ -1,0 +1,152 @@
+x-crawler-environment: &crawler-environment
+  CRAWLER_REDIS_URL: redis://redis:6379/0
+  CRAWLER_KEY_PREFIX: ${CRAWLER_KEY_PREFIX:-gramsleuth:crawler:v1}
+  CRAWLER_STAGING_DIR: /var/lib/gramsleuth-crawler
+  CRAWLER_PLAINTEXT_HOST_ALLOWLIST: redis,backend
+  GRAMSLEUTH_API_BASE_URL: http://backend:3000
+  GRAMSLEUTH_API_KEY: ${GRAMSLEUTH_API_KEY:?Set GRAMSLEUTH_API_KEY in docker.env}
+  CRAWLER_LEASE_SECONDS: ${CRAWLER_LEASE_SECONDS:-120}
+  CRAWLER_HEARTBEAT_SECONDS: ${CRAWLER_HEARTBEAT_SECONDS:-15}
+  CRAWLER_MAX_ATTEMPTS: ${CRAWLER_MAX_ATTEMPTS:-5}
+  CRAWLER_REQUEST_DELAY_SECONDS: ${CRAWLER_REQUEST_DELAY_SECONDS:-1}
+  CRAWLER_REQUEST_JITTER_FRACTION: ${CRAWLER_REQUEST_JITTER_FRACTION:-0.25}
+  CRAWLER_RETRY_BASE_SECONDS: ${CRAWLER_RETRY_BASE_SECONDS:-30}
+  CRAWLER_RATE_LIMIT_COOLDOWN_SECONDS: ${CRAWLER_RATE_LIMIT_COOLDOWN_SECONDS:-900}
+
+x-crawler-service: &crawler-service
+  image: gramsleuth-crawler:local
+  build:
+    context: .
+    dockerfile: bot/Dockerfile
+  init: true
+  environment: *crawler-environment
+  volumes:
+    - crawler-data:/var/lib/gramsleuth-crawler
+  depends_on:
+    redis:
+      condition: service_healthy
+    backend:
+      condition: service_healthy
+  networks:
+    - internal
+  stop_grace_period: 20s
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - internal
+
+  backend:
+    image: gramsleuth-backend:local
+    build:
+      context: backend
+    init: true
+    restart: unless-stopped
+    environment:
+      GRAMSLEUTH_DATABASE_PROVIDER: ${GRAMSLEUTH_DATABASE_PROVIDER:-sqlite}
+      GRAMSLEUTH_DATABASE_PATH: /var/lib/gramsleuth/gramsleuth.sqlite
+      DATABASE_URL: ${DATABASE_URL:-}
+      GRAMSLEUTH_DB_POOL_MAX: ${GRAMSLEUTH_DB_POOL_MAX:-10}
+      GRAMSLEUTH_HTTP_HOST: 0.0.0.0
+      GRAMSLEUTH_HTTP_PORT: 3000
+      GRAMSLEUTH_HTTP_MAX_BODY_BYTES: ${GRAMSLEUTH_HTTP_MAX_BODY_BYTES:-5242880}
+      GRAMSLEUTH_API_KEY: ${GRAMSLEUTH_API_KEY:?Set GRAMSLEUTH_API_KEY in docker.env}
+    volumes:
+      - backend-data:/var/lib/gramsleuth
+      - ./docker-data/backups:/backups
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - internal
+      - egress
+    stop_grace_period: 20s
+
+  frontend:
+    image: gramsleuth-frontend:local
+    build:
+      context: frontend
+    restart: unless-stopped
+    environment:
+      GRAMSLEUTH_API_KEY: ${GRAMSLEUTH_API_KEY:?Set GRAMSLEUTH_API_KEY in docker.env}
+    ports:
+      - "${GRAMSLEUTH_WEB_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    networks:
+      - internal
+      - edge
+
+  crawler-importer:
+    <<: *crawler-service
+    command: ["importer", "start"]
+    restart: unless-stopped
+    environment:
+      <<: *crawler-environment
+      CRAWLER_WORKER_ID: importer-01
+
+  crawler-worker:
+    <<: *crawler-service
+    profiles: ["crawler"]
+    command: ["worker", "start"]
+    restart: unless-stopped
+    environment:
+      <<: *crawler-environment
+      CRAWLER_WORKER_ID: ${CRAWLER_WORKER_ID:-worker-01}
+      BOT_PK: ${BOT_PK:-}
+      INSTAGRAM_COOKIES: ${INSTAGRAM_COOKIES:-}
+      USER_AGENT: ${USER_AGENT:-}
+      CRAWLER_PROXY_ALIAS: ${CRAWLER_PROXY_ALIAS:-}
+      CRAWLER_PROXY_URL: ${CRAWLER_PROXY_URL:-}
+    networks:
+      - internal
+      - egress
+
+  crawler-cli:
+    <<: *crawler-service
+    profiles: ["tools"]
+    command: ["--help"]
+    restart: "no"
+    environment:
+      <<: *crawler-environment
+      CRAWLER_WORKER_ID: cli
+
+volumes:
+  backend-data:
+  crawler-data:
+  redis-data:
+
+networks:
+  edge:
+  egress:
+  internal:
+    internal: true

@@ -1,6 +1,11 @@
 __pycache__/
 
 .env
+build/
+.vs/
+CMakeUserPresets.json
+docker.env
+docker-data/
 venv/
 
 data/
@@ -13,6 +18,8 @@ backend/data/*.sqlite-wal
 backend/backups/
 
 bot/scraper/data/
+bot/crawler/data/
+bot/crawler/scrape_list.txt
 
 .pnpm-store/
 node_modules/

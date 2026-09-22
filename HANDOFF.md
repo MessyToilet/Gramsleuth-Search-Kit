@@ -1,13 +1,102 @@
 # Gramsleuth project handoff
 
-**Handoff date:** July 22, 2026
+**Handoff date:** July 26, 2026
 
 **Backend version:** `0.1.0`
 **Frontend version:** `0.1.0`
-**Status:** Version 1 backend, HTTP API, snapshot producer, and the first usable
-Sigma/Graphology frontend slice are implemented. Live PostgreSQL verification,
-large-graph browser profiling, nested set expressions, crawler work, and
-production deployment remain.
+**Status:** Version 1 backend, HTTP API, snapshot producer, Redis-backed crawler,
+the first usable Sigma/Graphology frontend slice, and split-service Docker
+Compose orchestration are implemented. Live Docker, PostgreSQL, and Redis
+deployment verification, an authorized crawler smoke run, large-graph browser
+profiling, nested set expressions, and production deployment remain.
+
+**Active development:** Redis-backed crawler milestones 0 through 8 are complete.
+The crawler branch was merged into `main` through pull request #3 at merge commit
+`5970938`. Its safety invariants, ordered import design, acceptance criteria, and
+remaining live checks are maintained in
+[`bot/crawler/plan.md`](bot/crawler/plan.md). The implementation is ready for a
+controlled deployment trial, but must not be treated as production-accepted
+until live Redis and authorized Instagram smoke validation pass.
+
+The current branch is `codex/docker-compose`, published at commit `7f2ac16` and
+based directly on the crawler merge in `origin/main`. It contains only the
+containerization follow-up and is ready for a pull request targeting `main`.
+
+Crawler Milestone 1 is complete: the web scraper now exposes an injectable,
+transport-neutral collector, keeps one request session per client, supports
+proxy/timeout/pacing/cancellation injection, and separates complete collection
+from final snapshot identity assignment while preserving the standalone CLI.
+
+Crawler Milestone 2 is complete at the offline-test boundary: validated and
+redacted configuration, typed run/target states, thread-safe reference storage,
+a Redis 6.2+ adapter with leased sorted-set queues, atomic target deduplication,
+retry scheduling, expired-lease recovery, pause/resume/cancel operations, seed
+parsing, and bounded depth discovery are implemented. No Redis server is
+installed on the current workstation, so live Redis integration remains an
+explicit later verification step; equivalent state semantics are covered by
+offline concurrency tests.
+
+Crawler Milestone 3 is complete: a leased worker now collects through an
+injected transport, renews progress leases, records redacted structured events,
+classifies bounded retries, disables only a challenged/expired bot session,
+atomically stages complete internal bundles with SHA-256 verification, reuses a
+durable artifact after worker loss, and shuts down without claiming new work.
+The combined offline Python suite contains 23 passing tests.
+
+Crawler Milestone 4 is complete: seed files are read without mutation, malformed
+or username-like values are rejected, multi-root discoveries retain the lowest
+depth, overlapping relationships enqueue once, recursion is bounded, cancelled
+runs do not expand, and a strict per-run breadth-first barrier prevents faster
+workers from crossing into a deeper layer while shallower work remains. Local
+seed lists and crawler artifacts are ignored. The combined offline Python suite
+contains 24 passing tests.
+
+Crawler Milestone 5 is complete: the backend exposes an authenticated,
+provider-neutral import-watermark query; one leased coordinator synchronizes
+that watermark, assigns immutable monotonic snapshot identities, finalizes
+version 1 files atomically, serializes imports, blocks later imports behind a
+retry, accepts imported/replayed results, and expands recursion only after
+backend success. Snapshot conflicts pause the affected run. The combined
+offline Python suite contains 32 passing tests, and the crawler-to-real-HTTP-API
+path passes against a disposable SQLite database.
+
+Crawler Milestone 6 is complete: distributed bot-session leases prevent two
+workers from using one authenticated account concurrently; multiple workers can
+claim distinct same-depth targets; each runtime worker retains one web session;
+page and target pacing support jitter; HTTP 429 responses trigger a long
+circuit-breaker cooldown; and sticky proxy assignment, independent cooldown,
+and credential-redacted status are implemented. The default Python suite now
+runs 38 passing offline tests plus one explicitly enabled backend integration
+test.
+
+Crawler Milestone 7 is complete: the legacy entry point is replaced by a
+command-and-control CLI and reusable application service for run creation,
+status, pause/resume/cancel, failure inspection, confirmed retry, worker status,
+worker startup, and importer startup. `bot/crawler/README.md` documents Redis,
+credentials, startup order, recursion, commands, recovery, and troubleshooting.
+The default Python suite runs 43 passing offline tests plus one opt-in backend
+integration test.
+
+Crawler Milestone 8 is complete at the code and local-integration boundary:
+remote Redis/backend URLs require TLS, operational events are capped, metrics
+cover runs, queues, retries, workers, imports, and artifacts, and cleanup is a
+dry-run-first operation limited to successfully imported artifacts. Failure
+injection covers coordination loss after durable staging, backend/importer
+outages, disk errors, recovery, and path containment. The production Redis
+adapter passes in-process Redis protocol tests. The default Python suite runs
+53 passing tests with one opt-in integration test, and that integration test
+passes separately against the real HTTP server and disposable SQLite.
+
+Container orchestration is implemented on `codex/docker-compose` as a separate
+follow-up based on the crawler merge in `main`. It builds dedicated frontend,
+backend, and non-root crawler images; runs Redis, the ordered importer, and
+profiled workers through Compose; keeps the API and Redis private; injects
+backend auth through the same-origin Nginx proxy; persists
+SQLite/Redis/crawler data; and offers an optional PostgreSQL override. Docker
+Engine was unavailable on the implementation workstation, so image builds and
+live Compose startup remain an explicit external validation step. Static
+container-contract coverage raises the branch suite to 59 passing Python tests
+plus one opt-in integration test.
 
 ## Executive summary
 
@@ -22,8 +111,9 @@ checksummed migrations.
 The Python scraper now collects both relationship directions, normalizes raw
 Instagram users into the version 1 schema, preserves permanent IDs as strings,
 certifies completeness only after terminal pagination, and atomically writes one
-combined snapshot for the TypeScript importer. The separate Python crawler
-remains incomplete and is intentionally out of scope for the current producer.
+combined snapshot for the TypeScript importer. The Redis-backed crawler builds
+on the same transport-neutral collector to coordinate bounded recursive runs,
+durable staging, and ordered backend imports across supervised workers.
 
 SQLite is the zero-configuration default. PostgreSQL is the external-hosting
 option. A guarded command can copy an existing SQLite database into a new empty
@@ -78,7 +168,8 @@ export.
   directory from the command line.
 - Adds offline standard-library tests for ID preservation, record normalization,
   pagination completion, incomplete-list rejection, and final envelope output.
-- Leaves `bot/crawler/` unchanged and deferred.
+- Supplies the transport-neutral collector used by `bot/crawler/` while
+  preserving the standalone producer CLI.
 
 #### Web versus mobile API transport
 
@@ -174,6 +265,7 @@ The application-facing database API is asynchronous regardless of provider.
 - `relationships`
 - `graph`
 - `migrate()`
+- `getImportState()`
 - `importSnapshot()`
 - `close()`
 
@@ -190,6 +282,8 @@ provider-specific repositories.
   historical following/follower queries, directed-pair history, graph set
   operations, per-user follower changes between consecutive subject snapshots,
   and transactional snapshot import routes.
+- Adds authenticated `/api/v1/import-state` for crawler watermark
+  synchronization without exposing database configuration.
 - Adds `/api/v1/graph/view`, which returns paginated set-operation users and the
   canonical current directed edges connecting those users to the subjects.
 - Adds `/api/v1/graph/all`, which intentionally returns every current user and
@@ -767,7 +861,12 @@ can be invoked explicitly if the normal `npm` command fails.
 | `bot/scraper/scrape.py` | Complete snapshot construction and atomic output |
 | `bot/scraper/__main__.py` | Snapshot producer command-line entry point |
 | `bot/tests/test_scraper.py` | Offline Python producer tests |
-| `bot/crawler/` | Deferred Redis-backed crawler prototype |
+| `bot/crawler/` | Redis-backed recursive crawler, ordered importer, CLI, service, and operator guide |
+| `compose.yaml` | Default frontend, backend, Redis, importer, worker, and CLI service topology |
+| `compose.postgres.yaml` | Optional PostgreSQL service and backend override |
+| `compose.workers.example.yaml` | Example additional worker with separate bot credentials |
+| `docker.env.example` | Safe Compose environment template |
+| `docker/README.md` | Container startup, profiles, persistence, backup, and operational guidance |
 
 ## Verification completed
 
@@ -793,7 +892,18 @@ The final local verification passed all 14 automated backend tests:
 
 Additional checks completed:
 
-- All 6 offline Python scraper tests pass.
+- All 9 offline Python scraper tests pass.
+- The complete default Python suite passes 59 tests, with the real-backend
+  integration test skipped unless explicitly enabled.
+- Static Compose topology, Dockerfile security, Nginx proxy, and crawler
+  container-configuration contract checks pass without requiring Docker Engine.
+- The production Redis store passes in-process protocol tests covering leases,
+  events, metrics, and bot-session locking through `fakeredis`.
+- The opt-in crawler integration starts the real backend HTTP server, imports a
+  staged snapshot into disposable SQLite, and passes.
+- Four concurrent mocked crawler workers complete a recursive run without
+  duplicate active targets or partial artifacts; the Windows staging race test
+  also passes repeatedly.
 - The Python scraper package compiles successfully under Python 3.13.1.
 - The scraper CLI usage path runs from the repository root.
 - Authenticated, count-limited live probes of the user-info and relationship
@@ -845,7 +955,9 @@ Additional checks completed:
 - A true private-mobile transport is not implemented. The current producer uses
   the web transport deliberately; do not reintroduce a mobile endpoint with only
   a browser cookie or a spoofed mobile user agent.
-- The Redis-backed Python crawler remains incomplete and is currently ignored.
+- The Redis-backed crawler is implemented and locally tested, but a real Redis
+  6.2+ deployment and an authorized, count-limited Instagram smoke run remain
+  required before production acceptance.
 - Real sample data has been imported successfully, but index performance has not
   been profiled at larger graph sizes.
 - The HTTP server does not terminate TLS, configure cross-origin access, or
@@ -861,9 +973,10 @@ Additional checks completed:
 - Version 1 set equations accept only one relationship direction and one
   operator per equation. Parentheses, mixed operators, and nested AST execution
   remain deferred.
-- The frontend currently assumes a local API without `GRAMSLEUTH_API_KEY`.
-  Production needs a same-origin authentication boundary rather than a key
-  embedded in browser assets.
+- The non-container frontend development server assumes a local API without
+  `GRAMSLEUTH_API_KEY`. The Compose deployment supplies a same-origin Nginx
+  proxy that injects the key server-side; other deployments need an equivalent
+  authentication boundary and must not embed a key in browser assets.
 - SQL export is generated from the already loaded displayed subset. It uses
   standalone namespaced tables and is not a canonical database backup or a
   complete relationship-history export.
@@ -893,6 +1006,24 @@ Additional checks completed:
 - Metadata is not currently accepted in version 1 snapshot user records.
 
 ## Recommended next work
+
+### Container pull request and deployment validation
+
+1. Open a pull request from `codex/docker-compose` into `main`; the published
+   branch is already rebased onto the crawler merge and its diff contains only
+   the containerization commit.
+2. On a machine with Docker Engine and the Compose plugin, copy
+   `docker.env.example` to `.env`, replace every secret, and validate the fully
+   rendered Compose configuration.
+3. Build the frontend, backend, and crawler images without using cached layers.
+4. Start the default SQLite stack and confirm frontend health, authenticated
+   same-origin API access, Redis persistence, importer readiness, and orderly
+   shutdown/restart behavior.
+5. Exercise the opt-in worker with authorized, count-limited Instagram
+   credentials; do not scale a worker configuration that reuses one bot
+   account.
+6. Verify SQLite and crawler-artifact backup/restore procedures, then repeat the
+   deployment checks with the PostgreSQL override.
 
 ### Before external PostgreSQL production use
 
@@ -973,13 +1104,18 @@ Additional checks completed:
 The version 1 database, import, query, and HTTP API layers can be treated as
 complete for local development. The initial version 1 frontend is functional,
 strictly typed, unit-tested, and production-buildable, but still needs live
-browser verification and performance profiling before UI acceptance. The Python snapshot
-producer has completed offline tests, live endpoint probes, one complete
-authenticated scrape, and a disposable SQLite import/replay check; the crawler
-remains deferred. Local SQLite and the HTTP boundary are verified end to end.
+browser verification and performance profiling before UI acceptance. The Python
+snapshot producer has completed offline tests, live endpoint probes, one
+complete authenticated scrape, and a disposable SQLite import/replay check. The
+Redis-backed crawler has completed all code milestones, offline failure and
+concurrency tests, production-adapter tests, and the real local HTTP import path;
+live Redis and authorized Instagram validation remain. Local SQLite and the HTTP
+boundary are verified end to end.
 Managed PostgreSQL is fully implemented at the code and schema level but must
 pass live service and HTTP integration testing before production deployment.
 Remote deployment also requires TLS termination, an explicit security policy,
-rate limits, and tested backup/restore operations. Future changes should
+rate limits, and tested backup/restore operations. The split-service Compose
+deployment is documented and statically verified, but still requires its first
+live Docker build and startup check. Future changes should
 preserve the identity, completeness, transaction, history, migration, and
 single-authoritative-provider invariants documented above.

@@ -43,7 +43,7 @@ Create the environment once and install the declared dependencies:
 
 ```powershell
 python -m venv venv
-.\venv\Scripts\python.exe -m pip install -r requirments.txt
+.\venv\Scripts\python.exe -m pip install -r bot\requirments.txt
 ```
 
 If `venv/` already exists, do not run `python -m venv venv` over it. Confirm the
@@ -106,7 +106,9 @@ and atomically writes one version 1 snapshot. It does not write an authoritative
 snapshot if either direction fails or remains incomplete.
 
 The scraper currently uses Instagram's authenticated private web endpoints. A
-true mobile-session transport and the Redis-backed crawler remain deferred.
+true mobile-session transport remains deferred. The Redis-backed recursive
+crawler uses the same transport-neutral collector; see
+[`crawler/README.md`](crawler/README.md) for its separate setup and operations.
 
 ### Test the scraper without making live requests
 
@@ -119,6 +121,21 @@ The scraper tests mock Instagram responses and do not use the cookie:
 They cover permanent-ID preservation, user normalization, authenticated profile
 response handling, terminal pagination, incomplete-list rejection, and final
 snapshot output.
+
+### Optional recursive crawler
+
+After configuring Redis, the backend API, and a dedicated bot session, start
+the ordered importer and one or more workers from the repository root:
+
+```powershell
+.\venv\Scripts\python.exe -m bot.crawler importer start
+.\venv\Scripts\python.exe -m bot.crawler worker start
+.\venv\Scripts\python.exe -m bot.crawler run create --seed <instagram_user_id> --depth 1
+```
+
+Do not run manual imports or database transfers while the crawler importer is
+active. Full configuration, C2 commands, recovery, and safety rules are in
+[`crawler/README.md`](crawler/README.md).
 
 ## 3. Open the backend directory
 
@@ -459,6 +476,7 @@ Health routes are public. API routes include:
 | `GET` | `/api/v1/users/:id/changes` | Followers gained and lost between the latest two follower-capable snapshots for the user |
 | `GET` | `/api/v1/relationships/history` | `followerId`, `followedId`, optional pagination |
 | `GET` | `/api/v1/graph/all` | Complete current user and active-edge graph |
+| `GET` | `/api/v1/import-state` | Current accepted-snapshot watermark for ordered producers |
 | `POST` | `/api/v1/graph/combine` | JSON set-operation request |
 | `POST` | `/api/v1/graph/view` | Same request plus directed evidence edges in the response |
 | `POST` | `/api/v1/snapshots` | Complete version 1 snapshot JSON |

@@ -39,6 +39,10 @@ Implemented:
 - Optional managed PostgreSQL with pooling, migrations, imports, and queries
 - Guarded SQLite-to-PostgreSQL data transfer
 - Complete Python snapshot producer using authenticated web pagination
+- Redis-backed, leased, bounded-depth crawler with multi-worker collection,
+  ordered automatic imports, proxy/session controls, and CLI command-and-control
+- Split-service Docker Compose deployment for the frontend, backend, Redis,
+  crawler importer, independently credentialed workers, and optional PostgreSQL
 - HTTP API with health/readiness, user, relationship, graph, and snapshot routes
 - Request IDs, structured request logs, JSON errors, body limits, optional
   bearer authentication, and graceful shutdown
@@ -56,9 +60,10 @@ Implemented:
 Not implemented yet:
 
 - Nested or mixed-operator set-expression execution
-- Frontend bearer-key entry and production same-origin authentication proxy
+- Production authentication beyond the containerized same-origin proxy
 - Live browser profiling and automated end-to-end interaction tests
-- Redis-backed crawler completion and a true mobile-session scraper transport
+- Live Redis deployment validation, crawler admin panel, and a true
+  mobile-session scraper transport
 - Live PostgreSQL service verification and production backup/restore procedures
 
 ## Repository structure
@@ -81,10 +86,12 @@ backend/
     tests/                     Automated tests
 
 bot/
-  scraper/                     Existing Python Instagram collection code
-  crawler/                     Existing Python crawling code
+  scraper/                     Standalone Python Instagram snapshot producer
+  crawler/                     Redis-backed recursive crawler and ordered importer
 
 frontend/                      Vite, React, Sigma.js, and Graphology UI
+docker/README.md               Container setup, scaling, backup, and operations
+compose.yaml                   Default SQLite container stack
 GRAMSLEUTH_PROJECT_BRIEF.md     Architecture and implementation brief
 ```
 
@@ -98,6 +105,7 @@ TypeScript importer. Collected files remain ignored local data.
 - Python 3.10 or newer for snapshot collection
 - A SQLite build with `STRICT` table and JSON-function support
 - Optional PostgreSQL service and connection URL for external hosting
+- Optional Docker Engine/Desktop with Compose v2 for the containerized stack
 
 The backend currently uses Node's built-in `node:sqlite` API. Node 22 reports an
 experimental-feature warning when it loads; the warning does not mean an import
@@ -149,6 +157,17 @@ The current local frontend expects the API to run without
 `GRAMSLEUTH_API_KEY`. A production deployment should keep the browser and API
 on one HTTPS origin and enforce authentication at that boundary rather than
 embedding a bearer key in frontend files.
+
+## Container setup
+
+The containerized workflow builds separate frontend, backend, and crawler
+images, then runs Redis, the ordered importer, and optional independently
+credentialed workers through Compose. Nginx provides a same-origin API proxy and
+injects the backend key without exposing it to browser JavaScript.
+
+Start with [`docker/README.md`](docker/README.md). The default stack uses
+persistent SQLite; `compose.postgres.yaml` switches the backend to a persistent
+local PostgreSQL service. Only the frontend port is published.
 
 On startup, the explorer caches the complete current network for totals and
 **Show all**, but opens with an empty canvas. Choose **Build**, search by
@@ -581,6 +600,7 @@ authenticated HTTPS reverse proxy before exposing it outside the machine.
 | `GET` | `/api/v1/users/:id/changes` | Followers gained and lost since the previous subject snapshot |
 | `GET` | `/api/v1/relationships/history` | Directed-pair relationship history |
 | `GET` | `/api/v1/graph/all` | Every current user and active directed edge |
+| `GET` | `/api/v1/import-state` | Current accepted-snapshot watermark for ordered producers |
 | `POST` | `/api/v1/graph/combine` | Union, intersection, or difference |
 | `POST` | `/api/v1/graph/view` | Set-operation users plus directed evidence edges |
 | `POST` | `/api/v1/snapshots` | Validate and transactionally import a complete snapshot |
@@ -679,21 +699,23 @@ account and relationship data and should remain in ignored local data storage.
 
 ## Next implementation work
 
-1. Run the full HTTP integration suite against a live PostgreSQL service.
-2. Put the API behind an HTTPS reverse proxy and select the deployment's final
+1. Validate the crawler against a real Redis 6.2+ service, then perform an
+   authorized, count-limited Instagram smoke run with operator-owned sessions.
+2. Run the full HTTP integration suite against a live PostgreSQL service.
+3. Put the API behind an HTTPS reverse proxy and select the deployment's final
    authentication and authorization policy.
-3. Add cross-origin configuration only when the frontend deployment origin is
+4. Add cross-origin configuration only when the frontend deployment origin is
    known.
-4. Add rate limiting at the proxy or application boundary before remote use.
-5. Establish managed PostgreSQL backup/restore and deployment-wide retention and
+5. Add rate limiting at the proxy or application boundary before remote use.
+6. Establish managed PostgreSQL backup/restore and deployment-wide retention and
    disaster-recovery procedures; local SQLite backup and verification commands
    are implemented.
-6. Profile the Sigma/Graphology frontend with representative complete graphs,
+7. Profile the Sigma/Graphology frontend with representative complete graphs,
    tune the implemented ForceAtlas2 worker threshold, batch/yield/sync cadence and edge level
    of detail, and add browser end-to-end tests.
-7. Add a validated nested set-expression AST endpoint if mixed or nested
+8. Add a validated nested set-expression AST endpoint if mixed or nested
    equations are required.
-8. Move displayed-subgraph SQL generation to a canonical backend export route
+9. Move displayed-subgraph SQL generation to a canonical backend export route
    before treating it as a cross-provider archival format.
 
 ## Documentation maintenance

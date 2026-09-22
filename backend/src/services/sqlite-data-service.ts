@@ -135,6 +135,15 @@ export class SqliteDataService implements DataService {
     return migrateDatabase(this.database);
   }
 
+  async getImportState() {
+    const row = this.database.prepare(`
+      SELECT last_snapshot_at
+      FROM import_state
+      WHERE singleton = 1
+    `).get() as { last_snapshot_at: number } | undefined;
+    return { lastSnapshotAt: row?.last_snapshot_at ?? null };
+  }
+
   async importSnapshot(input: unknown, importedAt: number = Date.now()) {
     return importSnapshot(this.database, input, importedAt);
   }
