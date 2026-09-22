@@ -10,6 +10,14 @@ target_include_directories(gramsleuth_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(gramsleuth_ui PUBLIC Qt6::Widgets)
 target_compile_features(gramsleuth_ui PUBLIC cxx_std_20)
 
+add_library(gramsleuth_db STATIC
+    src/db/ConnectionManager.cpp
+    src/db/ConnectionManager.h
+)
+target_include_directories(gramsleuth_db PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(gramsleuth_db PUBLIC Qt6::Core)
+target_compile_features(gramsleuth_db PUBLIC cxx_std_20)
+
 qt_add_executable(Gramsleuth WIN32 src/app/main.cpp resources/desktop.qrc)
 
 target_link_libraries(Gramsleuth PRIVATE gramsleuth_ui Qt6::Widgets)
@@ -50,6 +58,11 @@ if(BUILD_TESTING)
     target_link_libraries(core_types_test PRIVATE Qt6::Test)
     target_compile_features(core_types_test PRIVATE cxx_std_20)
     add_test(NAME core_types COMMAND core_types_test)
+
+    add_executable(connection_manager_test tests/db/connection_manager_test.cpp)
+    target_link_libraries(connection_manager_test PRIVATE gramsleuth_db Qt6::Test)
+    target_compile_features(connection_manager_test PRIVATE cxx_std_20)
+    add_test(NAME db_connection_manager COMMAND connection_manager_test)
 
     add_executable(parity_contract_test
         tests/parity/pagination_contract_test.cpp
