@@ -46,6 +46,7 @@ target_compile_features(Gramsleuth PRIVATE cxx_std_20)
 
 set_target_properties(Gramsleuth PROPERTIES
     OUTPUT_NAME "Gramsleuth"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/app"
     WIN32_EXECUTABLE TRUE
 )
 
@@ -103,7 +104,23 @@ if(BUILD_TESTING)
     add_executable(repository_parity_test tests/db/repository_parity_test.cpp)
     target_link_libraries(repository_parity_test PRIVATE gramsleuth_db Qt6::Test)
     target_compile_features(repository_parity_test PRIVATE cxx_std_20)
-    add_test(NAME db_repository_parity COMMAND repository_parity_test -o -,txt)
+    set(repository_parity_cases
+        userLookupAndEscapedSearchMatchTypeScript
+        paginationIsDeterministicWithNullUsernames
+        historicalQueriesUseHalfOpenIntervals
+        historyIsNewestFirst
+        setOperationsAndGraphEdgesMatchTypeScript
+        followerChangesUseAdjacentSnapshots
+        invalidInputsAndCapsAreRejected
+        strictSchemaRejectsInvalidRows
+        completeGraphIsDeterministic
+    )
+    foreach(repository_parity_case IN LISTS repository_parity_cases)
+        add_test(
+            NAME "db_repository_parity.${repository_parity_case}"
+            COMMAND repository_parity_test "${repository_parity_case}"
+        )
+    endforeach()
 
     add_executable(parity_contract_test
         tests/parity/pagination_contract_test.cpp
