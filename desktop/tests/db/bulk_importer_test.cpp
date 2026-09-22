@@ -2,7 +2,6 @@
 
 #include <QFile>
 #include <QFileInfo>
-#include <QException>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -50,11 +49,9 @@ void BulkImporterTest::rejectsMissingFileAndPublishesBatchContract()
 {
     QCOMPARE(db::BulkImporter::UserBatchSize, 1000);
     db::BulkImporter importer;
-    auto future = importer.importFile(QStringLiteral("missing-snapshot.json"),
-        [](const core::Snapshot &) { return db::SnapshotImportResult{}; });
-    future.waitForFinished();
-    // QtConcurrent transports non-QException worker failures as QUnhandledException.
-    QVERIFY_THROWS_EXCEPTION(QException, future.result());
+    QVERIFY_THROWS_EXCEPTION(std::invalid_argument,
+        importer.importFile(QStringLiteral("missing-snapshot.json"),
+            [](const core::Snapshot &) { return db::SnapshotImportResult{}; }));
 }
 
 QTEST_GUILESS_MAIN(BulkImporterTest)
