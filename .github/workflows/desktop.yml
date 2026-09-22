@@ -29,8 +29,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
+      - name: Sync vcpkg registry
+        shell: pwsh
+        run: |
+          "VCPKG_ROOT=C:\vcpkg" | Out-File -FilePath $env:GITHUB_ENV -Append
+          git -C C:\vcpkg fetch origin master --depth=1
       - name: Install dependencies
-        run: vcpkg install --triplet x64-windows
+        run: C:\vcpkg\vcpkg.exe install --triplet x64-windows
       - name: Configure
         run: cmake --preset ci
       - name: Build
