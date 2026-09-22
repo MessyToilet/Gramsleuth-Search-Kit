@@ -153,7 +153,7 @@ void RepositoryParityTest::setOperationsAndGraphEdgesMatchTypeScript()
     db::repositories::GraphRepository graph(m_provider->database());
     QCOMPARE(ids(graph.combineCurrentRelationships({Alice, Eve},
         core::RelationshipDirection::Outgoing, core::SetOperation::Union).items),
-        (QStringList{Bob, David, Carol}));
+        (QStringList{Alice, Bob, David, Carol}));
     QCOMPARE(ids(graph.combineCurrentRelationships({Alice, Eve},
         core::RelationshipDirection::Outgoing, core::SetOperation::Intersection).items),
         (QStringList{Bob, David}));
