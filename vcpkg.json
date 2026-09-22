@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "gramsleuth-search-kit",
+  "version-semver": "0.1.0",
+  "builtin-baseline": "cd49c5c9fec3f600b63952873168c011aa253c73",
+  "dependencies": [
+    {
+      "name": "qtbase",
+      "version>=": "6.6.0",
+      "default-features": false,
+      "features": ["gui", "testlib", "widgets"]
+    },
+    "sqlite3",
+    "libpq",
+    "nlohmann-json",
+    "gtest"
+  ]
+}
