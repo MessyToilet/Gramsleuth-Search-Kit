@@ -1,5 +1,12 @@
 # Testing — Layers
 
+## Ingestion coverage
+
+The desktop database suite covers strict snapshot validation, canonical hashing, transactional
+SQLite lifecycle/replay/watermark behavior, PostgreSQL serialization contracts, background bulk
+progress, persistent queue ordering, and read-only transfer preflight. Live PostgreSQL integration
+remains optional and should use an empty disposable database.
+
 | Layer | Tool |
 |---|---|
 | Unit | GoogleTest |
