@@ -27,7 +27,7 @@ public:
     db::ImportState getImportState() override { return {}; }
     db::SnapshotImportResult importSnapshot(const core::Snapshot &snapshot) override
     {
-        return {snapshot.importId, false, snapshot.snapshotAt};
+        return {snapshot.importId, {}, false, snapshot.snapshotAt};
     }
 
     QThread *workerThread = nullptr;

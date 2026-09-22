@@ -16,6 +16,7 @@ add_library(gramsleuth_db STATIC
     src/db/ConnectionManager.h
     src/db/DataService.cpp
     src/db/DataService.h
+    src/db/ImportTypes.h
     src/db/PostgresProvider.cpp
     src/db/PostgresProvider.h
     src/db/Repositories/GraphRepository.cpp
@@ -28,6 +29,8 @@ add_library(gramsleuth_db STATIC
     src/db/Repositories/UserRepository.h
     src/db/SqliteProvider.cpp
     src/db/SqliteProvider.h
+    src/db/SqliteImporter.cpp
+    src/db/SqliteImporter.h
     src/db/Validator.cpp
     src/db/Validator.h
 )
@@ -108,6 +111,11 @@ if(BUILD_TESTING)
     target_link_libraries(validator_test PRIVATE gramsleuth_db Qt6::Test)
     target_compile_features(validator_test PRIVATE cxx_std_20)
     add_test(NAME db_validator COMMAND validator_test)
+
+    add_executable(sqlite_importer_test tests/db/sqlite_importer_test.cpp)
+    target_link_libraries(sqlite_importer_test PRIVATE gramsleuth_db Qt6::Test)
+    target_compile_features(sqlite_importer_test PRIVATE cxx_std_20)
+    add_test(NAME db_sqlite_importer COMMAND sqlite_importer_test)
 
     add_executable(repository_parity_test tests/db/repository_parity_test.cpp)
     target_link_libraries(repository_parity_test PRIVATE gramsleuth_db Qt6::Test)
