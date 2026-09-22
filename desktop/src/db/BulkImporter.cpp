@@ -25,6 +25,13 @@ BulkImporter::~BulkImporter()
 QFuture<SnapshotImportResult> BulkImporter::importFile(QString path, ImportOperation operation)
 {
     if (!operation) throw std::invalid_argument("BulkImporter requires an import operation");
+    const QFileInfo source(path);
+    if (!source.isFile() || !source.isReadable()) {
+        throw std::invalid_argument(
+            QStringLiteral("Snapshot file is missing or unreadable: %1")
+                .arg(source.absoluteFilePath()).toStdString());
+    }
+    path = source.absoluteFilePath();
     m_cancelled.store(false);
     return QtConcurrent::run(&m_pool,
         [this, path = std::move(path), operation = std::move(operation)] {
