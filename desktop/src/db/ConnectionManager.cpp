@@ -236,7 +236,7 @@ QString ConnectionManager::redactedLocation(const ConnectionConfig &connection)
     if (!url.password().isEmpty()) {
         url.setPassword(QStringLiteral("REDACTED"));
     }
-    return url.toDisplayString(QUrl::DecodeReserved);
+    return url.toString(QUrl::DecodeReserved);
 }
 
 QString ConnectionManager::providerName(const DatabaseProvider provider)
