@@ -1,0 +1,66 @@
+QWidget {
+    background-color: #0A0E13;
+    color: #D8DEE9;
+    font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+    font-size: 11pt;
+}
+
+QMainWindow, QStackedWidget {
+    background-color: #0A0E13;
+}
+
+QFrame#navigationRail, QFrame#diagnosticsFooter {
+    background-color: #11161C;
+    border: 1px solid #2A333A;
+    border-radius: 2px;
+}
+
+QPushButton {
+    min-height: 28px;
+    padding: 0 8px;
+    background-color: #11161C;
+    border: 1px solid #2A333A;
+    border-radius: 2px;
+    text-align: left;
+}
+
+QPushButton:hover {
+    background-color: #171D24;
+    border-color: #3A7BD5;
+}
+
+QPushButton:checked {
+    background-color: #1A2430;
+    border-left: 2px solid #C1963A;
+    color: #FFFFFF;
+}
+
+QLabel#viewTitle {
+    color: #FFFFFF;
+    font-size: 15pt;
+    font-weight: 600;
+}
+
+QLabel#diagnosticLabel, QLabel#requestIdLabel {
+    color: #89939E;
+    font-family: "JetBrains Mono", "Cascadia Mono", monospace;
+    font-size: 10pt;
+}
+
+QLabel#providerBadge {
+    padding: 2px 6px;
+    color: #0A0E13;
+    background-color: #2FAE8E;
+    border: 1px solid #2FAE8E;
+    border-radius: 2px;
+    font-family: "JetBrains Mono", "Cascadia Mono", monospace;
+    font-size: 10pt;
+    font-weight: 600;
+}
+
+QToolTip {
+    background-color: #171D24;
+    color: #D8DEE9;
+    border: 1px solid #2A333A;
+    padding: 4px;
+}
