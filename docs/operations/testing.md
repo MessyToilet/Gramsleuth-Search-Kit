@@ -1,7 +1,5 @@
 # Testing — Layers
 
-> Stub — updated each milestone.
-
 | Layer | Tool |
 |---|---|
 | Unit | GoogleTest |
@@ -12,3 +10,14 @@
 | Perf | QBenchmark |
 
 All `ctest` hermetic. Live Instagram/PG behind `LIVE_TESTS=1`.
+
+Run all database contracts with:
+
+```powershell
+ctest --preset debug -R db
+```
+
+The suite creates disposable SQLite files and covers connection persistence,
+migration idempotency/checksums, PostgreSQL locking through a mock concurrency
+gate, asynchronous dispatch, and repository parity. No live database or
+network access is required.

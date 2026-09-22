@@ -16,8 +16,9 @@ Source of truth: `GRAMSLEUTH_PROJECT_BRIEF.md`, `backend/database/schema.sql:62`
 ## Desktop (Target)
 
 The target is one `Gramsleuth.exe` built with Qt 6 Widgets, C++20, and CMake.
-The foundation milestone provides `app/`, `design/`, and `core/`. Later
-milestones add `db/` (`ConnectionManager` to `DataService`), `graph/`
+The foundation provides `app/`, `design/`, and `core/`. The data-layer
+milestone adds `db/` (`ConnectionManager`, providers, repositories, and the
+asynchronous `DataService`). Later milestones add `graph/`
 (`GraphStore` and `LayoutController`), `scraper/` (`IInstagramCollector`),
 `crawler/` (`JobQueue` and `Coordinator`), and the feature views.
 
@@ -41,6 +42,10 @@ flowchart LR
 non-empty ASCII digits and are never converted to a numeric type. The parity
 suite in `desktop/tests/parity/` is the behavior contract shared with the web
 implementation.
+
+The data layer preserves the TypeScript repository contract through
+`desktop/tests/db/`. See [Data-layer architecture](data-model.md) for provider,
+schema, pagination, and half-open relationship details.
 
 ## Decisions
 
