@@ -32,6 +32,9 @@ if(WIN32)
 endif()
 
 if(BUILD_TESTING)
+    find_package(GTest CONFIG REQUIRED)
+    include(GoogleTest)
+
     add_executable(gramsleuth_smoke_test tests/smoke_test.cpp)
     target_link_libraries(gramsleuth_smoke_test PRIVATE Qt6::Test)
     target_compile_features(gramsleuth_smoke_test PRIVATE cxx_std_20)
@@ -41,6 +44,17 @@ if(BUILD_TESTING)
     target_link_libraries(main_window_test PRIVATE gramsleuth_ui Qt6::Test)
     target_compile_features(main_window_test PRIVATE cxx_std_20)
     add_test(NAME app_navigation COMMAND main_window_test)
+
+    add_executable(parity_contract_test
+        tests/parity/pagination_contract_test.cpp
+        tests/parity/repository_contract_test.cpp
+        tests/parity/snapshot_contract_test.cpp
+        tests/parity/watermark_contract_test.cpp
+    )
+    target_include_directories(parity_contract_test PRIVATE tests/parity)
+    target_link_libraries(parity_contract_test PRIVATE GTest::gtest_main)
+    target_compile_features(parity_contract_test PRIVATE cxx_std_20)
+    gtest_discover_tests(parity_contract_test TEST_PREFIX "parity.")
 
     add_test(NAME qss_policy
         COMMAND ${CMAKE_COMMAND}
