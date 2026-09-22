@@ -30,6 +30,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       VCPKG_ROOT: C:\vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}\vcpkg-cache
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
@@ -43,9 +44,15 @@ jobs:
         shell: pwsh
         run: |
           "VCPKG_ROOT=C:\vcpkg" | Out-File -FilePath $env:GITHUB_ENV -Append
+          New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE
           git -C C:\vcpkg fetch origin master --depth=1
           git -C C:\vcpkg fetch origin cd49c5c9fec3f600b63952873168c011aa253c73 --depth=1
           git -C C:\vcpkg checkout --detach origin/master
+      - name: Restore vcpkg binaries
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\vcpkg-cache
+          key: vcpkg-${{ matrix.os }}-${{ hashFiles('vcpkg.json') }}
       - name: Install dependencies
         run: C:\vcpkg\vcpkg.exe install --triplet x64-windows
       - name: Configure
