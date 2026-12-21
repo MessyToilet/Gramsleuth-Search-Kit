@@ -13,7 +13,7 @@ living operational guide and should be updated whenever the data contract,
 commands, schema, architecture, or behavior changes.
 
 For a start-to-finish setup and import walkthrough, see
-[`usage.md`](usage.md).
+the [desktop quickstart](docs/getting-started/quickstart.md).
 
 For completed work, design decisions, limitations, and next-owner context, see
 [`HANDOFF.md`](HANDOFF.md).

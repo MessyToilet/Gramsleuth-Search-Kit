@@ -1,63 +1,35 @@
-# Build — CMake Presets
+# Building Search Kit
 
-[![Desktop](https://github.com/MessyToilet/Gramsleuth-Search-Kit/actions/workflows/desktop.yml/badge.svg)](https://github.com/MessyToilet/Gramsleuth-Search-Kit/actions/workflows/desktop.yml)
+Use the [Rust workspace](../../search-kit/Cargo.toml) and pinned toolchain. Install the MSVC C++ tools and Windows SDK on Windows x64. On Ubuntu 24.04 x64 install a native compiler and the graphics development packages listed in the [Rust workflow](../../.github/workflows/rust-search-kit.yml). Install Node 22.x at least 22.13 with npm. Run these commands from the repository root.
 
-The native client is a C++20 Qt 6 Widgets application. The checked-in presets
-are the supported build interface; avoid configuring an ad hoc build directory
-when reproducing a CI failure.
+~~~sh
+npm ci --prefix backend
+npm run build --prefix backend
+cd search-kit
+cargo build --locked
+cargo test --locked
+cargo run --locked
+~~~
 
-## Prerequisites
+For a relocatable build follow the [package and smoke checks](../getting-started/portable.md#build-and-check-a-package). Run [cross-database parity](testing.md#cross-database-parity) with a disposable PostgreSQL server. The React client, Python crawler and Compose deployment retain their existing build paths.
 
-Install the tools listed in
-[Installation](../getting-started/installation.md), install a Qt 6.6+ MSVC SDK,
-clone vcpkg, and expose both locations for the current shell:
+## Qt rollback
 
-```powershell
-$env:VCPKG_ROOT = "C:\src\vcpkg"
-$env:CMAKE_PREFIX_PATH = "C:\Qt\6.8.3\msvc2022_64"
-```
+The last revision containing all Qt build inputs before SK-21 was [158ce30](https://github.com/MessyToilet/Gramsleuth-Search-Kit/commit/158ce30618f8e2445a4e60c5ad8f38aeb452b948). Its Qt build was not recompiled during retirement. Use a separate worktree to keep the Rust checkout and local changes intact. Run from the repository root in a Visual Studio developer shell with GitHub access.
 
-The default manifest resolves SQLite, libpq, nlohmann/json, and GTest from its
-pinned baseline. Developers who do not have a Qt SDK can ask vcpkg to build the
-pinned Qt 6.6.3 dependency by installing the optional `source-qt` feature:
+~~~powershell
+git fetch origin refactor/rust-search-kit
+git worktree add --detach ../gsk-qt 158ce30618f8e2445a4e60c5ad8f38aeb452b948
+Set-Location ../gsk-qt
+Get-Content docs/getting-started/installation.md
+~~~
 
-```powershell
-vcpkg install --triplet x64-windows --x-feature=source-qt
-```
+Follow that checkout's Qt SDK and vcpkg setup before building there.
 
-## Presets
+~~~powershell
+cmake --preset release
+cmake --build --preset release
+ctest --preset release --output-on-failure
+~~~
 
-| Preset | Configuration | Tests | Intended use |
-| --- | --- | --- | --- |
-| `debug` | Debug | Available | Local development and debugging |
-| `release` | Release | Available | Optimized local package |
-| `ci` | Release | Enabled | Reproduce the GitHub Actions build |
-
-Configure, compile, and test with matching preset names:
-
-```powershell
-cmake --preset debug
-cmake --build --preset debug
-ctest --preset debug
-```
-
-Run focused suites with CTest's name filter:
-
-```powershell
-ctest --preset debug -R parity
-ctest --preset debug -R "app_navigation|core_types|qss_policy"
-```
-
-On Windows, the `Gramsleuth` post-build step runs `windeployqt` next to the
-executable. Release output is under `build/release/desktop/`.
-
-## CI and Policy Checks
-
-The Desktop workflow builds with both `windows-2022` and `windows-2025`. It
-restores a cached Qt 6.8.3 SDK, installs the default vcpkg manifest, configures
-the `ci` preset, builds, and runs CTest. The QSS policy rejects gradients,
-shadows, and corner radii above 2 px. The known-bad fixture is expected to fail
-validation, proving the policy itself is active.
-
-Documentation changes should also pass the repository's Markdown and link
-checks described in [Contributing](../CONTRIBUTING.md).
+Stop both clients and all writers before restoring a [pre-upgrade copy](desktop-database-compatibility.md) into a separate destination. Keep the Rust database intact. Never run both writers against the same database. The retained desktop sources and migration fixtures support compatibility checks, while Qt build targets and their workflow live only in the historical checkout.

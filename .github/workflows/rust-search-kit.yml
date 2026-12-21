@@ -8,6 +8,7 @@ on:
       - "bot/search_kit.py"
       - "bot/scraper/**"
       - "backend/**"
+      - "desktop/src/db/migrations/**"
       - ".github/workflows/rust-search-kit.yml"
   pull_request:
     paths:
@@ -15,6 +16,7 @@ on:
       - "bot/search_kit.py"
       - "bot/scraper/**"
       - "backend/**"
+      - "desktop/src/db/migrations/**"
       - ".github/workflows/rust-search-kit.yml"
 
 permissions:
@@ -54,7 +56,7 @@ jobs:
           node-version: 22.x
       - run: npm ci
         working-directory: backend
-      - run: npm run build
+      - run: npm test
         working-directory: backend
       - run: cargo test --locked --lib local_lifecycle -- --ignored
       - run: cargo build --locked
