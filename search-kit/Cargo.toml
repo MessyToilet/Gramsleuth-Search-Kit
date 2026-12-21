@@ -8,6 +8,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
 eframe = { version = "0.31.1", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }

@@ -3123,6 +3123,7 @@ dependencies = [
  "eframe",
  "getrandom 0.4.4",
  "httpdate",
+ "image",
  "keyring",
  "reqwest",
  "rfd",

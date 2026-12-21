@@ -129,6 +129,7 @@ pub struct Display {
     direction: Option<Direction>,
     related: Results,
     graph: graph::Graph,
+    exports: graph::Exports,
     scope: scope::Scope,
 }
 
@@ -245,7 +246,17 @@ impl Display {
         let comparing = self.scope.comparison.is_some();
         ui.add_enabled_ui(!comparing, |ui| self.search_bar(ui, client, runtime));
         ui.separator();
-        if let Some(choice) = self.graph.show(ui, runtime, self.selected.as_ref()) {
+        let scope = self
+            .scope
+            .export_scope()
+            .filter(|_| self.related.pending.is_none() && self.hits.pending.is_none());
+        if let Some(choice) = self.graph.show(
+            ui,
+            runtime,
+            self.selected.as_ref(),
+            &mut self.exports,
+            scope,
+        ) {
             self.inspect(choice);
         }
         ui.columns(2, |cols| {

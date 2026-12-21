@@ -101,3 +101,14 @@ Choose Pin for comparison for the first account. Search for a second account, in
 - First minus second includes users only in the first list. Reverse the pins to reverse the subtraction.
 
 Comparisons use current relationships. Each page replaces the graph with the two pinned accounts, up to 25 matches and the actual directed edges returned by the service. Two isolated pins can mean no matches. Check the result list for errors. Select a node or row to inspect it, then choose Explore to expand it or resume searching. Clear in Explore mode also removes pins.
+
+## Export the displayed graph
+
+Wait for the query and layout to finish. The graph toolbar enables both exports once it contains users.
+
+- Choose **Save PNG** to capture only the rendered canvas at its current pan, zoom and display scale. Fit first for an overview. The crop includes highlighted nodes and any overlay inside the canvas. If the window changes size during capture, retry.
+- Choose **Save SQL** to save every loaded graph node and directed edge, including off-camera nodes. Exploration accumulates expanded pages within the current time scope. A comparison includes its pins and the active page. Unloaded pages, raw metadata, change lists and relationship history are excluded.
+
+Choose a destination in the save dialog. Cancel leaves files untouched. A successful save replaces the selected file. Treat both formats as sensitive data.
+
+The UTF-8 SQL script uses the web client's SQLite export schema v1. Open a fresh database with SQLite and run the script using the shell's .read command. Inspect gramsleuth_export_metadata, gramsleuth_export_users and gramsleuth_export_edges. Reusing a database can retain rows from earlier exports. Use the database backup tools for a complete restore.

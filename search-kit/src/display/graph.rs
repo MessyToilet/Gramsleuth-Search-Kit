@@ -1,5 +1,7 @@
+mod export;
 use super::identity;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Ui, Vec2};
+pub(super) use export::Exports;
 use search_kit::api::{Direction, User};
 use std::{
     collections::{HashMap, HashSet},
@@ -91,6 +93,7 @@ pub(super) struct Graph {
     pending: Option<Receiver<Vec<Cell>>>,
     camera: Camera,
     fit: bool,
+    viewport: Option<Rect>,
 }
 impl Graph {
     pub(super) fn add(&mut self, user: &User, parent: Option<usize>) -> usize {
@@ -166,8 +169,11 @@ impl Graph {
         ui: &mut Ui,
         runtime: &Handle,
         selected: Option<&User>,
+        exports: &mut Exports,
+        scope: Option<String>,
     ) -> Option<User> {
         self.advance(ui.ctx(), runtime);
+        let mut screenshot = false;
         ui.horizontal_wrapped(|ui| {
             ui.strong(format!(
                 "{} users   {} follows",
@@ -185,14 +191,20 @@ impl Graph {
             if self.pending.is_some() {
                 ui.spinner();
             }
+            screenshot = exports.controls(ui, self, scope);
             ui.weak("Drag to pan · Scroll to zoom · Select a node to inspect");
         });
         let size = Vec2::new(ui.available_width(), ui.available_height() * 0.45);
-        self.canvas(ui, selected, size)
+        let choice = self.canvas(ui, selected, size);
+        if screenshot {
+            exports.capture(ui.ctx(), self.viewport.unwrap());
+        }
+        choice
     }
 
     fn canvas(&mut self, ui: &mut Ui, selected: Option<&User>, size: Vec2) -> Option<User> {
         let (r, p) = ui.allocate_painter(size, Sense::click_and_drag());
+        self.viewport = Some(r.rect.intersect(p.clip_rect()));
         let center = r.rect.center();
         p.rect_filled(r.rect, 4., Color32::from_rgb(15, 23, 34));
         if self.fit && self.pending.is_none() {

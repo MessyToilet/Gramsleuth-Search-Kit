@@ -93,6 +93,31 @@ fn timestamp(input: &str) -> Option<u64> {
 }
 
 impl Scope {
+    pub(super) fn export_scope(&self) -> Option<String> {
+        if self.pending.is_some() || self.changes.pending.is_some() {
+            return None;
+        }
+        if let Some(op) = self.comparison {
+            let offset = self.rows.page.as_ref()?.offset;
+            let direction = if self.incoming {
+                "incoming"
+            } else {
+                "outgoing"
+            };
+            let subjects = self
+                .roots
+                .iter()
+                .map(|u| u.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Some(format!("{op:?} {direction} [{subjects}] offset {offset}"));
+        }
+        Some(match self.at {
+            Some(at) => format!("Exploration as of {at} ms"),
+            None => "Current exploration".into(),
+        })
+    }
+
     fn query(&self, offset: u64) -> Option<GraphQuery> {
         Some(GraphQuery {
             subject_ids: self.roots.iter().map(|u| u.id.clone()).collect(),
