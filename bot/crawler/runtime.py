@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import cast
+
+from bot.scraper.checkpoint import Checkpoint
 
 from bot.scraper import INSTAGRAM_COOKIES, USER_AGENT
 from bot.scraper.client import CollectedBundle, InstagramCollector, WebCookieClient
@@ -22,6 +25,7 @@ class LeasedWebCollector:
         self,
         *,
         worker_getter,
+        recovery_dir: Path,
         cookie_header: str,
         user_agent: str,
         proxy_url: str | None,
@@ -29,6 +33,7 @@ class LeasedWebCollector:
     ) -> None:
         self._claim: JobClaim | None = None
         self._worker_getter = worker_getter
+        self._recovery_dir = recovery_dir
         self._client = WebCookieClient(
             cookie_header=cookie_header,
             user_agent=user_agent,
@@ -54,7 +59,11 @@ class LeasedWebCollector:
     def collect(self, user_id: str) -> CollectedBundle:
         if self._claim is None or self._claim.target_id != user_id:
             raise RuntimeError("web collector was not bound to the claimed target")
-        return self._client.collect(user_id)
+        state = Checkpoint(self._recovery_dir, user_id, self._claim.run_id)
+        bundle = state.collect(self._client)
+        assert bundle is not None
+        state.clear()
+        return bundle
 
 
 def build_worker(
@@ -81,6 +90,7 @@ def build_worker(
     )
     holder: dict[str, CrawlerWorker] = {}
     leased_collector = LeasedWebCollector(
+        recovery_dir=settings.staging_dir / 'recovery',
         worker_getter=lambda: holder["worker"],
         cookie_header=INSTAGRAM_COOKIES,
         user_agent=USER_AGENT,

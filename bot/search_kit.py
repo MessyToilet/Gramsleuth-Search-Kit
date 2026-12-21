@@ -19,8 +19,17 @@ def run(collector_factory=None):
 
             request = json.load(sys.stdin.buffer)
             collector = (collector_factory or WebCookieClient)(cookie_header=request["cookie"])
-            bundle = collect(request["subjectId"], collector)
+            recovery = os.getenv("SEARCH_KIT_RECOVERY")
+            checkpoint = None
+            if recovery and collector_factory is None:
+                from scraper.checkpoint import Checkpoint
+                checkpoint = Checkpoint(Path(recovery), request["subjectId"], "session")
+                bundle = checkpoint.collect(collector)
+            else:
+                bundle = collect(request["subjectId"], collector)
             snapshot = finalize_collected_bundle(bundle, next_snapshot_at(Path.cwd()))
+            if checkpoint is not None:
+                checkpoint.clear()
             reply = {"state": "succeeded", "snapshot": snapshot}
         except ModuleNotFoundError:
             return 2

@@ -6,7 +6,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import DATA_DIR
+from . import DATA_DIR, INSTAGRAM_COOKIES
+from .checkpoint import Checkpoint
 from .client import CollectedBundle, InstagramCollector, WebCookieClient, normalize_id
 
 
@@ -121,13 +122,33 @@ def scrape(
     user_id: str,
     output_dir: Path = DATA_DIR,
     collector: InstagramCollector | None = None,
-) -> dict[str, Any]:
+    *,
+    direction: str = "both",
+    fresh: bool = False,
+) -> dict[str, Any] | None:
     """Collect both directions, then persist one authoritative snapshot."""
     subject_id = normalize_id(user_id, "user_id")
-    print(f"[~] Collecting complete snapshot data for {subject_id}")
-    bundle = collect(subject_id, collector)
+    checkpoint = None
+    if collector is None:
+        checkpoint = Checkpoint(output_dir, subject_id, INSTAGRAM_COOKIES, fresh=fresh)
+        print(f"[~] Collecting {direction} for {subject_id}")
+        try:
+            bundle = checkpoint.collect(WebCookieClient(), direction)
+        except Exception:
+            if checkpoint.path.exists():
+                print(f"[~] Recovery file: {checkpoint.path}")
+            raise
+        if bundle is None:
+            print(f"[+] Saved {direction} only to {checkpoint.path}. No complete snapshot published.")
+            return None
+    else:
+        if direction != "both" or fresh:
+            raise ValueError("Directional recovery requires the web client")
+        bundle = collect(subject_id, collector)
     snapshot = finalize_collected_bundle(bundle, next_snapshot_at(output_dir))
     save_json(snapshot, output_dir)
+    if checkpoint is not None:
+        checkpoint.clear()
     print(
         f"[+] Scraped {len(bundle['following']['users'])} following and "
         f"{len(bundle['followers']['users'])} followers for {subject_id}"

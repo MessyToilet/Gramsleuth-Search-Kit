@@ -21,7 +21,7 @@ class ScraperTests(unittest.TestCase):
         run.side_effect = HTTPError(response=response)
         with self.assertRaisesRegex(SystemExit, "No retry time supplied"):
             main()
-        run.assert_called_once_with("123")
+        run.assert_called_once_with("123", direction="both", fresh=False)
         response.headers["Retry-After"] = "900"
         with self.assertRaisesRegex(SystemExit, "900 seconds"):
             main()
@@ -40,10 +40,12 @@ class ScraperTests(unittest.TestCase):
         first.json.return_value = {"users": [], "next_max_id": "private"}
         get = session.return_value.get
         get.side_effect = [first, limited]
-        with patch("bot.scraper.scrape.WebCookieClient", return_value=WebCookieClient(page_delay_seconds=0)):
+        with tempfile.TemporaryDirectory() as tmp, patch("sys.argv", ["bot.scraper", "123", tmp]), patch(
+            "bot.scraper.scrape.WebCookieClient", return_value=WebCookieClient(page_delay_seconds=0)
+        ):
             with self.assertRaises(SystemExit) as stopped:
                 main()
-        self.assertIn("following page 2", str(stopped.exception))
+        self.assertIn("followers page 2", str(stopped.exception))
         self.assertNotIn("private", str(stopped.exception))
         self.assertEqual(get.call_count, 2)
         save.assert_not_called()
