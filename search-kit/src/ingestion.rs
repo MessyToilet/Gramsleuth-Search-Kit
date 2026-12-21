@@ -34,6 +34,7 @@ struct Update {
 }
 
 pub struct Queue {
+    pub(crate) identity: Arc<()>,
     client: Client,
     rows: Vec<Row>,
     pending: Option<Receiver<Update>>,
@@ -44,6 +45,7 @@ pub struct Queue {
 impl Queue {
     pub fn new(client: Client) -> Self {
         Self {
+            identity: Arc::new(()),
             client,
             rows: vec![],
             items: vec![],

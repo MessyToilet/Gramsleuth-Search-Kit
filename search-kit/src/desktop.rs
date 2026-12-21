@@ -17,7 +17,7 @@ impl Session {
     fn label(&self) -> String {
         match self {
             Self::Local(_) => "SQLite".into(),
-            Self::External { endpoint, .. } => format!("PostgreSQL · {endpoint}"),
+            Self::External { endpoint, .. } => format!("PostgreSQL Â· {endpoint}"),
         }
     }
 
@@ -79,7 +79,7 @@ impl Form {
             self.key.clear();
             self.remember = false;
         }
-        ui.label("API key · leave blank to use a saved key");
+        ui.label("API key Â· leave blank to use a saved key");
         ui.add(egui::TextEdit::singleline(&mut self.key).password(true));
         ui.checkbox(
             &mut self.remember,
@@ -120,6 +120,7 @@ impl Form {
 }
 
 pub struct Desktop {
+    scraper: crate::scraper::Scraper,
     uploads: crate::uploads::Uploads,
     imports: Option<Queue>,
     active: Option<Reply<Session>>,
@@ -139,6 +140,7 @@ impl Desktop {
             Err(e) => message = e.to_string(),
         }
         Ok(Self {
+            scraper: Default::default(),
             uploads: Default::default(),
             imports: None,
             active: None,
@@ -158,6 +160,7 @@ impl Desktop {
         if self.imports.as_ref().is_some_and(Queue::busy) {
             return;
         }
+        self.scraper.disconnect(self.runtime.handle());
         self.uploads = Default::default();
         self.imports = None;
         self.message.clear();
@@ -190,8 +193,11 @@ impl Service for Desktop {
         if self.imports.as_mut().is_some_and(Queue::poll) {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
-        if let Some(queue) = &self.imports {
+        if let Some(queue) = &mut self.imports {
             self.uploads.poll(queue);
+            if self.scraper.poll(queue, self.runtime.handle()) {
+                ctx.request_repaint_after(std::time::Duration::from_millis(75));
+            }
         }
         if let Some(result) = self.starting.as_mut().and_then(Pending::try_take) {
             self.starting = None;
@@ -221,6 +227,7 @@ impl Service for Desktop {
         }) = &mut self.active
         {
             if !local.running() {
+                self.scraper.disconnect(self.runtime.handle());
                 self.uploads = Default::default();
                 self.imports = None;
                 self.active = None;
@@ -239,6 +246,18 @@ impl Service for Desktop {
                 request_id: Some(r.request_id.clone()),
             })
             .unwrap_or_default()
+    }
+
+    fn scraper(&mut self, ui: &mut egui::Ui) {
+        if let (Some(queue), Some(active)) = (&mut self.imports, &self.active) {
+            let target = match &active.data {
+                Session::Local(_) => format!("SQLite   {}", self.form.path),
+                external => external.label(),
+            };
+            self.scraper.show(ui, queue, self.runtime.handle(), target);
+        } else {
+            ui.label("Connect a destination in Settings before collecting.");
+        }
     }
 
     fn datasets(&mut self, ui: &mut egui::Ui) {

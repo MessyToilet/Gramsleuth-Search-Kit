@@ -1,5 +1,6 @@
 pub mod api;
 pub mod builtin;
+pub mod collection;
 pub mod external;
 pub mod ingestion;
 pub mod local;

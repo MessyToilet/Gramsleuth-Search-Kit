@@ -203,3 +203,193 @@ async fn reject_redirects_and_unsafe_configuration() {
         .is_err());
     assert_eq!(seen.await.unwrap().len(), 1);
 }
+
+const SUCCESS: &str = r#"{"jobId":"abc","state":"succeeded","snapshot":{"schemaVersion":1,"importId":"external-123","snapshotAt":1000,"subject":{"id":"123","username":"test","name":"Test"},"followers":{"complete":true,"users":[]},"following":{"complete":true,"users":[]}}}"#;
+
+async fn drive(run: &mut crate::collection::Collection, queue: &mut crate::ingestion::Queue) {
+    timeout(Duration::from_secs(15), async {
+        loop {
+            queue.poll();
+            if !run.poll(&tokio::runtime::Handle::current(), queue) && !queue.busy() {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn losing_destination_or_cancelling_suppresses_late_success() {
+    use crate::{api::Client, collection::Collection, ingestion::Queue};
+    let h = tokio::runtime::Handle::current();
+    let client = Client::new("http://127.0.0.1:55555", None, REQUEST).unwrap();
+    let mut old = Queue::new(client.clone());
+    let mut new = Queue::new(client);
+    for switch in [true, false] {
+        let (http, seen) = mock(
+            "fixture",
+            vec![(200, "", CAPS), (200, "", SUCCESS)],
+            REQUEST,
+        )
+        .await;
+        let session = Arc::new(Session::connect(http).await.unwrap());
+        let mut run = Collection::start(&h, &old, session, job()).unwrap();
+        seen.await.unwrap();
+        if switch {
+            run.poll(&h, &mut new);
+        } else {
+            run.cancel(&h);
+        }
+        drive(&mut run, &mut old).await;
+        assert!(run.finished());
+        assert!(old.rows().is_empty() && new.rows().is_empty());
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires built Node backend and Python"]
+async fn scraper_queue_both_adapters() {
+    use crate::{
+        builtin::Builtin,
+        collection::Collection,
+        ingestion::{Queue, Status},
+        local::Launch,
+    };
+    let h = tokio::runtime::Handle::current();
+    let tmp = tempfile::tempdir().unwrap();
+    let service = Launch::development(tmp.path().join("jobs.sqlite"))
+        .start()
+        .await
+        .unwrap()
+        .data;
+    // A finished reply can be waiting for the UI when the active profile changes.
+    let other = Launch::development(tmp.path().join("other.sqlite"))
+        .start()
+        .await
+        .unwrap()
+        .data;
+    let mut other_queue = Queue::new(other.client.clone());
+    let mut queue = Queue::new(service.client.clone());
+    let (late, seen) = mock(
+        "fixture",
+        vec![(200, "", CAPS), (200, "", SUCCESS)],
+        REQUEST,
+    )
+    .await;
+    let mut late_run = Collection::start(
+        &h,
+        &queue,
+        Arc::new(Session::connect(late).await.unwrap()),
+        job(),
+    )
+    .unwrap();
+    seen.await.unwrap();
+    drive(&mut late_run, &mut other_queue).await;
+    assert!(late_run.finished());
+    assert!(other_queue.rows().is_empty());
+    assert!(other
+        .client
+        .import_state()
+        .await
+        .unwrap()
+        .data
+        .last_snapshot_at
+        .is_none());
+    other.stop().await.unwrap();
+
+    let (http, seen) = mock(
+        "fixture",
+        vec![(200, "", CAPS), (202, "", RUN), (200, "", SUCCESS)],
+        REQUEST,
+    )
+    .await;
+    let mut run = Collection::start(
+        &h,
+        &queue,
+        Arc::new(Session::connect(http).await.unwrap()),
+        job(),
+    )
+    .unwrap();
+    drive(&mut run, &mut queue).await;
+    assert!(
+        matches!(queue.rows()[0].status, Status::Done(_)),
+        "{}",
+        run.message()
+    );
+    assert_eq!(queue.rows()[0].import_id, "external-123");
+    assert_eq!(seen.await.unwrap().len(), 3);
+
+    let python = std::process::Command::new(if cfg!(windows) { "python" } else { "python3" })
+        .args(["-I", "-c", "import sys;print(sys.executable)"])
+        .output()
+        .unwrap();
+    let adapter = Builtin::new(
+        String::from_utf8(python.stdout).unwrap().trim().into(),
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/fake_collector.py"),
+        "secret-fixture".into(),
+    );
+    let session = Arc::new(Session::connect(Arc::new(adapter)).await.unwrap());
+    let mut run = Collection::start(
+        &h,
+        &queue,
+        session,
+        Job {
+            job_id: "second".into(),
+            subject_id: "1".into(),
+        },
+    )
+    .unwrap();
+    drive(&mut run, &mut queue).await;
+    assert!(
+        matches!(queue.rows()[0].status, Status::Done(_)),
+        "{}",
+        run.message()
+    );
+    assert_ne!(queue.rows()[0].import_id, "external-123");
+    assert!(
+        service
+            .client
+            .import_state()
+            .await
+            .unwrap()
+            .data
+            .last_snapshot_at
+            .unwrap()
+            > 1000
+    );
+    service.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn status_retry_reuses_the_original_job() {
+    use crate::{api::Client, collection::Collection, ingestion::Queue};
+    let h = tokio::runtime::Handle::current();
+    let mut q = Queue::new(Client::new("http://127.0.0.1:55555", None, REQUEST).unwrap());
+    let (http, seen) = mock(
+        "fixture",
+        vec![
+            (200, "", CAPS),
+            (202, "", RUN),
+            (401, "", ""),
+            (200, "", STOP),
+        ],
+        REQUEST,
+    )
+    .await;
+    let session = Arc::new(Session::connect(http).await.unwrap());
+    let mut run = Collection::start(&h, &q, session, job()).unwrap();
+    drive(&mut run, &mut q).await;
+    assert_eq!(run.retry_label(&q), Some("Retry status"));
+    run.retry(&h, &mut q);
+    drive(&mut run, &mut q).await;
+    assert!(run.finished() && q.rows().is_empty());
+    let requests = seen.await.unwrap();
+    assert_eq!(
+        requests.iter().filter(|r| r.starts_with("POST ")).count(),
+        1
+    );
+    assert_eq!(requests[2], requests[3]);
+}

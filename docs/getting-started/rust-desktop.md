@@ -59,3 +59,15 @@ Saving is optional. Search Kit uses Windows Credential Manager or Linux Secret S
 5. Watch per-file results. The queue submits in timestamp order and reports results in selection order. Ready means the basic format passed. Server checks can still reject invalid IDs, stale timestamps or conflicting imports. Successfully imported files remain committed if another file fails.
 
 Switching pages leaves the queue running. Settings allows cancellation of remaining imports or retry of an unconfirmed write. See the [queue contract](../architecture/import-pipeline.md#rust-session-queue).
+
+## Collect and import snapshots
+
+1. Connect a storage profile in Settings. Open Scraper with Ctrl+2 and verify the displayed destination.
+2. Select **Built-in Python** and enter an absolute path to a trusted Python executable with requests installed, then enter the cookie header. Alternatively choose **External API**, enter the HTTPS provider base URL and its separate bearer token. See the [provider guide](../api/scraper-provider.md). Changing the provider or endpoint clears the entered secret.
+3. Choose **Test connection**. The Python check imports requests in isolated mode without contacting Instagram. External discovery checks capabilities. Provider credentials last for the connection and never double as database credentials.
+4. Enter a permanent numeric subject ID, then choose **Collect and import**. Follow the displayed job ID and progress. Complete snapshots enter the shared import queue automatically, waiting for any earlier batch to settle.
+5. **Cancel collection** prevents delivery even if the provider finishes concurrently. After delivery, use Settings to manage the queue. Cancellation cannot undo a committed write.
+
+If contact is interrupted, use **Retry status** or **Retry cancellation** for the original job. **Retry import** reuses the captured snapshot. Resolve an unconfirmed write before disconnecting. Closing the app loses in-memory job state. Record the job ID before leaving if the outcome is uncertain.
+
+Disconnecting storage while collecting requests cancellation and discards late results. Reconnecting creates a new queue even for the same database. A remote job may still finish if cancellation cannot be confirmed.
