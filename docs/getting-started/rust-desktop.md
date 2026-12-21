@@ -85,3 +85,19 @@ Select a result to place it on the graph. Open Followers or Following to add the
 The gold node is the account in the inspector. Hover for its name and permanent ID. Click a node to inspect it. Drag the canvas to pan, scroll over a point to zoom there, or use the zoom buttons. Fit frames the explored users. Adding new users automatically fits the graph while keeping previously placed users fixed relative to one another.
 
 Searching again retains the explored graph. After an import, use Clear and rebuild the view to discard earlier edges. Disconnecting also clears the graph.
+
+### Inspect time and changes
+
+In Display, select a user, enter a Unix timestamp in milliseconds, choose Apply time and then open Followers or Following. The active time above the graph applies to every page and further expansion. A follow is visible from its start up to, but excluding, its end. Search and names reflect the current user directory. Choose Explore to reset the graph to current relationships.
+
+Latest follower changes shows gains and losses between the selected account's two most recent snapshots, independently of the graph time. Click a name to inspect it. These lists do not add historical edges to the graph.
+
+### Compare two accounts
+
+Choose Pin for comparison for the first account. Search for a second account, inspect it and pin it too. The permanent IDs appear in pin order. Click a pin to remove it. Choose Followers to compare incoming lists or Following to compare outgoing lists.
+
+- Union includes users in either list.
+- Intersection includes users in both lists.
+- First minus second includes users only in the first list. Reverse the pins to reverse the subtraction.
+
+Comparisons use current relationships. Each page replaces the graph with the two pinned accounts, up to 25 matches and the actual directed edges returned by the service. Two isolated pins can mean no matches. Check the result list for errors. Select a node or row to inspect it, then choose Explore to expand it or resume searching. Clear in Explore mode also removes pins.

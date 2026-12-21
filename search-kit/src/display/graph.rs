@@ -121,6 +121,23 @@ impl Graph {
         }
     }
 
+    pub(super) fn set_page(&mut self, roots: &[User], page: &search_kit::api::GraphPage) {
+        *self = Self::default();
+        for user in roots.iter().chain(&page.page.items) {
+            self.add(user, None);
+        }
+        for edge in &page.edges {
+            if let (Some(&a), Some(&b)) = (
+                self.ids.get(&edge.follower_id),
+                self.ids.get(&edge.followed_id),
+            ) {
+                if a != b {
+                    self.edges.insert((a, b));
+                }
+            }
+        }
+    }
+
     fn advance(&mut self, ctx: &egui::Context, runtime: &Handle) {
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
@@ -261,6 +278,28 @@ mod tests {
     use super::super::Display;
     use super::*;
     use egui::{CentralPanel, Context, Event, PointerButton, RawInput};
+
+    #[test]
+    fn set_pages_replace_edges_and_never_infer_a_cross_product() {
+        let mut graph = Graph::default();
+        let steps: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../../backend/examples/compatibility/scenario.json"
+        ))
+        .unwrap();
+        let roots =
+            super::super::tests::page(&["12345678901234567890", "33333333333333333333"]).items;
+        for (step, expected) in [(16, 3), (17, 0), (18, 2)] {
+            let page: search_kit::api::GraphPage =
+                serde_json::from_value(steps[step]["expected"].clone()).unwrap();
+            graph.set_page(&roots, &page);
+            assert_eq!(graph.edges.len(), expected);
+            for edge in page.edges {
+                assert!(graph
+                    .edges
+                    .contains(&(graph.ids[&edge.follower_id], graph.ids[&edge.followed_id])));
+            }
+        }
+    }
 
     fn user(id: usize) -> User {
         User {

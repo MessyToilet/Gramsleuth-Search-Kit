@@ -1,6 +1,7 @@
 //! Session-local Display. Each read owns its reply channel, so replacing a
 //! request also discards completed replies that the frame loop hasn't read.
 mod graph;
+mod scope;
 use eframe::egui::{self, Key, Modifiers, Ui};
 use search_kit::api::{Client, Direction, Page, Pagination, Pending, Response, User};
 use std::time::Duration;
@@ -128,6 +129,7 @@ pub struct Display {
     direction: Option<Direction>,
     related: Results,
     graph: graph::Graph,
+    scope: scope::Scope,
 }
 
 impl Display {
@@ -139,6 +141,7 @@ impl Display {
         offset: u64,
         debounce: bool,
     ) {
+        self.scope.changes = Default::default();
         self.selected = None;
         self.related = Results::default();
         self.direction = None;
@@ -159,7 +162,10 @@ impl Display {
     }
 
     fn inspect(&mut self, user: User) {
-        self.graph.add(&user, None);
+        self.scope.changes = Default::default();
+        if self.scope.comparison.is_none() {
+            self.graph.add(&user, None);
+        }
         self.selected = Some(user);
         self.related = Results::default();
         self.direction = None;
@@ -176,6 +182,10 @@ impl Display {
             "First seen {}  Â·  Last seen {}",
             user.first_seen_at, user.last_seen_at
         ));
+        if self.scope.comparison.is_some() {
+            ui.weak("Choose Explore to browse relationships for this account.");
+            return;
+        }
         let mut load = None;
         ui.horizontal(|ui| {
             for (label, direction) in [
@@ -190,6 +200,19 @@ impl Display {
                 }
             }
         });
+        if ui.button("Latest follower changes").clicked() {
+            self.direction = None;
+            self.related = Results::default();
+            self.scope
+                .changes
+                .load(ui.ctx(), runtime, client.clone(), user.id.clone());
+        }
+        if load.is_some() {
+            self.scope.changes = Default::default();
+        } else if let Some(choice) = self.scope.changes.show(ui) {
+            self.inspect(choice);
+            return;
+        }
         let reading = self.related.pending.is_some();
         self.related.poll();
         if reading {
@@ -207,9 +230,10 @@ impl Display {
             self.direction = Some(direction);
             let id = user.id.clone();
             let client = client.clone();
+            let at = self.scope.at;
             self.related.read(ui.ctx(), runtime, async move {
                 client
-                    .relationships(&id, direction, None, Pagination { limit: 25, offset })
+                    .relationships(&id, direction, at, Pagination { limit: 25, offset })
                     .await
             });
         }
@@ -217,6 +241,35 @@ impl Display {
 
     pub fn show(&mut self, ui: &mut Ui, client: &Client, runtime: &Handle) {
         ui.add_space(8.);
+        self.scope_controls(ui, client, runtime);
+        let comparing = self.scope.comparison.is_some();
+        ui.add_enabled_ui(!comparing, |ui| self.search_bar(ui, client, runtime));
+        ui.separator();
+        if let Some(choice) = self.graph.show(ui, runtime, self.selected.as_ref()) {
+            self.inspect(choice);
+        }
+        ui.columns(2, |cols| {
+            if comparing {
+                self.comparison_rows(&mut cols[0], client, runtime);
+            } else {
+                cols[0].strong("Matches");
+                let (choice, offset) = self.hits.show(&mut cols[0], self.keep_focus);
+                if let Some(user) = choice {
+                    self.inspect(user);
+                }
+                if let Some(offset) = offset {
+                    self.search(cols[0].ctx(), client, runtime, offset, false);
+                }
+            }
+            self.inspector(&mut cols[1], client, runtime);
+        });
+    }
+
+    fn search_bar(&mut self, ui: &mut Ui, client: &Client, runtime: &Handle) {
+        if !ui.is_enabled() {
+            ui.weak("Choose Explore to return to search.");
+            return;
+        }
         let field = ui.make_persistent_id("user search");
         // egui can move focus to a row before the text field has locked
         // vertical arrows on its first focused frame.
@@ -267,24 +320,6 @@ impl Display {
         if let Some(user) = key.and_then(|k| self.hits.key(k)) {
             self.inspect(user);
         }
-        ui.separator();
-        if let Some(choice) = self.graph.show(ui, runtime, self.selected.as_ref()) {
-            self.inspect(choice);
-        }
-        ui.columns(2, |cols| {
-            cols[0].strong("Matches");
-            let (choice, offset) = self.hits.show(
-                &mut cols[0],
-                matches!(key, Some(Key::ArrowUp | Key::ArrowDown)),
-            );
-            if let Some(user) = choice {
-                self.inspect(user);
-            }
-            if let Some(offset) = offset {
-                self.search(cols[0].ctx(), client, runtime, offset, false);
-            }
-            self.inspector(&mut cols[1], client, runtime);
-        });
     }
 }
 
@@ -295,7 +330,7 @@ mod tests {
         api::{Reply, Snapshot},
         local::Launch,
     };
-    fn page(ids: &[&str]) -> Page<User> {
+    pub(super) fn page(ids: &[&str]) -> Page<User> {
         Page {
             items: ids
                 .iter()
