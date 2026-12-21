@@ -1,0 +1,46 @@
+name: Rust Search Kit
+
+on:
+  push:
+    branches: [main, refactor/rust-search-kit]
+    paths:
+      - "search-kit/**"
+      - ".github/workflows/rust-search-kit.yml"
+  pull_request:
+    paths:
+      - "search-kit/**"
+      - ".github/workflows/rust-search-kit.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-search-kit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: search-kit
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Linux graphics dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libwayland-dev libxkbcommon-dev libx11-dev libgl1-mesa-dev
+      - name: Activate rust-toolchain.toml
+        run: rustc --version
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked
