@@ -1,5 +1,6 @@
 mod desktop;
 mod shell;
+mod uploads;
 
 use eframe::egui;
 use shell::{Diagnostics, Shell};
@@ -8,6 +9,7 @@ use shell::{Diagnostics, Shell};
 trait Service {
     fn diagnostics(&self) -> Diagnostics;
     fn poll(&mut self, _ctx: &egui::Context) {}
+    fn datasets(&mut self, _ui: &mut egui::Ui) {}
     fn settings(&mut self, _ui: &mut egui::Ui) {}
 }
 
@@ -20,9 +22,12 @@ struct App<S> {
 impl<S: Service> App<S> {
     fn render(&mut self, ctx: &egui::Context) {
         self.service.poll(ctx);
-        self.shell.show(ctx, self.service.diagnostics(), |ui| {
-            self.service.settings(ui)
-        });
+        self.shell
+            .show(ctx, self.service.diagnostics(), |page, ui| match page {
+                shell::Page::Settings => self.service.settings(ui),
+                shell::Page::Datasets => self.service.datasets(ui),
+                _ => {}
+            });
     }
 }
 
@@ -76,6 +81,7 @@ mod tests {
         assert_eq!(app.shell.page, Page::Display);
         for (key, page, provider) in [
             (Key::Num2, Page::Scraper, None),
+            (Key::Num4, Page::Datasets, None),
             (Key::Num3, Page::Settings, Some("SQLite")),
             (Key::Num1, Page::Display, None),
         ] {

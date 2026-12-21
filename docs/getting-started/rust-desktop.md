@@ -19,6 +19,7 @@ The application starts on Display with a Disconnected indicator. It does not ope
 | Display | Ctrl+1 |
 | Scraper | Ctrl+2 |
 | Settings | Ctrl+3 |
+| Datasets | Ctrl+4 |
 | Quit | Ctrl+Q |
 
 The rail shows the active page. Click a page or use the shortcuts. From either disconnected work view, View connection settings opens Settings. The service indicator stays visible when switching pages.
@@ -48,3 +49,13 @@ Configure the TypeScript backend with GRAMSLEUTH_DATABASE_PROVIDER=postgresql, D
 In Settings, disconnect any active session and choose External PostgreSQL. Enter the HTTPS origin such as https://api.example.org and the API key. Choose Connect PostgreSQL. Search Kit verifies the anonymous challenge, provider readiness and authenticated import state before displaying the active destination. Redirects, invalid TLS, an unexpected provider or invalid credentials leave the app disconnected.
 
 Saving is optional. Search Kit uses Windows Credential Manager or Linux Secret Service under Gramsleuth.SearchKit, keyed by canonical origin including nondefault ports. Gramsleuth/profiles.json beneath the local configuration directory contains only saved origins. Restart disconnected, select a saved origin and leave the key blank to use its stored credential. To replace it, enter a new key and enable saving. To remove it, delete its entry in the OS store and remove its origin from the JSON list while the app is closed. If the store is unavailable, clear the save checkbox and supply the key for one session. No plaintext fallback exists.
+
+## Preview and import datasets
+
+1. Connect in Settings. Open Datasets with Ctrl+4 and verify the SQLite file path or PostgreSQL service origin.
+2. Choose files or drop one or more v1 JSON files onto Datasets. Try [the example snapshot](../../backend/examples/snapshot.example.json) in a disposable database. Linux file selection uses an XDG desktop portal.
+3. Check the subject ID, following and follower counts, import ID and status for each file. Preview reads files locally. Missing, empty, malformed, incomplete, duplicate-path and oversized files are skipped. Each file may contain up to 5 MiB. The preview retains all ready snapshots in memory, so split large collections into smaller batches.
+4. Click **Import ready files** to send the captured snapshots. Selecting a new batch replaces the preview. Choose **Clear list** to discard it. Disconnecting also clears the list. Reselect files to pick up changes made since preview.
+5. Watch per-file results. The queue submits in timestamp order and reports results in selection order. Ready means the basic format passed. Server checks can still reject invalid IDs, stale timestamps or conflicting imports. Successfully imported files remain committed if another file fails.
+
+Switching pages leaves the queue running. Settings allows cancellation of remaining imports or retry of an unconfirmed write. See the [queue contract](../architecture/import-pipeline.md#rust-session-queue).

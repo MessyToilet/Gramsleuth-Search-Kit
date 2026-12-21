@@ -120,6 +120,7 @@ impl Form {
 }
 
 pub struct Desktop {
+    uploads: crate::uploads::Uploads,
     imports: Option<Queue>,
     active: Option<Reply<Session>>,
     starting: Option<Pending<Session>>,
@@ -138,6 +139,7 @@ impl Desktop {
             Err(e) => message = e.to_string(),
         }
         Ok(Self {
+            uploads: Default::default(),
             imports: None,
             active: None,
             starting: None,
@@ -156,6 +158,7 @@ impl Desktop {
         if self.imports.as_ref().is_some_and(Queue::busy) {
             return;
         }
+        self.uploads = Default::default();
         self.imports = None;
         self.message.clear();
         if let Some(Reply {
@@ -187,6 +190,9 @@ impl Service for Desktop {
         if self.imports.as_mut().is_some_and(Queue::poll) {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
+        if let Some(queue) = &self.imports {
+            self.uploads.poll(queue);
+        }
         if let Some(result) = self.starting.as_mut().and_then(Pending::try_take) {
             self.starting = None;
             match result {
@@ -215,6 +221,7 @@ impl Service for Desktop {
         }) = &mut self.active
         {
             if !local.running() {
+                self.uploads = Default::default();
                 self.imports = None;
                 self.active = None;
                 self.message = "Local service exited. Reconnect to reopen the database.".into();
@@ -232,6 +239,16 @@ impl Service for Desktop {
                 request_id: Some(r.request_id.clone()),
             })
             .unwrap_or_default()
+    }
+
+    fn datasets(&mut self, ui: &mut egui::Ui) {
+        if let (Some(queue), Some(active)) = (&mut self.imports, &self.active) {
+            let target = match &active.data {
+                Session::Local(_) => format!("SQLite   {}", self.form.path),
+                external => external.label(),
+            };
+            self.uploads.show(ui, queue, self.runtime.handle(), target);
+        }
     }
 
     fn settings(&mut self, ui: &mut egui::Ui) {

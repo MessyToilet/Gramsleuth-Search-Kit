@@ -28,13 +28,15 @@ pub enum Page {
     Display,
     Scraper,
     Settings,
+    Datasets,
 }
 
 impl Page {
-    const ALL: [(Self, Key); 3] = [
+    const ALL: [(Self, Key); 4] = [
         (Self::Display, Key::Num1),
         (Self::Scraper, Key::Num2),
         (Self::Settings, Key::Num3),
+        (Self::Datasets, Key::Num4),
     ];
 
     fn title(self) -> &'static str {
@@ -42,6 +44,7 @@ impl Page {
             Self::Display => "Display",
             Self::Scraper => "Scraper",
             Self::Settings => "Settings",
+            Self::Datasets => "Datasets",
         }
     }
 }
@@ -57,7 +60,7 @@ impl Shell {
         &mut self,
         ctx: &egui::Context,
         diagnostics: Diagnostics,
-        settings: impl FnOnce(&mut egui::Ui),
+        content: impl FnOnce(Page, &mut egui::Ui),
     ) {
         self.diagnostics = diagnostics;
         let quit = ctx.input_mut(|input| {
@@ -122,9 +125,14 @@ impl Shell {
                 Page::Settings => {
                     ui.heading("Data service");
                     ui.label(self.diagnostics.label());
-                    settings(ui);
+                }
+                Page::Datasets => {
+                    if self.diagnostics.provider.is_none() {
+                        ui.label("Connect a destination to preview snapshots.");
+                    }
                 }
             }
+            content(self.page, ui);
             if self.page != Page::Settings && self.diagnostics.provider.is_none() {
                 ui.add_space(12.);
                 if ui.button("View connection settings").clicked() {
