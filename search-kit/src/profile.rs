@@ -73,7 +73,7 @@ fn credential(_: &str, _: Option<String>) -> Result<String, Error> {
     Err(Error::Credentials)
 }
 
-async fn verify(client: Client) -> Response<Client> {
+pub async fn verify(client: Client) -> Response<Client> {
     if client.ready().await?.data.provider != Provider::Postgresql {
         return Err(Error::Configuration);
     }

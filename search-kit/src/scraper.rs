@@ -30,6 +30,13 @@ pub struct Scraper {
 }
 
 async fn builtin(python: PathBuf, cookie: String) -> Result<Session, Error> {
+    #[cfg(feature = "bundled")]
+    let script = std::env::current_exe()
+        .map_err(|_| Error::Unavailable)?
+        .parent()
+        .ok_or(Error::Unavailable)?
+        .join("resources/bot/search_kit.py");
+    #[cfg(not(feature = "bundled"))]
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bot/search_kit.py");
     if !python.is_absolute() || !script.is_file() {
         return Err(Error::Unavailable);

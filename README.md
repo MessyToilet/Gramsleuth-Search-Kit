@@ -1,5 +1,7 @@
 # Gramsleuth Search Kit
 
+**Rust desktop** — [Install the portable client](docs/getting-started/portable.md) or [run from source](docs/getting-started/rust-desktop.md).
+
 Gramsleuth imports complete Instagram follower and following snapshots into
 either local SQLite or managed PostgreSQL. It stores directed relationships,
 retains follow/unfollow history, and supports search, historical queries, and

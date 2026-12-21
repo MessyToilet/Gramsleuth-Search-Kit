@@ -15,6 +15,26 @@ pub struct Launch {
 }
 
 impl Launch {
+    /// A distributed app must never run a PATH or build-machine fallback.
+    pub fn desktop(database: PathBuf) -> Result<Self, Error> {
+        #[cfg(feature = "bundled")]
+        {
+            let root = std::env::current_exe()
+                .map_err(|_| Error::Configuration)?
+                .parent()
+                .ok_or(Error::Configuration)?
+                .join("resources");
+            Ok(Self {
+                node: root.join(if cfg!(windows) { "node.exe" } else { "node" }),
+                script: root.join("backend/dist/http/desktop.js"),
+                database,
+                port: None,
+            })
+        }
+        #[cfg(not(feature = "bundled"))]
+        Ok(Self::development(database))
+    }
+
     pub fn development(database: PathBuf) -> Self {
         Self {
             node: "node".into(),

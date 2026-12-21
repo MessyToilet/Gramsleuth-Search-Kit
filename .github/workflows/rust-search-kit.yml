@@ -58,3 +58,17 @@ jobs:
         working-directory: backend
       - run: cargo test --locked --lib local_lifecycle -- --ignored
       - run: cargo build --locked
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Smoke-test a relocated desktop package
+        working-directory: .
+        shell: bash
+        run: |
+          set -eu
+          python -m venv build/collector
+          py=build/collector/bin/python
+          if [[ "$RUNNER_OS" == Windows ]]; then py=build/collector/Scripts/python.exe; fi
+          "$py" -m pip install -r search-kit/packaging/requirements.txt
+          node search-kit/packaging/build.mjs build/portable
+          node search-kit/packaging/smoke.mjs build/portable "$py"

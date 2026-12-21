@@ -1,5 +1,7 @@
 # Gramsleuth Docs — Index
 
+[Portable release and recovery](getting-started/portable.md)
+
 **Canonical documentation for Gramsleuth Search Kit.** Every setup instruction, architecture decision, and operator manual lives here. `README.md` at root is a router only.
 
 > **Rule:** Any PR that changes `desktop/src/**`, `backend/src/**`, `frontend/src/**`, or `bot/**` must update the relevant doc below or add label `docs: no-change` with justification. CI enforces `markdownlint` + `lychee` + CODEOWNER review.

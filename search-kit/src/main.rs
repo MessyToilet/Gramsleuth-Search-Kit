@@ -43,6 +43,19 @@ impl<S: Service> eframe::App for App<S> {
 }
 
 fn main() -> eframe::Result {
+    #[cfg(feature = "bundled")]
+    if let Some(mode) = std::env::args_os().nth(1) {
+        if mode == "--check-local" || mode == "--check-external" {
+            let result = tokio::runtime::Runtime::new()
+                .expect("runtime")
+                .block_on(check_install(mode == "--check-local"));
+            if let Err(error) = result {
+                eprintln!("Installation check failed: {error}");
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_min_inner_size([960., 640.])
@@ -60,6 +73,55 @@ fn main() -> eframe::Result {
             }))
         }),
     )
+}
+
+/// Headless release check. Accept only a temporary local database or a
+/// loopback test server with a fixed synthetic key. Never access saved profiles.
+#[cfg(feature = "bundled")]
+async fn check_install(local: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use search_kit::{
+        api::Client,
+        ingestion::{Queue, Status},
+        local::Launch,
+        preview::Preview,
+    };
+    use std::time::Duration;
+    let arg = std::env::args_os().nth(2).ok_or("missing check argument")?;
+    if !local {
+        let port = arg.to_str().ok_or("port")?.parse::<u16>()?;
+        let client = Client::new(
+            &format!("http://127.0.0.1:{port}"),
+            Some("package-check"),
+            Duration::from_secs(5),
+        )?;
+        search_kit::profile::verify(client).await?;
+        return Ok(());
+    }
+    let temp = tempfile::tempdir()?;
+    let service = Launch::desktop(temp.path().join("smoke.db"))?
+        .start()
+        .await?
+        .data;
+    let batch = Preview::read(vec![arg.into()]).snapshots;
+    let id = batch.first().ok_or("invalid file")?.subject.id.clone();
+    let mut queue = Queue::new(service.client.clone());
+    if !queue.start(&tokio::runtime::Handle::current(), batch) {
+        return Err("queue rejected upload".into());
+    }
+    tokio::time::timeout(Duration::from_secs(35), async {
+        while queue.busy() && !queue.needs_retry() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            queue.poll();
+        }
+    })
+    .await?;
+    if !matches!(queue.rows()[0].status, Status::Done(_))
+        || service.client.user(&id).await?.data.id != id
+    {
+        return Err("upload mismatch".into());
+    }
+    service.stop().await?;
+    Ok(())
 }
 
 #[cfg(test)]

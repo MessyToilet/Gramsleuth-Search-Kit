@@ -1,5 +1,7 @@
 # Import snapshots
 
+In the [portable client](../getting-started/portable.md), open Settings and choose a writable SQLite path or an authenticated service. Open Datasets, preview files and confirm only after checking the active destination. Python is optional.
+
 Use the ingestion queue to import one or more complete schema-version-1 snapshot JSON files into
 the active database connection.
 

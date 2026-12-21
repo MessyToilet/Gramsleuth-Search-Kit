@@ -40,7 +40,7 @@ cargo run --locked
 
 Open Settings with Ctrl+3. Enter an absolute path in a writable directory, for example a new search-kit.sqlite in your local data folder. Choose Connect SQLite. Parent directories and the database are created if missing. Connecting runs backend migrations. Use a copy of existing data and avoid legacy Qt files until compatibility is verified.
 
-The shell shows SQLite and the authenticated request ID when ready. Disconnect stops the owned Node process. Reconnect after a crash using the same file. The development build uses the backend beside the source workspace. Packaging will supply a runtime and script path. No network service, Python, Redis or .env file is required for local use.
+The shell shows SQLite and the authenticated request ID when ready. Disconnect stops the owned Node process. Reconnect after a crash using the same file. The development build uses the backend beside the source workspace. The [portable package](portable.md) resolves Node and the service beside the executable. No network service, Python, Redis or .env file is required for local use.
 
 ## Connect an existing PostgreSQL service
 

@@ -109,7 +109,7 @@ impl Form {
                     },
                 })
             } else {
-                let reply = Launch::development(path.into()).start().await?;
+                let reply = Launch::desktop(path.into())?.start().await?;
                 Ok(Reply {
                     request_id: reply.request_id,
                     data: Session::Local(Box::new(reply.data)),

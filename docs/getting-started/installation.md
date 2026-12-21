@@ -1,5 +1,7 @@
 # Installation — Prerequisites
 
+For the Rust client, use the [portable package](portable.md) or [developer quickstart](rust-desktop.md).
+
 This is the authoritative prerequisite list for building the Qt desktop client
 on Windows. The existing web and crawler services have separate runtime needs.
 
