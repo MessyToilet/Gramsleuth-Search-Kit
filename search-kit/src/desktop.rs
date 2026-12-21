@@ -2,6 +2,7 @@ use crate::{shell::Diagnostics, Service};
 use eframe::egui;
 use search_kit::{
     api::{Client, Pending, Reply, Response},
+    ingestion::Queue,
     local::{Launch, Local},
     profile,
 };
@@ -119,6 +120,7 @@ impl Form {
 }
 
 pub struct Desktop {
+    imports: Option<Queue>,
     active: Option<Reply<Session>>,
     starting: Option<Pending<Session>>,
     stopping: Option<Pending<()>>,
@@ -136,6 +138,7 @@ impl Desktop {
             Err(e) => message = e.to_string(),
         }
         Ok(Self {
+            imports: None,
             active: None,
             starting: None,
             stopping: None,
@@ -150,6 +153,10 @@ impl Desktop {
     }
 
     fn disconnect(&mut self, ctx: egui::Context) {
+        if self.imports.as_ref().is_some_and(Queue::busy) {
+            return;
+        }
+        self.imports = None;
         self.message.clear();
         if let Some(Reply {
             data: Session::Local(local),
@@ -177,6 +184,9 @@ impl Desktop {
 
 impl Service for Desktop {
     fn poll(&mut self, ctx: &egui::Context) {
+        if self.imports.as_mut().is_some_and(Queue::poll) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
         if let Some(result) = self.starting.as_mut().and_then(Pending::try_take) {
             self.starting = None;
             match result {
@@ -186,6 +196,7 @@ impl Service for Desktop {
                             self.form.saved.push(endpoint.clone());
                         }
                     }
+                    self.imports = Some(Queue::new(reply.data.client().clone()));
                     self.active = Some(reply);
                     self.message.clear();
                 }
@@ -204,6 +215,7 @@ impl Service for Desktop {
         }) = &mut self.active
         {
             if !local.running() {
+                self.imports = None;
                 self.active = None;
                 self.message = "Local service exited. Reconnect to reopen the database.".into();
             } else {
@@ -225,7 +237,19 @@ impl Service for Desktop {
     fn settings(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         if self.client().is_some() {
-            if ui.button("Disconnect").clicked() {
+            if let Some(queue) = self.imports.as_mut().filter(|q| q.busy()) {
+                if queue.needs_retry() {
+                    ui.label("Import outcome unknown. Retry the original snapshot to resolve it.");
+                    if ui.button("Retry unconfirmed import").clicked() {
+                        queue.retry(self.runtime.handle());
+                    }
+                } else {
+                    ui.label("Waiting for imports to settle before disconnecting.");
+                    if ui.button("Cancel remaining imports").clicked() {
+                        queue.cancel();
+                    }
+                }
+            } else if ui.button("Disconnect").clicked() {
                 self.disconnect(ctx);
             }
         } else if self.starting.is_none() && self.stopping.is_none() && self.form.show(ui) {

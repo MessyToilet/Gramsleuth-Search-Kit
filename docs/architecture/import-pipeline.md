@@ -61,3 +61,11 @@ follow periods, import audit rows, and state in one locked PostgreSQL transactio
 `period_id`, and resets the identity sequence to the transferred maximum. Any failure rolls back the
 entire target transaction.
 
+
+## Rust session queue
+
+Each active desktop session owns one [queue](../../search-kit/src/ingestion.rs) bound to that service client. File and provider adapters submit complete v1 batches. The worker sorts by timestamp, then import ID, preserving original positions for ties and per-source results. Each snapshot has its own transaction. A rejected snapshot leaves earlier commits intact. Subsequent valid snapshots can advance the watermark beyond a rejected item.
+
+The desktop rejects incomplete lists and serialized bodies over 5 MiB before transport. The server applies the full validator and its own body limit. Before each POST to /api/v1/snapshots, the worker reads /api/v1/import-state. A timestamp at or below the watermark still requires a server decision because a matching import ID and payload can replay. Only a replay counts as success behind the watermark.
+
+When an acknowledgement is lost, the worker checks state again and retries the original body once. If the outcome remains unknown, later work and profile switching pause. Restore service access and use **Retry unconfirmed import** in Settings. Cancellation skips remaining work and never rolls back accepted snapshots. While a write is unresolved, retrying can complete that write. Queue state lives in memory. After a process exit, submit the original unchanged batch to the same database to reconcile results.
