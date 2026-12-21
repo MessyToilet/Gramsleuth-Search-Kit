@@ -102,6 +102,10 @@ def build_headers(cookie_header: str, user_agent: str) -> dict[str, str]:
     return headers
 
 
+class RelationshipRateLimit(requests.HTTPError):
+    """Only include non-sensitive collection progress in the message."""
+
+
 class WebCookieClient:
     """Authenticated web collector with injectable transport and pacing."""
 
@@ -187,13 +191,19 @@ class WebCookieClient:
         max_id: str | None = None
         seen_cursors: set[str] = set()
 
+        page = 0
         while True:
+            page += 1
             params: dict[str, str | int] = {"count": 200}
             if max_id is not None:
                 params["max_id"] = max_id
 
             url = f"{self._base_url}/{subject_id}/{relationship}/"
             response = self._get(url, params=params)
+            if response.status_code == 429:
+                raise RelationshipRateLimit(
+                    f"HTTP 429 fetching {relationship} page {page}", response=response
+                )
             response.raise_for_status()
             data = response.json()
             if (

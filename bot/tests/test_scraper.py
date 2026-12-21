@@ -26,6 +26,28 @@ class ScraperTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "900 seconds"):
             main()
 
+    @patch("sys.argv", ["bot.scraper", "123"])
+    @patch("bot.scraper.client.requests.Session")
+    @patch("bot.scraper.scrape.save_json")
+    def test_cli_identifies_limited_page_without_retry_or_partial_save(self, save, session):
+        from requests import Response
+        from bot.scraper.__main__ import main
+
+        limited = Response()
+        limited.status_code = 429
+        limited.url = "https://example.org/?secret=private"
+        first = Mock(status_code=200)
+        first.json.return_value = {"users": [], "next_max_id": "private"}
+        get = session.return_value.get
+        get.side_effect = [first, limited]
+        with patch("bot.scraper.scrape.WebCookieClient", return_value=WebCookieClient(page_delay_seconds=0)):
+            with self.assertRaises(SystemExit) as stopped:
+                main()
+        self.assertIn("following page 2", str(stopped.exception))
+        self.assertNotIn("private", str(stopped.exception))
+        self.assertEqual(get.call_count, 2)
+        save.assert_not_called()
+
     def test_web_client_reuses_session_and_applies_proxy(self):
         following = Mock()
         following.raise_for_status.return_value = None

@@ -3,6 +3,7 @@ from pathlib import Path
 
 from requests import HTTPError
 
+from .client import RelationshipRateLimit
 from .scrape import scrape
 
 
@@ -27,7 +28,8 @@ def main():
             advice = f"Retry after {delay}."
         else:
             advice = "No retry time supplied. Pause requests and try again later."
-        sys.exit(f"Instagram rate limit (HTTP 429). {advice} No snapshot saved or uploaded.")
+        detail = str(error) if isinstance(error, RelationshipRateLimit) else "HTTP 429"
+        sys.exit(f"Instagram rate limit ({detail}). {advice} No snapshot saved or uploaded.")
 
 
 if __name__ == "__main__":
