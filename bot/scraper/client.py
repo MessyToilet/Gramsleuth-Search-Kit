@@ -230,7 +230,7 @@ class WebCookieClient:
 
     def collect(self, user_id: str) -> CollectedBundle:
         subject_id = normalize_id(user_id, "user_id")
-        subject = self.fetch_user(subject_id)
+        subject: SnapshotUser = {"id": subject_id, "username": None, "name": None}
         following = self.fetch_following(subject_id)
         followers = self.fetch_followers(subject_id)
         return {

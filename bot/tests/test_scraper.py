@@ -10,12 +10,23 @@ from bot.scraper.scrape import build_snapshot, collect, scrape
 
 
 class ScraperTests(unittest.TestCase):
+    @patch("sys.argv", ["bot.scraper", "123"])
+    @patch("bot.scraper.__main__.scrape")
+    def test_cli_stops_on_rate_limit(self, run):
+        from requests import HTTPError, Response
+        from bot.scraper.__main__ import main
+
+        response = Response()
+        response.status_code = 429
+        run.side_effect = HTTPError(response=response)
+        with self.assertRaisesRegex(SystemExit, "No retry time supplied"):
+            main()
+        run.assert_called_once_with("123")
+        response.headers["Retry-After"] = "900"
+        with self.assertRaisesRegex(SystemExit, "900 seconds"):
+            main()
+
     def test_web_client_reuses_session_and_applies_proxy(self):
-        profile = Mock()
-        profile.raise_for_status.return_value = None
-        profile.json.return_value = {
-            "user": {"pk": "1", "username": "subject", "full_name": "Subject"}
-        }
         following = Mock()
         following.raise_for_status.return_value = None
         following.json.return_value = {
@@ -27,7 +38,7 @@ class ScraperTests(unittest.TestCase):
             "users": [{"pk": "3", "username": "b", "full_name": "B"}]
         }
         session = Mock()
-        session.get.side_effect = [profile, following, followers]
+        session.get.side_effect = [following, followers]
 
         client = WebCookieClient(
             cookie_header="csrftoken=csrf-value; sessionid=secret",
@@ -39,7 +50,9 @@ class ScraperTests(unittest.TestCase):
         )
         bundle = client.collect("1")
 
-        self.assertEqual(session.get.call_count, 3)
+        self.assertEqual(session.get.call_count, 2)
+        self.assertTrue(session.get.call_args_list[0].args[0].endswith("/1/following/"))
+        self.assertTrue(session.get.call_args_list[1].args[0].endswith("/1/followers/"))
         self.assertEqual(bundle["subject"]["id"], "1")
         self.assertEqual(bundle["following"]["users"][0]["id"], "2")
         self.assertEqual(bundle["followers"]["users"][0]["id"], "3")
@@ -161,17 +174,12 @@ class ScraperTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_snapshot(subject, {"complete": False, "users": []}, complete, 10)
 
-    @patch("bot.scraper.scrape.fetch_followers")
-    @patch("bot.scraper.scrape.fetch_following")
-    @patch("bot.scraper.scrape.fetch_user")
+    @patch.object(WebCookieClient, "fetch_followers")
+    @patch.object(WebCookieClient, "fetch_following")
+    @patch.object(WebCookieClient, "fetch_user", side_effect=AssertionError("unexpected lookup"))
     def test_scrape_writes_one_importable_snapshot(
         self, fetch_user_mock, fetch_following_mock, fetch_followers_mock
     ):
-        fetch_user_mock.return_value = {
-            "id": "12345678901234567890",
-            "username": "subject",
-            "name": "Subject Name",
-        }
         fetch_following_mock.return_value = {
             "complete": True,
             "users": [{"id": "2", "username": "a", "name": "A"}],
@@ -186,6 +194,9 @@ class ScraperTests(unittest.TestCase):
             snapshot = scrape("12345678901234567890", output_dir)
             files = list(output_dir.glob("*.json"))
 
+            fetch_user_mock.assert_not_called()
+            self.assertIsNone(snapshot["subject"]["username"])
+            self.assertIsNone(snapshot["subject"]["name"])
             self.assertEqual(len(files), 1)
             self.assertEqual(json.loads(files[0].read_text(encoding="utf-8")), snapshot)
             self.assertEqual(

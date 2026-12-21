@@ -1,6 +1,8 @@
 import sys
 from pathlib import Path
 
+from requests import HTTPError
+
 from .scrape import scrape
 
 
@@ -10,10 +12,22 @@ def main():
         sys.exit(1)
 
     user_id = sys.argv[1]
-    if len(sys.argv) == 3:
-        scrape(user_id, Path(sys.argv[2]))
-    else:
-        scrape(user_id)
+    try:
+        if len(sys.argv) == 3:
+            scrape(user_id, Path(sys.argv[2]))
+        else:
+            scrape(user_id)
+    except HTTPError as error:
+        if error.response is None or error.response.status_code != 429:
+            raise
+        delay = error.response.headers.get("Retry-After", "").strip()
+        if delay.isdecimal():
+            advice = f"Wait at least {delay} seconds before retrying."
+        elif delay:
+            advice = f"Retry after {delay}."
+        else:
+            advice = "No retry time supplied. Pause requests and try again later."
+        sys.exit(f"Instagram rate limit (HTTP 429). {advice} No snapshot saved or uploaded.")
 
 
 if __name__ == "__main__":

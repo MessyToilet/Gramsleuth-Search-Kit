@@ -7,8 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from . import DATA_DIR
-from .client import CollectedBundle, InstagramCollector, normalize_id
-from .fetch import fetch_followers, fetch_following, fetch_user
+from .client import CollectedBundle, InstagramCollector, WebCookieClient, normalize_id
 
 
 def _validate_collected_bundle(
@@ -34,17 +33,9 @@ def collect(
 ) -> CollectedBundle:
     """Collect both complete directions without assigning snapshot identity."""
     subject_id = normalize_id(user_id, "user_id")
-    if collector is not None:
-        return _validate_collected_bundle(collector.collect(subject_id), subject_id)
-
-    return _validate_collected_bundle(
-        {
-            "subject": fetch_user(subject_id),
-            "following": fetch_following(subject_id),
-            "followers": fetch_followers(subject_id),
-        },
-        subject_id,
-    )
+    if collector is None:
+        collector = WebCookieClient()
+    return _validate_collected_bundle(collector.collect(subject_id), subject_id)
 
 
 def _latest_snapshot_at(output_dir: Path) -> int:
