@@ -1,5 +1,6 @@
 //! Session-local Display. Each read owns its reply channel, so replacing a
 //! request also discards completed replies that the frame loop hasn't read.
+mod graph;
 use eframe::egui::{self, Key, Modifiers, Ui};
 use search_kit::api::{Client, Direction, Page, Pagination, Pending, Response, User};
 use std::time::Duration;
@@ -126,6 +127,7 @@ pub struct Display {
     selected: Option<User>,
     direction: Option<Direction>,
     related: Results,
+    graph: graph::Graph,
 }
 
 impl Display {
@@ -157,6 +159,7 @@ impl Display {
     }
 
     fn inspect(&mut self, user: User) {
+        self.graph.add(&user, None);
         self.selected = Some(user);
         self.related = Results::default();
         self.direction = None;
@@ -187,7 +190,14 @@ impl Display {
                 }
             }
         });
+        let reading = self.related.pending.is_some();
         self.related.poll();
+        if reading {
+            if let (Some(direction), Some(page)) = (self.direction, &self.related.page) {
+                self.graph.expand(user, direction, &page.items);
+                ui.ctx().request_repaint();
+            }
+        }
         let (choice, offset) = self.related.show(ui, false);
         if let Some(choice) = choice {
             self.inspect(choice);
@@ -258,6 +268,9 @@ impl Display {
             self.inspect(user);
         }
         ui.separator();
+        if let Some(choice) = self.graph.show(ui, runtime, self.selected.as_ref()) {
+            self.inspect(choice);
+        }
         ui.columns(2, |cols| {
             cols[0].strong("Matches");
             let (choice, offset) = self.hits.show(

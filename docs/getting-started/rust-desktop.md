@@ -77,3 +77,11 @@ Disconnecting storage while collecting requests cancellation and discards late r
 Connect a destination in Settings and open Display with Ctrl+1. Press Space to focus search, then type a permanent numeric ID, @username or name prefix. The service ranks matches and returns 12 per page. If several names match, compare the permanent IDs below each result. Use Up and Down while editing, then Enter to inspect. You can also click a match.
 
 Select Followers for incoming relationships or Following for outgoing relationships. Use Previous and Next to browse 25 users at a time. Select a related user to inspect them. Choose Search to refresh after importing new data. Clear removes the query and inspector. Disconnecting clears both lists and cancels outstanding reads.
+
+### Explore relationships
+
+Select a result to place it on the graph. Open Followers or Following to add the visible page. Each arrow runs from the follower to the account they follow. Reciprocal follows appear as two parallel arrows. Browse more pages or select another node to expand from it. Only relationships you have opened are shown. An absent edge does not establish that a relationship is missing.
+
+The gold node is the account in the inspector. Hover for its name and permanent ID. Click a node to inspect it. Drag the canvas to pan, scroll over a point to zoom there, or use the zoom buttons. Fit frames the explored users. Adding new users automatically fits the graph while keeping previously placed users fixed relative to one another.
+
+Searching again retains the explored graph. After an import, use Clear and rebuild the view to discard earlier edges. Disconnecting also clears the graph.
