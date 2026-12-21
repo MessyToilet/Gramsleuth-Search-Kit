@@ -45,3 +45,11 @@ cargo build --locked
 ~~~
 
 Commit search-kit/Cargo.lock with intentional dependency changes. A stale or missing lockfile fails CI.
+
+The workflow also runs for backend changes. After building the [local backend](../getting-started/rust-desktop.md#connect-sqlite-locally), run the live test separately from search-kit.
+
+~~~sh
+cargo test --locked --lib local_lifecycle -- --ignored
+~~~
+
+This test starts isolated loopback processes against temporary SQLite files. It checks occupied ports, invalid destinations, authentication, import, shutdown, reopen, token rotation and crash recovery.

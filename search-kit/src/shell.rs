@@ -53,7 +53,12 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn show(&mut self, ctx: &egui::Context, diagnostics: Diagnostics) {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        diagnostics: Diagnostics,
+        settings: impl FnOnce(&mut egui::Ui),
+    ) {
         self.diagnostics = diagnostics;
         let quit = ctx.input_mut(|input| {
             for (page, key) in Page::ALL {
@@ -117,7 +122,7 @@ impl Shell {
                 Page::Settings => {
                     ui.heading("Data service");
                     ui.label(self.diagnostics.label());
-                    ui.weak("Connection profiles are unavailable in this shell build.");
+                    settings(ui);
                 }
             }
             if self.page != Page::Settings && self.diagnostics.provider.is_none() {

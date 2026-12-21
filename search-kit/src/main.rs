@@ -1,3 +1,4 @@
+mod desktop;
 mod shell;
 
 use eframe::egui;
@@ -6,14 +7,8 @@ use shell::{Diagnostics, Shell};
 /// Return only cached, sanitized metadata. All I/O belongs outside the frame loop.
 trait Service {
     fn diagnostics(&self) -> Diagnostics;
-}
-
-struct Offline;
-
-impl Service for Offline {
-    fn diagnostics(&self) -> Diagnostics {
-        Diagnostics::default()
-    }
+    fn poll(&mut self, _ctx: &egui::Context) {}
+    fn settings(&mut self, _ui: &mut egui::Ui) {}
 }
 
 #[derive(Default)]
@@ -24,7 +19,10 @@ struct App<S> {
 
 impl<S: Service> App<S> {
     fn render(&mut self, ctx: &egui::Context) {
-        self.shell.show(ctx, self.service.diagnostics());
+        self.service.poll(ctx);
+        self.shell.show(ctx, self.service.diagnostics(), |ui| {
+            self.service.settings(ui)
+        });
     }
 }
 
@@ -47,7 +45,7 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             shell::apply_theme(&cc.egui_ctx);
             Ok(Box::new(App {
-                service: Offline,
+                service: desktop::Desktop::new()?,
                 shell: Shell::default(),
             }))
         }),
@@ -74,7 +72,7 @@ mod tests {
         let ctx = egui::Context::default();
         shell::apply_theme(&ctx);
         let mut app = App::<MockService>::default();
-        assert_eq!(Offline.diagnostics().provider, None);
+        assert_eq!(app.service.diagnostics().provider, None);
         assert_eq!(app.shell.page, Page::Display);
         for (key, page, provider) in [
             (Key::Num2, Page::Scraper, None),
