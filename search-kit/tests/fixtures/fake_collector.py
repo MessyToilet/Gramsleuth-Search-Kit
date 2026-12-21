@@ -7,6 +7,7 @@ import types
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "bot"))
 sys.modules["requests"] = types.ModuleType("requests")
+sys.modules["requests"].HTTPError = Exception
 from search_kit import run
 
 

@@ -14,6 +14,7 @@ pub struct Builtin {
     python: PathBuf,
     script: PathBuf,
     cookie: String,
+    recovery: Option<std::sync::Arc<tempfile::TempDir>>,
     jobs: Mutex<HashMap<String, Entry>>,
 }
 
@@ -30,6 +31,7 @@ impl Builtin {
             python,
             script,
             cookie,
+            recovery: tempfile::tempdir().ok().map(std::sync::Arc::new),
             jobs: Mutex::default(),
         }
     }
@@ -38,6 +40,8 @@ impl Builtin {
         let dir = tempfile::tempdir().map_err(|_| Error::Unavailable)?;
         let mut command = Command::new(&self.python);
         command.env_clear();
+        let recovery = self.recovery.clone().ok_or(Error::Unavailable)?;
+        command.env("SEARCH_KIT_RECOVERY", recovery.path());
         #[cfg(windows)]
         {
             command.creation_flags(0x08000000); // CREATE_NO_WINDOW
@@ -107,6 +111,7 @@ impl Builtin {
             // Reap before reporting cancellation or releasing the scratch directory.
             let _ = child.kill().await;
             drop(dir);
+            drop(recovery);
             tx.send_replace(terminal);
         });
         Ok(Entry {
