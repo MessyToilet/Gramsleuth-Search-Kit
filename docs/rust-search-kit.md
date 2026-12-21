@@ -1,6 +1,6 @@
 # Rust Search Kit migration review
 
-Use the [21 issue drafts](rust-search-kit-issues.md) as the canonical backlog. Start SK-01 and SK-02 independently. The toolkit remains open pending SK-01.
+Use the [21 issues](rust-search-kit-issues.md) as the canonical backlog. Start SK-01 and SK-02 independently. Use [egui and eframe](decisions/ADR-005-rust-desktop.md) for new desktop work.
 
 ## Decisions to verify before cutover
 
