@@ -77,3 +77,29 @@ Each job owns a temporary working directory. The bridge reads subjectId and cook
 Repeated submissions reuse the same in-memory result for the lifetime of the provider. Restarting the desktop loses that cache. Generate a new random job ID per logical collection and preserve successful snapshots for import retries. Use the queue to serialize writes. The built-in adapter does not share the HTTP provider's persistent replay window.
 
 Run `cargo test --locked --test builtin` from search-kit with Python available on PATH. The offline fake uses the real validation and snapshot code. It needs only the standard library and makes no network requests.
+
+## External HTTP adapter
+
+Construct `external::HttpProvider::new(endpoint, resolve)` using a trusted HTTPS base such as `https://collector.example/tenant-a`. The resolver receives the canonical base URL with trailing slash as its credential reference. Resolve a dedicated scraper token from an OS credential store under a separate scraper namespace, or prompt for a session token for that endpoint. Re-prompt when the reference changes. Never substitute a data service key. URL credentials, query parameters and fragments are rejected. Only the private test harness uses HTTP on loopback.
+
+~~~rust
+let adapter = HttpProvider::new(endpoint, |reference| lookup_scraper_token(reference))?;
+let session = Session::connect(Arc::new(adapter)).await?;
+let first = session.submit(&job).await?;
+let result = match first.state {
+    State::Queued {} | State::Running {} => poll_terminal(&session, &job, progress).await?,
+    _ => first,
+};
+~~~
+
+Requests time out after 15 seconds. GET retries transient transport errors and 408, 429, 502, 503 or 504 responses up to three times within 45 seconds. Delays start at 250 ms and double. Retry-After seconds and HTTP dates set a minimum wait. Excessive delays end the attempt. POST and DELETE are never automatically replayed. A timeout or unavailable response during submission triggers a GET for the original ID. If the lookup fails, preserve that ID for manual status recovery. A missing job after timeout does not prove submission failed.
+
+The optional poll_terminal helper waits two seconds between reads for up to one hour. Dropping it only stops polling. Send cancel separately and poll any pending cancellation. Preserve cancellation intent even if a completed result arrives first.
+
+### Map a custom collection API
+
+Expose the four routes above through a gateway on your own provider origin. For example, map POST /v1/jobs to a vendor's create-task call and persist the vendor task ID against the caller and Search Kit job ID. Reserve that mapping before dispatch. Return queued while awaiting delivery. Recover uncertain dispatches using the vendor's idempotency key or reconciliation API. Never blindly dispatch twice.
+
+Translate vendor processing to running and implement DELETE against the mapped vendor ID. For finished tasks, verify both directions reached their final pages before emitting succeeded. Keep identifiers as strings, generate the snapshot import ID and timestamp once, and persist the exact result for replay. Return failed with invalid_result for incomplete data. Omit upstream diagnostics, credentials and redirects. Advertise only capabilities the gateway actually implements.
+
+Run `cargo test --locked --lib external::` in search-kit for the offline HTTP suite.
