@@ -12,7 +12,8 @@ except ModuleNotFoundError:
 PACKAGE_DIR = Path(__file__).parent
 DATA_DIR = PACKAGE_DIR / "data"
 
-load_dotenv()
+if os.getenv('SEARCH_KIT_ISOLATED') != '1':
+    load_dotenv()
 
 INSTAGRAM_COOKIES = os.getenv("INSTAGRAM_COOKIES", "")
 USER_AGENT = os.getenv("USER_AGENT", "Mozilla/5.0 ...")

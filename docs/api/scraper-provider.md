@@ -65,3 +65,15 @@ An HTTP error describes the request. A failed job is a terminal status delivered
 Use collection_failed for collection errors and invalid_result for invalid or incomplete output. Respect Retry-After within the polling deadline. Retry transient reads with bounded backoff. An unknown state, code or malformed reply fails closed.
 
 Run cargo test --locked --test provider from search-kit to check the examples and fake adapter.
+
+## Built-in Python adapter
+
+Create an isolated Python 3.11+ virtual environment, then use its interpreter to install the existing dependencies with `python -m pip install -r bot/requirments.txt`. The interpreter must have requests available in isolated mode. Check with `python -I -c "import requests"`. User-site packages are disabled. Redis, the crawler and a database connection are unnecessary for one-shot collection.
+
+Construct `builtin::Builtin::new(python, script, cookie)` with trusted absolute paths to that interpreter and `bot/search_kit.py`, plus the scraper cookie from the caller. Pass the adapter to `Session::connect` and keep it alive for the UI session. Capabilities are static. Missing executables fail on submit, and missing Python dependencies produce a terminal unavailable error.
+
+Each job owns a temporary working directory. The bridge reads subjectId and cookie via a JSON stdin pipe. It skips dotenv and inherits only SystemRoot on Windows. It suppresses diagnostics and emits a single UTF-8 terminal state on stdout. The Rust adapter binds the job ID, validates the snapshot and reaps the child before publishing results. Cancellation, dropping the provider or the one-hour timeout terminates the child. No database writes occur here.
+
+Repeated submissions reuse the same in-memory result for the lifetime of the provider. Restarting the desktop loses that cache. Generate a new random job ID per logical collection and preserve successful snapshots for import retries. Use the queue to serialize writes. The built-in adapter does not share the HTTP provider's persistent replay window.
+
+Run `cargo test --locked --test builtin` from search-kit with Python available on PATH. The offline fake uses the real validation and snapshot code. It needs only the standard library and makes no network requests.

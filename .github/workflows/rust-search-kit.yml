@@ -5,11 +5,15 @@ on:
     branches: [main, refactor/rust-search-kit]
     paths:
       - "search-kit/**"
+      - "bot/search_kit.py"
+      - "bot/scraper/**"
       - "backend/**"
       - ".github/workflows/rust-search-kit.yml"
   pull_request:
     paths:
       - "search-kit/**"
+      - "bot/search_kit.py"
+      - "bot/scraper/**"
       - "backend/**"
       - ".github/workflows/rust-search-kit.yml"
 
