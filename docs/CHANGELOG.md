@@ -4,6 +4,10 @@ Adheres to Keep a Changelog. Filtered from root `CHANGELOG.md`.
 
 ## [Unreleased]
 
+### Removed
+
+- Retired the Qt CMake presets, vcpkg manifest and Qt workflow. The [Rust build](operations/build.md) replaces them. The previous build is [recoverable separately](operations/build.md#qt-rollback).
+
 ### Added
 
 * `DESKTOP_PORT_ROADMAP.md` with GSK-M00..M08 milestones (GSK-001..806)

@@ -1,12 +1,8 @@
-# Quickstart — 5 Minutes to First Graph
+# Import a sample into SQLite
 
-> Stub — filled in GSK-M01. Authoritative 5-minute path.
+1. [Install the desktop](installation.md) and launch Search Kit.
+2. In Settings choose a new writable absolute SQLite path outside the package. Connect and check the active destination.
+3. In Datasets select [snapshot.example.json](../../backend/examples/snapshot.example.json). Preview it and check the subject and the destination before confirming.
+4. After import, open Display and [search by the subject ID](rust-desktop.md#search-and-inspect-users). Reopen the same database to verify persistence.
 
-1. Install prerequisites: `getting-started/installation.md`
-2. Build: `cmake --preset release && cmake --build --preset release`
-3. Run: `.\build\release\Gramsleuth.exe`
-4. Settings → Add Connection → `local-sqlite` → path `backend/data/gramsleuth.sqlite` → Test → Set Active
-5. Display → Import → select `backend/examples/snapshot.example.json` → Preview → Confirm
-6. Display → Build → search `@example_user` → select root → inspect graph
-
-Troubleshooting: `operations/backup-restore.md`, `user-manual/display-page.md`.
+Use a fresh file for this example. The sample is synthetic and should stay out of production history.

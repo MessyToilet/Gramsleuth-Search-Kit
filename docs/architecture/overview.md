@@ -13,42 +13,8 @@ backend persists to SQLite or PostgreSQL. `bot/scraper` and `bot/crawler`
 
 Source of truth: `GRAMSLEUTH_PROJECT_BRIEF.md`, `backend/database/schema.sql:62`, `HANDOFF.md`.
 
-## Desktop (Target)
+## Rust desktop
 
-The target is one `Gramsleuth.exe` built with Qt 6 Widgets, C++20, and CMake.
-The foundation provides `app/`, `design/`, and `core/`. The data-layer
-milestone adds `db/` (`ConnectionManager`, providers, repositories, and the
-asynchronous `DataService`). Later milestones add `graph/`
-(`GraphStore` and `LayoutController`), `scraper/` (`IInstagramCollector`),
-`crawler/` (`JobQueue` and `Coordinator`), and the feature views.
+The [Rust application](../../search-kit/src/main.rs) owns the UI, session lifecycle, import queue and provider adapters. It launches a local loopback service for SQLite or connects to an authenticated service backed by PostgreSQL. The TypeScript backend owns migrations, validation and transactional writes. The Python bridge and external scrapers supply complete snapshots through the [provider protocol](../api/scraper-provider.md).
 
-No HTTP indirection for ingestion; no browser heap for graph.
-
-## Desktop Toolchain
-
-```mermaid
-flowchart LR
-    Source[C++20 source] --> CMake[CMake 3.27 presets]
-    Manifest[vcpkg manifest] --> Dependencies[Qt 6.6+, GTest, SQLite, libpq, JSON]
-    Dependencies --> CMake
-    CMake --> Ninja[Ninja + MSVC 2022]
-    Ninja --> Tests[Qt Test + GoogleTest + QSS policy]
-    Ninja --> Executable[Gramsleuth.exe]
-    Executable --> Deploy[windeployqt runtime bundle]
-    Tests --> Actions[GitHub Actions Windows 2022 / 2025]
-```
-
-`UserId` remains `QString` throughout the native boundary. IDs are validated as
-non-empty ASCII digits and are never converted to a numeric type. The parity
-suite in `desktop/tests/parity/` is the behavior contract shared with the web
-implementation.
-
-The data layer preserves the TypeScript repository contract through
-`desktop/tests/db/`. See [Data-layer architecture](data-model.md) for provider,
-schema, pagination, and half-open relationship details.
-
-## Decisions
-
-See [ADR-001](../decisions/ADR-001-qt-framework.md) for the framework decision.
-Additional persistence, rendering, and collection ADRs arrive with their owning
-milestones.
+[ADR-005](../decisions/ADR-005-rust-desktop.md) supersedes the Qt framework decision. The legacy desktop SQL resources remain test inputs for [database compatibility](../operations/desktop-database-compatibility.md). Follow the [rollback guide](../operations/build.md#qt-rollback) to build Qt.
