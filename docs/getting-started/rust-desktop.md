@@ -1,5 +1,7 @@
 # Rust desktop quickstart
 
+Before using a Qt database, follow the [copy and restore procedure](../operations/desktop-database-compatibility.md).
+
 The [Rust workspace](../../search-kit/Cargo.toml) builds independently of Qt and the rendering spike. Use Rust 1.100.1 with a native linker and a graphics driver supporting OpenGL. Windows x64 uses MSVC with the Windows SDK. Linux x64 requires X11 or Wayland for interactive use.
 
 From the repository root run the following commands.

@@ -18,7 +18,7 @@
     "db:backup:sqlite": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/sqlite-backup.js",
     "db:verify:sqlite": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/verify-sqlite.js",
     "db:transfer:postgresql": "tsc --project tsconfig.json && node --env-file-if-exists=.env dist/database/transfer-sqlite-to-postgres.js",
-    "test": "tsc --project tsconfig.json && node --test dist/tests/snapshot-importer.test.js dist/tests/repositories.test.js dist/tests/data-service.test.js dist/tests/http-api.test.js dist/tests/compatibility.test.js"
+    "test": "tsc --project tsconfig.json && node --test dist/tests/snapshot-importer.test.js dist/tests/repositories.test.js dist/tests/data-service.test.js dist/tests/http-api.test.js dist/tests/compatibility.test.js dist/tests/desktop-compatibility.test.js"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",

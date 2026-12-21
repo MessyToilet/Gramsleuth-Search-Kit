@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 
+import { equivalentInitial } from './initial-compatibility.js';
 const DEFAULT_MIGRATIONS_DIRECTORY = fileURLToPath(
   new URL('../../database/migrations/', import.meta.url),
 );
@@ -23,6 +24,15 @@ function checksum(sql: string): string {
   return createHash('sha256').update(sql).digest('hex');
 }
 
+function schema(database: DatabaseSync) {
+  return database.prepare(`
+    SELECT type, name, sql FROM sqlite_schema
+    WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name
+  `).all().map(({ type, name, sql }) => [
+    type, name, String(sql).replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')').trim(),
+  ]);
+}
+
 export function migrateDatabase(
   database: DatabaseSync,
   migrationsDirectory = DEFAULT_MIGRATIONS_DIRECTORY,
@@ -32,7 +42,14 @@ export function migrateDatabase(
     throw new Error('Migration appliedAt must be a safe, nonnegative integer.');
   }
 
-  database.exec(`
+  const existing = schema(database);
+  const hasLedger = existing.some(([type, name]) =>
+    type === 'table' && name === 'schema_migrations');
+  if (!hasLedger && existing.length) {
+    throw new Error('Refusing to initialize a nonempty SQLite database without a migration ledger.');
+  }
+
+  if (!hasLedger) database.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       version TEXT PRIMARY KEY CHECK (version <> ''),
       checksum TEXT NOT NULL CHECK (
@@ -68,6 +85,9 @@ export function migrateDatabase(
   const appliedRows = database
     .prepare('SELECT version, checksum FROM schema_migrations')
     .all() as unknown as AppliedMigrationRow[];
+  if (!appliedRows.length && hasLedger) {
+    throw new Error('Existing SQLite tables have no migration history.');
+  }
   const appliedByVersion = new Map(
     appliedRows.map((row) => [row.version, row.checksum]),
   );
@@ -107,13 +127,26 @@ export function migrateDatabase(
     const migrationChecksum = checksum(sql);
     const recordedChecksum = appliedByVersion.get(version);
 
-    if (recordedChecksum) {
-      if (recordedChecksum !== migrationChecksum) {
+    if (recordedChecksum !== undefined) {
+      if (recordedChecksum !== migrationChecksum &&
+          !equivalentInitial('sqlite', version, migrationChecksum, recordedChecksum)) {
         throw new Error(
           `Migration ${version} changed after it was applied; restore its original contents.`,
         );
       }
 
+      if (version === '001_initial' && appliedRows.length === 1 &&
+          migrationsDirectory === DEFAULT_MIGRATIONS_DIRECTORY) {
+        const expected = new DatabaseSync(':memory:');
+        try {
+          expected.exec(sql);
+          if (JSON.stringify(existing) !== JSON.stringify(schema(expected))) {
+            throw new Error('SQLite schema differs from the recorded baseline.');
+          }
+        } finally {
+          expected.close();
+        }
+      }
       result.skipped.push(version);
       continue;
     }
