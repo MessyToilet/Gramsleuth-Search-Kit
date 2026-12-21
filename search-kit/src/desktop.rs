@@ -120,6 +120,7 @@ impl Form {
 }
 
 pub struct Desktop {
+    display: crate::display::Display,
     scraper: crate::scraper::Scraper,
     uploads: crate::uploads::Uploads,
     imports: Option<Queue>,
@@ -140,6 +141,7 @@ impl Desktop {
             Err(e) => message = e.to_string(),
         }
         Ok(Self {
+            display: Default::default(),
             scraper: Default::default(),
             uploads: Default::default(),
             imports: None,
@@ -161,6 +163,7 @@ impl Desktop {
             return;
         }
         self.scraper.disconnect(self.runtime.handle());
+        self.display = Default::default();
         self.uploads = Default::default();
         self.imports = None;
         self.message.clear();
@@ -228,6 +231,7 @@ impl Service for Desktop {
         {
             if !local.running() {
                 self.scraper.disconnect(self.runtime.handle());
+                self.display = Default::default();
                 self.uploads = Default::default();
                 self.imports = None;
                 self.active = None;
@@ -246,6 +250,12 @@ impl Service for Desktop {
                 request_id: Some(r.request_id.clone()),
             })
             .unwrap_or_default()
+    }
+
+    fn display(&mut self, ui: &mut egui::Ui) {
+        if let Some(client) = self.client().cloned() {
+            self.display.show(ui, &client, self.runtime.handle());
+        }
     }
 
     fn scraper(&mut self, ui: &mut egui::Ui) {

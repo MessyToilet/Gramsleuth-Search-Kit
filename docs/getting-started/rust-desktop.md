@@ -12,7 +12,7 @@ cargo test --locked
 cargo run --locked
 ~~~
 
-The application starts on Display with a Disconnected indicator. It does not open a database, contact a server or launch Python or Redis. The initial shell provides navigation and service status. Configure a connection in Settings. Search and collection follow in later tasks.
+The application starts on Display with a Disconnected indicator. It does not open a database, contact a server or launch Python or Redis. The initial shell provides navigation and service status. Configure a connection in Settings. After connecting, open Display to search, Scraper to collect, or Datasets to upload.
 
 | Action | Shortcut |
 | --- | --- |
@@ -71,3 +71,9 @@ Switching pages leaves the queue running. Settings allows cancellation of remain
 If contact is interrupted, use **Retry status** or **Retry cancellation** for the original job. **Retry import** reuses the captured snapshot. Resolve an unconfirmed write before disconnecting. Closing the app loses in-memory job state. Record the job ID before leaving if the outcome is uncertain.
 
 Disconnecting storage while collecting requests cancellation and discards late results. Reconnecting creates a new queue even for the same database. A remote job may still finish if cancellation cannot be confirmed.
+
+## Search and inspect users
+
+Connect a destination in Settings and open Display with Ctrl+1. Press Space to focus search, then type a permanent numeric ID, @username or name prefix. The service ranks matches and returns 12 per page. If several names match, compare the permanent IDs below each result. Use Up and Down while editing, then Enter to inspect. You can also click a match.
+
+Select Followers for incoming relationships or Following for outgoing relationships. Use Previous and Next to browse 25 users at a time. Select a related user to inspect them. Choose Search to refresh after importing new data. Clear removes the query and inspector. Disconnecting clears both lists and cancels outstanding reads.

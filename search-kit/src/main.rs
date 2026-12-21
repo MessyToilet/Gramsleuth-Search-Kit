@@ -1,4 +1,5 @@
 mod desktop;
+mod display;
 mod scraper;
 mod shell;
 mod uploads;
@@ -10,6 +11,7 @@ use shell::{Diagnostics, Shell};
 trait Service {
     fn diagnostics(&self) -> Diagnostics;
     fn poll(&mut self, _ctx: &egui::Context) {}
+    fn display(&mut self, _ui: &mut egui::Ui) {}
     fn scraper(&mut self, _ui: &mut egui::Ui) {}
     fn datasets(&mut self, _ui: &mut egui::Ui) {}
     fn settings(&mut self, _ui: &mut egui::Ui) {}
@@ -29,7 +31,7 @@ impl<S: Service> App<S> {
                 shell::Page::Settings => self.service.settings(ui),
                 shell::Page::Scraper => self.service.scraper(ui),
                 shell::Page::Datasets => self.service.datasets(ui),
-                _ => {}
+                shell::Page::Display => self.service.display(ui),
             });
     }
 }
