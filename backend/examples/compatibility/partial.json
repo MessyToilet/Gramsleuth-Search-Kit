@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "importId": "partial",
+  "snapshotAt": 150,
+  "subject": {
+    "id": "12345678901234567890",
+    "username": "example_user",
+    "name": "Example User"
+  },
+  "following": {
+    "complete": true,
+    "users": []
+  },
+  "followers": {
+    "complete": false,
+    "users": []
+  }
+}

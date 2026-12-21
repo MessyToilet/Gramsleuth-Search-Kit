@@ -1,0 +1,447 @@
+[
+  {
+    "method": "POST",
+    "path": "/snapshots",
+    "file": "initial.json",
+    "status": 200,
+    "expected": {
+      "status": "imported",
+      "importId": "first",
+      "payloadHash": "6571537ccbe0a368abf4ab43ae800c8fff1cb63d7bb3061fe90d71a0c1b0205f",
+      "usersUpserted": 3,
+      "edgesRefreshed": 0,
+      "periodsStarted": 3,
+      "periodsEnded": 0
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/snapshots",
+    "file": "initial.json",
+    "status": 200,
+    "expected": {
+      "status": "replayed",
+      "importId": "first",
+      "payloadHash": "6571537ccbe0a368abf4ab43ae800c8fff1cb63d7bb3061fe90d71a0c1b0205f",
+      "usersUpserted": 0,
+      "edgesRefreshed": 0,
+      "periodsStarted": 0,
+      "periodsEnded": 0
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/snapshots",
+    "file": "partial.json",
+    "status": 400,
+    "expected": {
+      "error": {
+        "code": "invalid_snapshot",
+        "message": "snapshot.followers.complete must be true; incomplete lists cannot be imported authoritatively.",
+        "requestId": "sk-02"
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/import-state",
+    "status": 200,
+    "expected": {
+      "lastSnapshotAt": 100
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/users/search?q=person&limit=2&offset=0",
+    "status": 200,
+    "expected": {
+      "items": [
+        {
+          "id": "22222222222222222222",
+          "username": "person_a",
+          "name": null,
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 100,
+          "updatedAt": 100
+        },
+        {
+          "id": "33333333333333333333",
+          "username": "person_b",
+          "name": "Person B",
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 100,
+          "updatedAt": 100
+        }
+      ],
+      "limit": 2,
+      "offset": 0,
+      "hasMore": false
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/snapshots",
+    "file": "removed.json",
+    "status": 200,
+    "expected": {
+      "status": "imported",
+      "importId": "removed",
+      "payloadHash": "6102efed710ffc842b9a8c693f80afdb4f8308c2b2261944fc48be71faa10240",
+      "usersUpserted": 2,
+      "edgesRefreshed": 1,
+      "periodsStarted": 0,
+      "periodsEnded": 2
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/snapshots",
+    "file": "stale.json",
+    "status": 409,
+    "expected": {
+      "error": {
+        "code": "snapshot_conflict",
+        "message": "snapshotAt 175 is not newer than watermark 200.",
+        "requestId": "sk-02"
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/import-state",
+    "status": 200,
+    "expected": {
+      "lastSnapshotAt": 200
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/users/12345678901234567890/changes",
+    "status": 200,
+    "expected": {
+      "previousSnapshotAt": 100,
+      "currentSnapshotAt": 200,
+      "followedBy": [],
+      "unfollowedBy": [
+        {
+          "id": "33333333333333333333",
+          "username": "person_b",
+          "name": "Person B",
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 100,
+          "updatedAt": 100
+        }
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/users/12345678901234567890/followers",
+    "status": 200,
+    "expected": {
+      "items": [],
+      "limit": 50,
+      "offset": 0,
+      "hasMore": false
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/snapshots",
+    "file": "restored.json",
+    "status": 200,
+    "expected": {
+      "status": "imported",
+      "importId": "restored",
+      "payloadHash": "736c2e1d0c674de3e15d69221c1740c2bcf4f0055137769c1835a9a6d5f8b3a3",
+      "usersUpserted": 3,
+      "edgesRefreshed": 1,
+      "periodsStarted": 2,
+      "periodsEnded": 0
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/users/12345678901234567890/changes",
+    "status": 200,
+    "expected": {
+      "previousSnapshotAt": 200,
+      "currentSnapshotAt": 300,
+      "followedBy": [
+        {
+          "id": "33333333333333333333",
+          "username": "person_b",
+          "name": "Person B",
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 300,
+          "updatedAt": 300
+        }
+      ],
+      "unfollowedBy": []
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/users/12345678901234567890/followers?at=199",
+    "status": 200,
+    "expected": {
+      "items": [
+        {
+          "id": "33333333333333333333",
+          "username": "person_b",
+          "name": "Person B",
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 300,
+          "updatedAt": 300
+        }
+      ],
+      "limit": 50,
+      "offset": 0,
+      "hasMore": false
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/users/12345678901234567890/followers?at=200",
+    "status": 200,
+    "expected": {
+      "items": [],
+      "limit": 50,
+      "offset": 0,
+      "hasMore": false
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/users/12345678901234567890/following?limit=1&offset=1",
+    "status": 200,
+    "expected": {
+      "items": [
+        {
+          "id": "33333333333333333333",
+          "username": "person_b",
+          "name": "Person B",
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 300,
+          "updatedAt": 300
+        }
+      ],
+      "limit": 1,
+      "offset": 1,
+      "hasMore": false
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/relationships/history?followerId=33333333333333333333&followedId=12345678901234567890",
+    "status": 200,
+    "expected": {
+      "items": [
+        {
+          "periodId": 5,
+          "followerId": "33333333333333333333",
+          "followedId": "12345678901234567890",
+          "firstSeenAt": 300,
+          "lastSeenAt": 300,
+          "endedAt": null
+        },
+        {
+          "periodId": 3,
+          "followerId": "33333333333333333333",
+          "followedId": "12345678901234567890",
+          "firstSeenAt": 100,
+          "lastSeenAt": 100,
+          "endedAt": 200
+        }
+      ],
+      "limit": 50,
+      "offset": 0,
+      "hasMore": false
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/graph/view",
+    "body": {
+      "subjectIds": [
+        "12345678901234567890",
+        "33333333333333333333"
+      ],
+      "direction": "outgoing",
+      "operation": "union"
+    },
+    "status": 200,
+    "expected": {
+      "items": [
+        {
+          "id": "12345678901234567890",
+          "username": "example_user",
+          "name": "Example User",
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 300,
+          "updatedAt": 300
+        },
+        {
+          "id": "22222222222222222222",
+          "username": "person_a",
+          "name": null,
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 300,
+          "updatedAt": 300
+        },
+        {
+          "id": "33333333333333333333",
+          "username": "person_b",
+          "name": "Person B",
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 300,
+          "updatedAt": 300
+        }
+      ],
+      "limit": 50,
+      "offset": 0,
+      "hasMore": false,
+      "edges": [
+        {
+          "followerId": "12345678901234567890",
+          "followedId": "22222222222222222222"
+        },
+        {
+          "followerId": "12345678901234567890",
+          "followedId": "33333333333333333333"
+        },
+        {
+          "followerId": "33333333333333333333",
+          "followedId": "12345678901234567890"
+        }
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/graph/view",
+    "body": {
+      "subjectIds": [
+        "12345678901234567890",
+        "33333333333333333333"
+      ],
+      "direction": "outgoing",
+      "operation": "intersection"
+    },
+    "status": 200,
+    "expected": {
+      "items": [],
+      "limit": 50,
+      "offset": 0,
+      "hasMore": false,
+      "edges": []
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/graph/view",
+    "body": {
+      "subjectIds": [
+        "12345678901234567890",
+        "33333333333333333333"
+      ],
+      "direction": "outgoing",
+      "operation": "difference"
+    },
+    "status": 200,
+    "expected": {
+      "items": [
+        {
+          "id": "22222222222222222222",
+          "username": "person_a",
+          "name": null,
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 300,
+          "updatedAt": 300
+        },
+        {
+          "id": "33333333333333333333",
+          "username": "person_b",
+          "name": "Person B",
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 300,
+          "updatedAt": 300
+        }
+      ],
+      "limit": 50,
+      "offset": 0,
+      "hasMore": false,
+      "edges": [
+        {
+          "followerId": "12345678901234567890",
+          "followedId": "22222222222222222222"
+        },
+        {
+          "followerId": "12345678901234567890",
+          "followedId": "33333333333333333333"
+        }
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/graph/all",
+    "status": 200,
+    "expected": {
+      "users": [
+        {
+          "id": "12345678901234567890",
+          "username": "example_user",
+          "name": "Example User",
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 300,
+          "updatedAt": 300
+        },
+        {
+          "id": "22222222222222222222",
+          "username": "person_a",
+          "name": null,
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 300,
+          "updatedAt": 300
+        },
+        {
+          "id": "33333333333333333333",
+          "username": "person_b",
+          "name": "Person B",
+          "metadata": null,
+          "firstSeenAt": 100,
+          "lastSeenAt": 300,
+          "updatedAt": 300
+        }
+      ],
+      "edges": [
+        {
+          "followerId": "12345678901234567890",
+          "followedId": "22222222222222222222"
+        },
+        {
+          "followerId": "12345678901234567890",
+          "followedId": "33333333333333333333"
+        },
+        {
+          "followerId": "33333333333333333333",
+          "followedId": "12345678901234567890"
+        }
+      ]
+    }
+  }
+]
