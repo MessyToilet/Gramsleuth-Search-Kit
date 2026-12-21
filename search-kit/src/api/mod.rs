@@ -18,6 +18,8 @@ use tokio::{runtime::Handle, sync::oneshot, task::JoinHandle};
 pub enum Error {
     #[error("Invalid service configuration")]
     Configuration,
+    #[error("Could not access saved profile or OS credential store")]
+    Credentials,
     #[error("Invalid request")]
     InvalidRequest,
     #[error("Service returned HTTP {status} ({request_id})")]

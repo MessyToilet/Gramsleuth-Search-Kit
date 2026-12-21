@@ -10,7 +10,7 @@ cargo test --locked
 cargo run --locked
 ~~~
 
-The application starts on Display with a Disconnected indicator. It does not open a database, contact a server or launch Python or Redis. The initial shell provides navigation and service status. Connection profiles, search and collection will arrive in later tasks.
+The application starts on Display with a Disconnected indicator. It does not open a database, contact a server or launch Python or Redis. The initial shell provides navigation and service status. Configure a connection in Settings. Search and collection follow in later tasks.
 
 | Action | Shortcut |
 | --- | --- |
@@ -38,3 +38,11 @@ cargo run --locked
 Open Settings with Ctrl+3. Enter an absolute path in a writable directory, for example a new search-kit.sqlite in your local data folder. Choose Connect SQLite. Parent directories and the database are created if missing. Connecting runs backend migrations. Use a copy of existing data and avoid legacy Qt files until compatibility is verified.
 
 The shell shows SQLite and the authenticated request ID when ready. Disconnect stops the owned Node process. Reconnect after a crash using the same file. The development build uses the backend beside the source workspace. Packaging will supply a runtime and script path. No network service, Python, Redis or .env file is required for local use.
+
+## Connect an existing PostgreSQL service
+
+Configure the TypeScript backend with GRAMSLEUTH_DATABASE_PROVIDER=postgresql, DATABASE_URL and a strong GRAMSLEUTH_API_KEY of at least 16 characters. Keep the database URL on the server. Serve the API through HTTPS with a trusted certificate. Preserve the Authorization and X-Request-Id headers. Anonymous requests to /api/v1/import-state must return 401.
+
+In Settings, disconnect any active session and choose External PostgreSQL. Enter the HTTPS origin such as https://api.example.org and the API key. Choose Connect PostgreSQL. Search Kit verifies the anonymous challenge, provider readiness and authenticated import state before displaying the active destination. Redirects, invalid TLS, an unexpected provider or invalid credentials leave the app disconnected.
+
+Saving is optional. Search Kit uses Windows Credential Manager or Linux Secret Service under Gramsleuth.SearchKit, keyed by canonical origin including nondefault ports. Gramsleuth/profiles.json beneath the local configuration directory contains only saved origins. Restart disconnected, select a saved origin and leave the key blank to use its stored credential. To replace it, enter a new key and enable saving. To remove it, delete its entry in the OS store and remove its origin from the JSON list while the app is closed. If the store is unavailable, clear the save checkbox and supply the key for one session. No plaintext fallback exists.

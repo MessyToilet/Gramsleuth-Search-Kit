@@ -1,32 +1,177 @@
 use crate::{shell::Diagnostics, Service};
 use eframe::egui;
 use search_kit::{
-    api::{Pending, Reply},
+    api::{Client, Pending, Reply, Response},
     local::{Launch, Local},
+    profile,
 };
 use tokio::runtime::Runtime;
 
+enum Session {
+    Local(Box<Local>),
+    External { client: Client, endpoint: String },
+}
+
+impl Session {
+    fn label(&self) -> String {
+        match self {
+            Self::Local(_) => "SQLite".into(),
+            Self::External { endpoint, .. } => format!("PostgreSQL · {endpoint}"),
+        }
+    }
+
+    fn client(&self) -> &Client {
+        match self {
+            Self::Local(local) => &local.client,
+            Self::External { client, .. } => client,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Form {
+    external: bool,
+    path: String,
+    endpoint: String,
+    key: String,
+    remember: bool,
+    saved: Vec<String>,
+}
+
+impl Form {
+    fn select(&mut self, endpoint: String) {
+        self.key.clear();
+        self.remember = false;
+        self.endpoint = endpoint;
+    }
+
+    fn show(&mut self, ui: &mut egui::Ui) -> bool {
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.external, false, "Local SQLite");
+            ui.selectable_value(&mut self.external, true, "External PostgreSQL");
+        });
+        if !self.external {
+            self.key.clear();
+            ui.label("Local SQLite file (absolute path)");
+            ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(480.));
+            return ui
+                .add_enabled(!self.path.is_empty(), egui::Button::new("Connect SQLite"))
+                .clicked();
+        }
+        for endpoint in self.saved.clone() {
+            if ui
+                .selectable_label(self.endpoint == endpoint, &endpoint)
+                .clicked()
+            {
+                self.select(endpoint);
+            }
+        }
+        ui.label("Data service HTTPS origin");
+        if ui
+            .add(
+                egui::TextEdit::singleline(&mut self.endpoint)
+                    .hint_text("https://api.example.org")
+                    .desired_width(480.),
+            )
+            .changed()
+        {
+            self.key.clear();
+            self.remember = false;
+        }
+        ui.label("API key · leave blank to use a saved key");
+        ui.add(egui::TextEdit::singleline(&mut self.key).password(true));
+        ui.checkbox(
+            &mut self.remember,
+            "Save profile and key in OS credential store",
+        );
+        let valid = profile::origin(&self.endpoint)
+            .is_ok_and(|name| !self.key.is_empty() || self.saved.contains(&name));
+        ui.add_enabled(valid, egui::Button::new("Connect PostgreSQL"))
+            .clicked()
+    }
+
+    fn start(&mut self) -> impl std::future::Future<Output = Response<Session>> + 'static {
+        let remote = self.external;
+        let path = self.path.clone();
+        let endpoint = self.endpoint.clone();
+        let key = std::mem::take(&mut self.key);
+        let save = self.remember;
+        async move {
+            if remote {
+                let endpoint = profile::origin(&endpoint)?;
+                let reply = profile::connect(endpoint.clone(), key, save).await?;
+                Ok(Reply {
+                    request_id: reply.request_id,
+                    data: Session::External {
+                        client: reply.data,
+                        endpoint,
+                    },
+                })
+            } else {
+                let reply = Launch::development(path.into()).start().await?;
+                Ok(Reply {
+                    request_id: reply.request_id,
+                    data: Session::Local(Box::new(reply.data)),
+                })
+            }
+        }
+    }
+}
+
 pub struct Desktop {
-    local: Option<Local>,
-    starting: Option<Pending<Local>>,
+    active: Option<Reply<Session>>,
+    starting: Option<Pending<Session>>,
     stopping: Option<Pending<()>>,
     runtime: Runtime,
-    diagnostics: Diagnostics,
-    path: String,
+    form: Form,
     message: String,
 }
 
 impl Desktop {
     pub fn new() -> std::io::Result<Self> {
+        let mut form = Form::default();
+        let mut message = String::new();
+        match profile::saved() {
+            Ok(items) => form.saved = items,
+            Err(e) => message = e.to_string(),
+        }
         Ok(Self {
-            local: None,
+            active: None,
             starting: None,
             stopping: None,
             runtime: Runtime::new()?,
-            diagnostics: Diagnostics::default(),
-            path: String::new(),
-            message: String::new(),
+            form,
+            message,
         })
+    }
+
+    fn client(&self) -> Option<&Client> {
+        self.active.as_ref().map(|r| r.data.client())
+    }
+
+    fn disconnect(&mut self, ctx: egui::Context) {
+        self.message.clear();
+        if let Some(Reply {
+            data: Session::Local(local),
+            ..
+        }) = self.active.take()
+        {
+            self.message = "Stopping.".into();
+            self.stopping = Some(Pending::spawn(
+                self.runtime.handle(),
+                async move {
+                    local
+                        .stop()
+                        .await
+                        .map_err(|_| search_kit::api::Error::WorkerStopped)?;
+                    Ok(Reply {
+                        request_id: String::new(),
+                        data: (),
+                    })
+                },
+                move || ctx.request_repaint(),
+            ));
+        }
     }
 }
 
@@ -36,17 +181,16 @@ impl Service for Desktop {
             self.starting = None;
             match result {
                 Ok(reply) => {
-                    self.diagnostics = Diagnostics {
-                        provider: Some("SQLite".into()),
-                        request_id: Some(reply.request_id),
-                    };
-                    self.local = Some(reply.data);
+                    if let Session::External { endpoint, .. } = &reply.data {
+                        if self.form.remember && !self.form.saved.contains(endpoint) {
+                            self.form.saved.push(endpoint.clone());
+                        }
+                    }
+                    self.active = Some(reply);
                     self.message.clear();
                 }
                 Err(e) => {
-                    self.message = format!(
-                        "Could not start SQLite. Check the backend build and database path. {e}"
-                    )
+                    self.message = format!("Connection failed. Check settings and retry. {e}")
                 }
             }
         }
@@ -54,10 +198,13 @@ impl Service for Desktop {
             self.stopping = None;
             self.message = result.err().map(|e| e.to_string()).unwrap_or_default();
         }
-        if let Some(local) = &mut self.local {
+        if let Some(Reply {
+            data: Session::Local(local),
+            ..
+        }) = &mut self.active
+        {
             if !local.running() {
-                self.local = None;
-                self.diagnostics = Diagnostics::default();
+                self.active = None;
                 self.message = "Local service exited. Reconnect to reopen the database.".into();
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_secs(1));
@@ -66,48 +213,26 @@ impl Service for Desktop {
     }
 
     fn diagnostics(&self) -> Diagnostics {
-        self.diagnostics.clone()
+        self.active
+            .as_ref()
+            .map(|r| Diagnostics {
+                provider: Some(r.data.label()),
+                request_id: Some(r.request_id.clone()),
+            })
+            .unwrap_or_default()
     }
 
     fn settings(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        let idle = self.starting.is_none() && self.stopping.is_none() && self.local.is_none();
-        ui.label("Local SQLite file (absolute path)");
-        ui.add_enabled(
-            idle,
-            egui::TextEdit::singleline(&mut self.path).desired_width(480.),
-        );
-        if self.local.is_some() {
+        if self.client().is_some() {
             if ui.button("Disconnect").clicked() {
-                let local = self.local.take().unwrap();
-                self.diagnostics = Diagnostics::default();
-                self.message = "Stopping…".into();
-                self.stopping = Some(Pending::spawn(
-                    self.runtime.handle(),
-                    async move {
-                        local
-                            .stop()
-                            .await
-                            .map_err(|_| search_kit::api::Error::WorkerStopped)?;
-                        Ok(Reply {
-                            request_id: String::new(),
-                            data: (),
-                        })
-                    },
-                    move || ctx.request_repaint(),
-                ));
+                self.disconnect(ctx);
             }
-        } else if ui
-            .add_enabled(
-                idle && !self.path.is_empty(),
-                egui::Button::new("Connect SQLite"),
-            )
-            .clicked()
-        {
-            self.message = "Starting…".into();
+        } else if self.starting.is_none() && self.stopping.is_none() && self.form.show(ui) {
+            self.message = "Connecting.".into();
             self.starting = Some(Pending::spawn(
                 self.runtime.handle(),
-                Launch::development(self.path.clone().into()).start(),
+                self.form.start(),
                 move || ctx.request_repaint(),
             ));
         }
@@ -117,8 +242,45 @@ impl Service for Desktop {
 
 impl Drop for Desktop {
     fn drop(&mut self) {
-        if let Some(local) = self.local.take() {
+        if let Some(Reply {
+            data: Session::Local(local),
+            ..
+        }) = self.active.take()
+        {
             let _ = self.runtime.block_on(local.stop());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switching_profiles_clears_credentials_and_cached_diagnostics() {
+        let mut app = Desktop::new().unwrap();
+        app.form.key = "secret".into();
+        app.form.remember = true;
+        for endpoint in ["https://first.example", "https://second.example"] {
+            app.form.select(endpoint.into());
+            assert!(app.form.key.is_empty() && !app.form.remember);
+            app.active = Some(Reply {
+                request_id: "prior".into(),
+                data: Session::External {
+                    endpoint: endpoint.into(),
+                    client: Client::new(
+                        endpoint,
+                        Some("secret"),
+                        std::time::Duration::from_secs(1),
+                    )
+                    .unwrap(),
+                },
+            });
+            assert!(app.diagnostics().label().contains(endpoint));
+            app.disconnect(egui::Context::default());
+            assert!(app.client().is_none());
+            assert!(app.diagnostics().request_id.is_none());
+            assert_eq!(app.diagnostics().label(), "Disconnected");
         }
     }
 }
