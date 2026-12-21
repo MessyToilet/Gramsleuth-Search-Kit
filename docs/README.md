@@ -6,6 +6,8 @@
 
 ## Map
 
+[Run the Rust desktop shell](getting-started/rust-desktop.md)
+
 | Document | Code Path | Purpose |
 |---|---|---|
 | `getting-started/installation.md` | `desktop/CMakeLists.txt`, `vcpkg.json` | Prerequisites, Qt 6.6 + MSVC, vcpkg, clean build |

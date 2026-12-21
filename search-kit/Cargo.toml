@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "search-kit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
