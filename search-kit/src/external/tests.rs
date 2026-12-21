@@ -21,6 +21,16 @@ async fn mock(
     responses: Vec<(u16, &str, &str)>,
     deadline: Duration,
 ) -> (Arc<HttpProvider>, JoinHandle<Vec<String>>) {
+    mock_target(token, responses, deadline, "123").await
+}
+
+async fn mock_target(
+    token: &'static str,
+    responses: Vec<(u16, &str, &str)>,
+    deadline: Duration,
+    subject: &str,
+) -> (Arc<HttpProvider>, JoinHandle<Vec<String>>) {
+    let expected = format!(r#"{{"jobId":"abc","subjectId":"{subject}"}}"#);
     let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/custom", server.local_addr().unwrap());
     let provider = HttpProvider::build(
@@ -61,7 +71,7 @@ async fn mock(
                     );
                     if head.starts_with("post ") {
                         assert!(head.contains("idempotency-key: abc"));
-                        assert_eq!(body, r#"{"jobId":"abc","subjectId":"123"}"#);
+                        assert_eq!(body, expected);
                     }
                     seen.push(raw.lines().next().unwrap().to_owned());
                     break;
@@ -392,4 +402,84 @@ async fn status_retry_reuses_the_original_job() {
         1
     );
     assert_eq!(requests[2], requests[3]);
+}
+
+#[tokio::test]
+#[ignore = "run via backend/scripts/parity.mjs with fresh databases"]
+async fn parity_step() {
+    use crate::{
+        api,
+        builtin::Builtin,
+        collection::Collection,
+        ingestion::{Queue, Status as Import},
+        preview::Preview,
+    };
+    use std::{env::var, path::PathBuf};
+    let token = var("SK19_TOKEN").unwrap();
+    let connect = |name: &str| {
+        let port = var(name).unwrap().parse::<u16>().unwrap();
+        api::Client::new(&format!("http://127.0.0.1:{port}"), Some(&token), REQUEST).unwrap()
+    };
+    let mut queue = Queue::new(connect("SK19_PORT"));
+    let handle = tokio::runtime::Handle::current();
+    let file = var("SK19_FILE").unwrap();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let path = root.join("../backend/examples/compatibility").join(&file);
+    let snapshot: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let target = Job {
+        job_id: "abc".into(),
+        subject_id: snapshot["subject"]["id"].as_str().unwrap().into(),
+    };
+    let source = var("SK19_SOURCE").unwrap();
+    if source == "upload" {
+        let preview = Preview::read(vec![path]);
+        assert!(queue.start(&handle, preview.snapshots));
+        timeout(REQUEST, async {
+            while queue.poll() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    } else {
+        let provider: Arc<dyn Provider> = match source.as_str() {
+            "builtin" => Arc::new(Builtin::new(
+                var("SK19_PYTHON").unwrap().into(),
+                root.join("tests/fixtures/parity.py"),
+                file.trim_end_matches(".json").into(),
+            )),
+            "external" => {
+                let reply =
+                    serde_json::json!({"jobId":"abc","state":"succeeded","snapshot":snapshot})
+                        .to_string();
+                mock_target(
+                    "fixture",
+                    vec![(200, "", CAPS), (200, "", &reply)],
+                    REQUEST,
+                    &target.subject_id,
+                )
+                .await
+                .0
+            }
+            _ => unreachable!(),
+        };
+        let session = Arc::new(Session::connect(provider).await.unwrap());
+        let mut run = Collection::start(&handle, &queue, session, target).unwrap();
+        if var("SK19_SWITCH").is_ok() {
+            let mut other = Queue::new(connect("SK19_OTHER"));
+            drive(&mut run, &mut other).await;
+            assert!(run.finished() && other.rows().is_empty() && queue.rows().is_empty());
+            return;
+        }
+        drive(&mut run, &mut queue).await;
+        assert_eq!(queue.rows().len(), 1, "{}", run.message());
+    }
+    match &queue.rows()[0].status {
+        Import::Done(result) => println!("SK19_RESULT {}", serde_json::to_string(result).unwrap()),
+        Import::Failed(api::Error::Http { status: 409, .. }) if file == "stale.json" => {
+            println!("SK19_RESULT 409")
+        }
+        other => panic!("unexpected queue status {other:?}"),
+    }
 }

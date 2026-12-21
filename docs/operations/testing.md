@@ -53,3 +53,17 @@ cargo test --locked --lib local_lifecycle -- --ignored
 ~~~
 
 This test starts isolated loopback processes against temporary SQLite files. It checks occupied ports, invalid destinations, authentication, import, shutdown, reopen, token rotation and crash recovery.
+
+## Cross-database parity
+
+Use Node 22.13 or newer, Python 3, the pinned Rust toolchain and a disposable PostgreSQL server. Supply SK19_ADMIN_URL through the test environment with a connection URI for a role with CREATEDB on 127.0.0.1. Use a URI without query parameters. Do not commit it. From backend run the following commands.
+
+~~~sh
+npm ci
+npm run build
+node scripts/parity.mjs
+~~~
+
+The runner creates one random PostgreSQL database and one temporary SQLite file per source. It drops its own databases and removes temporary files on normal completion and assertion failure. Each source must pass the 20-step [compatibility scenario](../../backend/examples/compatibility/scenario.json). The Rust queue receives previewed uploads, the isolated Python bridge with an offline collector, or a local HTTP provider. The Python fixture fixes timestamps and import IDs for exact replay and hash comparisons. Incomplete data is also sent directly to the HTTP boundary to assert rejection. A separate empty profile detects unintended writes.
+
+Expect six success lines. Each case closes and reopens the service and its database connections before repeating the first import and checking final history, graph operations and relationship pages. This tests persisted data across service reopening within one Node process. Packaged application startup and native dialogs require separate smoke tests.
