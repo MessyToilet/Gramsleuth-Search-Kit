@@ -77,7 +77,7 @@ impl Results {
                     ui.weak("No results");
                 } else {
                     ui.label(format!(
-                        "{}â€“{}",
+                        "{}–{}",
                         page.offset.saturating_add(1),
                         page.offset.saturating_add(page.items.len() as u64)
                     ));
@@ -112,12 +112,15 @@ impl Results {
 }
 
 fn identity(user: &User) -> String {
-    match (&user.username, &user.name) {
-        (Some(handle), Some(name)) => format!("@{handle}  Â·  {name}"),
+    let mut label = match (&user.username, &user.name) {
+        (Some(handle), Some(name)) => format!("@{handle}  ·  {name}"),
         (Some(handle), None) => format!("@{handle}"),
         (None, Some(name)) => name.clone(),
         (None, None) => "Unknown name".into(),
-    }
+    };
+    // egui renders outlines without emoji presentation selectors.
+    label.retain(|c| !matches!(c, '\u{fe0e}' | '\u{fe0f}'));
+    label
 }
 
 #[derive(Default)]
@@ -180,7 +183,7 @@ impl Display {
         ui.heading(identity(user));
         ui.monospace(&user.id);
         ui.small(format!(
-            "First seen {}  Â·  Last seen {}",
+            "First seen {}  ·  Last seen {}",
             user.first_seen_at, user.last_seen_at
         ));
         if self.scope.comparison.is_some() {
@@ -323,7 +326,7 @@ impl Display {
                 input.request_focus();
             }
         });
-        ui.weak("Space to search    â†‘ â†“ to navigate    Enter to inspect");
+        ui.weak("Space to search    ↑ ↓ to navigate    Enter to inspect");
         if changed || refresh {
             self.search(ui.ctx(), client, runtime, 0, !refresh);
         }

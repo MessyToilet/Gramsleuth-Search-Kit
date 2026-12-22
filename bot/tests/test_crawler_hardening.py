@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -56,6 +57,7 @@ class DiskFailureStaging(FileStagingStore):
         raise OSError("disk full")
 
 
+@unittest.mock.patch.dict("os.environ", GRAMSLEUTH_CONVEX_SITE_URL="", GRAMSLEUTH_CONVEX_TOKEN="")
 class CrawlerHardeningTests(unittest.TestCase):
     def test_coordination_outage_leaves_durable_artifact_and_lease(self):
         with tempfile.TemporaryDirectory() as directory:

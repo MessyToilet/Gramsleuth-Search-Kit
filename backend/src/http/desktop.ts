@@ -1,3 +1,4 @@
+import { ConvexMirror, postgresConfig } from './desktop-providers.js';
 import { isAbsolute } from 'node:path';
 import { createDataService } from '../services/create-data-service.js';
 import { createApiServer } from './api-server.js';
@@ -10,12 +11,17 @@ const config = getHttpConfig({
   GRAMSLEUTH_API_KEY: process.env.GRAMSLEUTH_API_KEY,
   GRAMSLEUTH_HTTP_PORT: process.env.GRAMSLEUTH_HTTP_PORT,
 });
-if (!config.apiKey || !databasePath || !isAbsolute(databasePath)) {
+if (!config.apiKey || !databasePath || (!isAbsolute(databasePath) && databasePath !== ':memory:')) {
   throw new Error('Missing desktop launch parameters');
 }
-const service = await createDataService({ provider: 'sqlite', databasePath });
+const service = process.env.DATABASE_URL
+  ? await createDataService(postgresConfig(process.env.DATABASE_URL))
+  : process.env.CONVEX_SITE
+    ? new ConvexMirror(process.env.CONVEX_SITE, process.env.CONVEX_TOKEN)
+    : await createDataService({ provider: 'sqlite', databasePath });
 try {
   await service.migrate();
+  if (service instanceof ConvexMirror) await service.refresh();
   const server = createApiServer(service, config, () => {});
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);

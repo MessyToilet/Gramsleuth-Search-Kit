@@ -798,3 +798,30 @@ verification automatically.
 The transfer intentionally refuses to merge or overwrite data. Select a new
 empty database or perform a separately reviewed reconciliation; do not bypass
 the protection.
+
+## Convex mirror
+
+The standalone scraper writes JSON first. The crawler importer submits to the
+existing backend first and retries failed mirror uploads with the same import ID.
+Only the importer container needs the two settings below. Recreate it after
+changing settings. Leave both unset to disable mirroring.
+
+Set these in the repository root .env (or the environment).
+
+- GRAMSLEUTH_CONVEX_SITE_URL is the HTTPS HTTP action origin ending in .convex.site.
+- GRAMSLEUTH_CONVEX_TOKEN is a random secret shared with the Convex deployment.
+  Set it with npx convex env set GRAMSLEUTH_CONVEX_TOKEN in bot/convex-db.
+  Keep the deployment key separate from runtime settings.
+
+Run npm ci and npm test in bot/convex-db. Use npx convex dev --once for a
+configured development project. Check the deployment target before publishing.
+
+Each snapshot contains historical profiles and directed follows (source follows
+target). Use snapshots.by_subject with complete=true, or the internal
+snapshots:latest query. Filter profiles and follows by that snapshot ID.
+Interrupted uploads can leave incomplete rows. Replaying the identical snapshot
+resumes the upload. A changed payload with the same importId is rejected.
+
+To replay a saved standalone snapshot from the repository root, run
+
+    python -c "import json,sys; from bot.scraper.convex_upload import push_snapshot; push_snapshot(json.load(open(sys.argv[1],encoding='utf8')))" path/to/snapshot.json

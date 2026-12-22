@@ -1,7 +1,9 @@
 mod desktop;
 mod display;
+mod fonts;
 mod scraper;
 mod shell;
+mod startup;
 mod uploads;
 
 use eframe::egui;
@@ -66,6 +68,7 @@ fn main() -> eframe::Result {
         "Gramsleuth Search Kit",
         options,
         Box::new(|cc| {
+            fonts::install(&cc.egui_ctx);
             shell::apply_theme(&cc.egui_ctx);
             Ok(Box::new(App {
                 service: desktop::Desktop::new()?,

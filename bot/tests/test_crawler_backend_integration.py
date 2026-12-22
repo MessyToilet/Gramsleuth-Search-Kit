@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -35,6 +36,7 @@ class Collector:
 
 
 @unittest.skipUnless(RUN_INTEGRATION, "set CRAWLER_RUN_BACKEND_INTEGRATION=1")
+@unittest.mock.patch.dict("os.environ", GRAMSLEUTH_CONVEX_SITE_URL="", GRAMSLEUTH_CONVEX_TOKEN="")
 class CrawlerBackendIntegrationTests(unittest.TestCase):
     def test_staged_bundle_imports_through_real_http_api(self):
         node = shutil.which("node")

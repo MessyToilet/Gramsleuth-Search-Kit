@@ -108,11 +108,16 @@ services:
 
   crawler-importer:
     <<: *crawler-service
+    networks:
+      - internal
+      - egress
     command: ["importer", "start"]
     restart: unless-stopped
     environment:
       <<: *crawler-environment
       CRAWLER_WORKER_ID: importer-01
+      GRAMSLEUTH_CONVEX_SITE_URL: ${GRAMSLEUTH_CONVEX_SITE_URL:-}
+      GRAMSLEUTH_CONVEX_TOKEN: ${GRAMSLEUTH_CONVEX_TOKEN:-}
 
   crawler-worker:
     <<: *crawler-service

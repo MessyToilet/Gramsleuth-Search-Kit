@@ -74,14 +74,14 @@ impl Uploads {
             if idle && !paths.is_empty() {
                 self.select(ui.ctx().clone(), Some(paths));
             } else if ui
-                .add_enabled(idle, egui::Button::new("Choose filesâ€¦"))
+                .add_enabled(idle, egui::Button::new("Choose files…"))
                 .clicked()
             {
                 self.select(ui.ctx().clone(), None);
             }
             if self.pending.is_some() {
                 ui.spinner();
-                ui.label("Preparing previewâ€¦");
+                ui.label("Preparing preview…");
             } else if queue.busy() {
                 ui.label("Imports in progress. Open Settings for cancellation or retry.");
             } else {
@@ -137,8 +137,8 @@ impl Uploads {
 fn status(state: &Status) -> String {
     match state {
         Status::Done(result) => format!("{:?}", result.status),
-        Status::Failed(error) => format!("Failed â€” {error}"),
-        Status::Unconfirmed(error) => format!("Unconfirmed â€” {error}. Retry in Settings."),
+        Status::Failed(error) => format!("Failed — {error}"),
+        Status::Unconfirmed(error) => format!("Unconfirmed — {error}. Retry in Settings."),
         other => format!("{other:?}"),
     }
 }

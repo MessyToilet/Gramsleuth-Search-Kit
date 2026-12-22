@@ -14,6 +14,13 @@ pub struct Launch {
     pub port: Option<u16>,
 }
 
+pub enum Connection {
+    File,
+    Temporary,
+    Postgres(String),
+    Convex(String, String),
+}
+
 impl Launch {
     /// A distributed app must never run a PATH or build-machine fallback.
     pub fn desktop(database: PathBuf) -> Result<Self, Error> {
@@ -46,7 +53,34 @@ impl Launch {
     }
 
     pub async fn start(self) -> Response<Local> {
-        if !self.database.is_absolute() || self.port == Some(0) {
+        self.connect(Connection::File).await
+    }
+
+    pub async fn connect(self, connection: Connection) -> Response<Local> {
+        let database = match connection {
+            Connection::File if self.database.is_absolute() => self.database,
+            Connection::File => return Err(Error::Configuration),
+            _ => PathBuf::from(":memory:"),
+        };
+        let mut provider = Provider::Sqlite;
+        let mut startup_seconds = 15;
+        let mut cmd = Command::new(&self.node);
+        cmd.env_clear();
+        let label = match connection {
+            Connection::File => format!("SQLite   {}", database.display()),
+            Connection::Temporary => "Temporary SQLite".into(),
+            Connection::Postgres(uri) => {
+                provider = Provider::Postgresql;
+                cmd.env("DATABASE_URL", uri);
+                "PostgreSQL / Supabase".into()
+            }
+            Connection::Convex(site, token) => {
+                startup_seconds = 180;
+                cmd.env("CONVEX_SITE", &site).env("CONVEX_TOKEN", token);
+                format!("Convex   {site}")
+            }
+        };
+        if self.port == Some(0) {
             return Err(Error::Configuration);
         }
         let mut bytes = [0u8; 32];
@@ -56,10 +90,9 @@ impl Launch {
             write!(out, "{b:02x}").unwrap();
             out
         });
-        let mut cmd = Command::new(self.node);
+
         cmd.arg(self.script)
-            .env_clear()
-            .env("GRAMSLEUTH_DATABASE_PATH", self.database)
+            .env("GRAMSLEUTH_DATABASE_PATH", database)
             .env("GRAMSLEUTH_API_KEY", &token)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -89,20 +122,28 @@ impl Launch {
                 return Err(Error::Configuration);
             }
             let origin = format!("http://127.0.0.1:{port}");
-            let client = Client::new(&origin, Some(&token), Duration::from_secs(30))?;
-            if client.ready().await?.data.provider != Provider::Sqlite {
+            let client = Client::new(
+                &origin,
+                Some(&token),
+                Duration::from_secs(startup_seconds.max(30)),
+            )?;
+            if client.ready().await?.data.provider != provider {
                 return Err(Error::Configuration);
             }
             let request_id = client.import_state().await?.request_id;
             Ok((client, request_id))
         };
-        let result = timeout(Duration::from_secs(15), startup)
+        let result = timeout(Duration::from_secs(startup_seconds), startup)
             .await
             .unwrap_or_else(|_| Err(Error::Timeout("local startup".into())));
         match result {
             Ok((client, request_id)) => Ok(Reply {
                 request_id,
-                data: Local { child, client },
+                data: Local {
+                    child,
+                    client,
+                    label,
+                },
             }),
             Err(error) => {
                 let _ = child.kill().await;
@@ -113,6 +154,7 @@ impl Launch {
 }
 
 pub struct Local {
+    pub label: String,
     child: Child,
     pub client: Client,
 }
@@ -206,5 +248,38 @@ mod tests {
             snapshot.subject.id
         );
         recovered.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Node and built backend"]
+    async fn temporary_isolation() {
+        let start = || Launch::development(":memory:".into()).connect(Connection::Temporary);
+        let first = start().await.unwrap().data;
+        let snapshot: Snapshot =
+            serde_json::from_str(include_str!("../../backend/examples/snapshot.example.json"))
+                .unwrap();
+        first.client.import_snapshot(&snapshot).await.unwrap();
+        assert_eq!(
+            first
+                .client
+                .user(&snapshot.subject.id)
+                .await
+                .unwrap()
+                .data
+                .id,
+            snapshot.subject.id
+        );
+        first.stop().await.unwrap();
+        let next = start().await.unwrap().data;
+        assert_eq!(
+            next.client
+                .import_state()
+                .await
+                .unwrap()
+                .data
+                .last_snapshot_at,
+            None
+        );
+        next.stop().await.unwrap();
     }
 }

@@ -8,6 +8,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from bot.scraper.convex_upload import UploadError, push_snapshot
+
 from .backend_client import (
     BackendRejected,
     BackendUnavailable,
@@ -92,7 +94,7 @@ class ImportCoordinator:
             category = FailureCategory.IMPORT_ORDER_CONFLICT
             retry_at = None
             self.store.set_run_state(claim.run_id, state=RunState.PAUSED, now=now)
-        elif isinstance(error, BackendUnavailable):
+        elif isinstance(error, (BackendUnavailable, UploadError)):
             category = FailureCategory.BACKEND_UNAVAILABLE
             retry_at = now + int(self.retry_base_seconds * 1_000)
         elif isinstance(error, BackendRejected):
@@ -156,6 +158,7 @@ class ImportCoordinator:
             if result.import_id != import_id:
                 raise BackendUnavailable("backend returned a different import ID")
 
+            push_snapshot(final.snapshot, renew=self._renew)
             scheduler = CrawlScheduler(self.store)
             scheduler.discover_from_bundle(
                 claim.run_id,

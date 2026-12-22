@@ -8,6 +8,7 @@ from typing import Any
 
 from . import DATA_DIR, INSTAGRAM_COOKIES
 from .checkpoint import Checkpoint
+from .convex_upload import push_snapshot
 from .client import CollectedBundle, InstagramCollector, WebCookieClient, normalize_id
 
 
@@ -149,6 +150,7 @@ def scrape(
     save_json(snapshot, output_dir)
     if checkpoint is not None:
         checkpoint.clear()
+    push_snapshot(snapshot)
     print(
         f"[+] Scraped {len(bundle['following']['users'])} following and "
         f"{len(bundle['followers']['users'])} followers for {subject_id}"

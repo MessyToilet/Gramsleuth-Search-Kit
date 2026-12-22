@@ -9,6 +9,7 @@ from bot.scraper.fetch import fetch_followers, fetch_user, normalize_id, normali
 from bot.scraper.scrape import build_snapshot, collect, scrape
 
 
+@patch.dict("os.environ", GRAMSLEUTH_CONVEX_SITE_URL="", GRAMSLEUTH_CONVEX_TOKEN="")
 class ScraperTests(unittest.TestCase):
     @patch("sys.argv", ["bot.scraper", "123"])
     @patch("bot.scraper.__main__.scrape")
