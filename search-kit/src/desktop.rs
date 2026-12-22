@@ -280,6 +280,7 @@ impl Form {
 }
 
 pub struct Desktop {
+    sidebar: crate::display::Sidebar,
     display: std::collections::HashMap<u64, crate::display::Display>,
     controls: crate::controls::Controls,
     scraper: crate::scraper::Scraper,
@@ -307,6 +308,7 @@ impl Desktop {
         }
         Ok(Self {
             display: Default::default(),
+            sidebar: Default::default(),
             controls: Default::default(),
             scraper: Default::default(),
             uploads: Default::default(),
@@ -409,10 +411,21 @@ impl Service for Desktop {
                 Err(e) => self.message = format!("Startup preferences unchanged. {e}"),
             }
         }
-        if self.imports.as_mut().is_some_and(Queue::poll) {
-            ctx.request_repaint_after(std::time::Duration::from_millis(50));
-        }
         if let Some(queue) = &mut self.imports {
+            let running = queue.busy() && !queue.needs_retry();
+            if queue.poll() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            } else if running
+                && queue
+                    .rows()
+                    .iter()
+                    .any(|row| matches!(row.status, search_kit::ingestion::Status::Done(_)))
+            {
+                for tab in self.display.values_mut() {
+                    tab.refresh_relationships();
+                }
+                ctx.request_repaint();
+            }
             self.uploads.poll(queue);
             if self.scraper.poll(queue, self.runtime.handle()) {
                 ctx.request_repaint_after(std::time::Duration::from_millis(75));
@@ -466,21 +479,35 @@ impl Service for Desktop {
         self.active
             .as_ref()
             .map(|r| Diagnostics {
+                connecting: false,
                 provider: Some(r.data.label()),
                 request_id: Some(r.request_id.clone()),
             })
-            .unwrap_or_default()
+            .unwrap_or_else(|| Diagnostics {
+                connecting: self.starting.is_some() || (self.startup.is_some() && !self.has_saved),
+                ..Default::default()
+            })
     }
 
     fn retain_searches(&mut self, ids: &[u64]) {
         self.display.retain(|id, _| ids.contains(id));
     }
+    fn exports(&mut self, id: u64, ui: &mut egui::Ui) {
+        if self.active.is_some() {
+            self.display.entry(id).or_default().export_buttons(ui);
+        } else {
+            ui.add_enabled(false, egui::Button::new("Explore"));
+            ui.add_enabled(false, egui::Button::new("Clear"));
+            ui.add_enabled(false, egui::Button::new("Save SQL"));
+            ui.add_enabled(false, egui::Button::new("Save PNG"));
+        }
+    }
+
     fn display(&mut self, id: u64, ui: &mut egui::Ui) {
         if let Some(client) = self.client().cloned() {
-            self.display
-                .entry(id)
-                .or_default()
-                .show(ui, &client, self.runtime.handle());
+            let view = self.display.entry(id).or_default();
+            view.sidebar = self.sidebar;
+            view.show(ui, &client, self.runtime.handle());
         }
     }
 
@@ -515,6 +542,14 @@ impl Service for Desktop {
     }
 
     fn settings(&mut self, ui: &mut egui::Ui) {
+        use crate::display::Sidebar;
+        ui.horizontal_wrapped(|ui| {
+            ui.strong("Search sidebar");
+            ui.selectable_value(&mut self.sidebar, Sidebar::Left, "Left");
+            ui.selectable_value(&mut self.sidebar, Sidebar::Right, "Right");
+            ui.selectable_value(&mut self.sidebar, Sidebar::Hidden, "Hidden");
+        });
+        ui.separator();
         let ctx = ui.ctx().clone();
         if self.startup.is_some() {
             ui.label("Accessing OS credential store...");
@@ -654,7 +689,10 @@ mod startup_tests {
         settle(&mut app);
         assert!(app.client().is_none());
         app.form.path = dir.path().join("startup.sqlite").display().to_string();
+        assert_eq!(app.diagnostics().label(), "Disconnected");
         app.connect(egui::Context::default(), false);
+        assert_eq!(app.diagnostics().label(), "Connecting");
+        assert!(app.diagnostics().provider.is_none());
         settle(&mut app);
         assert!(app.client().is_some() && app.has_saved);
         drop(app);

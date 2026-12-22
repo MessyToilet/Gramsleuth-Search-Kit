@@ -124,19 +124,75 @@ fn identity(user: &User) -> String {
 }
 
 #[derive(Default)]
+struct Relationships {
+    pending: Option<Pending<(Vec<User>, Vec<User>)>>,
+    lists: Option<(Vec<User>, Vec<User>)>,
+    error: Option<String>,
+}
+
+async fn all_neighbors(
+    client: &Client,
+    id: &str,
+    direction: Direction,
+    at: Option<u64>,
+) -> Response<Vec<User>> {
+    use search_kit::api::{Error, Reply};
+    let mut users = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    loop {
+        let offset = users.len() as u64;
+        let reply = client
+            .relationships(id, direction, at, Pagination { limit: 200, offset })
+            .await?;
+        let page = reply.data;
+        if page.offset != offset
+            || (page.has_more && page.items.is_empty())
+            || page.items.iter().any(|u| !seen.insert(u.id.clone()))
+        {
+            return Err(Error::InvalidResponse(reply.request_id));
+        }
+        users.extend(page.items);
+        if !page.has_more {
+            return Ok(Reply {
+                data: users,
+                request_id: reply.request_id,
+            });
+        }
+    }
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sidebar {
+    Left,
+    #[default]
+    Right,
+    Hidden,
+}
+
+#[derive(Default)]
 pub struct Display {
+    pub(crate) sidebar: Sidebar,
     query: String,
     keep_focus: bool,
+    focus_after_clear: bool,
     hits: Results,
     selected: Option<User>,
     direction: Option<Direction>,
-    related: Results,
+    related: Relationships,
+    screenshot: bool,
     graph: graph::Graph,
     exports: graph::Exports,
     scope: scope::Scope,
 }
 
 impl Display {
+    pub fn refresh_relationships(&mut self) {
+        if self.selected.is_some() && self.scope.comparison.is_none() {
+            self.related = Default::default();
+            self.scope.changes = Default::default();
+        }
+    }
+
     fn search(
         &mut self,
         ctx: &egui::Context,
@@ -147,7 +203,7 @@ impl Display {
     ) {
         self.scope.changes = Default::default();
         self.selected = None;
-        self.related = Results::default();
+        self.related = Default::default();
         self.direction = None;
         let query = self.query.trim().to_owned();
         if query.is_empty() || query == "@" {
@@ -171,7 +227,7 @@ impl Display {
             self.graph.add(&user, None);
         }
         self.selected = Some(user);
-        self.related = Results::default();
+        self.related = Default::default();
         self.direction = None;
     }
 
@@ -190,93 +246,219 @@ impl Display {
             ui.weak("Choose Explore to browse relationships for this account.");
             return;
         }
-        let mut load = None;
-        ui.horizontal(|ui| {
-            for (label, direction) in [
-                ("Followers", Direction::Incoming),
-                ("Following", Direction::Outgoing),
+        let Some((incoming, outgoing)) = &self.related.lists else {
+            if let Some(error) = &self.related.error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+                if ui.button("Retry relationships").clicked() {
+                    self.related = Default::default();
+                    ui.ctx().request_repaint();
+                }
+            } else {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Loading relationships...");
+                });
+            }
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            for (label, direction, count) in [
+                ("Followers", Direction::Incoming, incoming.len()),
+                ("Following", Direction::Outgoing, outgoing.len()),
             ] {
                 if ui
-                    .selectable_label(self.direction == Some(direction), label)
+                    .selectable_label(
+                        self.direction == Some(direction),
+                        format!("{label} ({count})"),
+                    )
                     .clicked()
                 {
-                    load = Some((direction, 0));
+                    self.direction = Some(direction);
+                    self.scope.changes = Default::default();
                 }
             }
         });
         if ui.button("Latest follower changes").clicked() {
             self.direction = None;
-            self.related = Results::default();
             self.scope
                 .changes
                 .load(ui.ctx(), runtime, client.clone(), user.id.clone());
         }
-        if load.is_some() {
-            self.scope.changes = Default::default();
-        } else if let Some(choice) = self.scope.changes.show(ui) {
-            self.inspect(choice);
-            return;
-        }
-        let reading = self.related.pending.is_some();
-        self.related.poll();
-        if reading {
-            if let (Some(direction), Some(page)) = (self.direction, &self.related.page) {
-                self.graph.expand(user, direction, &page.items);
-                ui.ctx().request_repaint();
+        let Some(direction) = self.direction else {
+            if let Some(choice) = self.scope.changes.show(ui) {
+                self.inspect(choice);
             }
+            return;
+        };
+        let items = if direction == Direction::Incoming {
+            incoming
+        } else {
+            outgoing
+        };
+        if items.is_empty() {
+            ui.weak("No results");
         }
-        let (choice, offset) = self.related.show(ui, false);
+        let mut choice = None;
+        let height = ui.text_style_height(&egui::TextStyle::Body) * 2. + 6.;
+        egui::ScrollArea::vertical()
+            .id_salt((&user.id, direction == Direction::Incoming, self.scope.at))
+            .auto_shrink([false, false])
+            .show_rows(ui, height, items.len(), |ui, range| {
+                for item in &items[range] {
+                    let text = format!("{}\n{}", identity(item), item.id);
+                    if ui
+                        .add(
+                            egui::Button::new(&text)
+                                .truncate()
+                                .frame(false)
+                                .min_size(egui::vec2(ui.available_width(), height)),
+                        )
+                        .on_hover_text(&text)
+                        .clicked()
+                    {
+                        choice = Some(item.clone());
+                    }
+                }
+            });
         if let Some(choice) = choice {
             self.inspect(choice);
-            return;
-        }
-        if let Some((direction, offset)) = load.or(self.direction.zip(offset)) {
-            self.direction = Some(direction);
-            let id = user.id.clone();
-            let client = client.clone();
-            let at = self.scope.at;
-            self.related.read(ui.ctx(), runtime, async move {
-                client
-                    .relationships(&id, direction, at, Pagination { limit: 25, offset })
-                    .await
-            });
         }
     }
 
+    fn load_relationships(&mut self, ctx: &egui::Context, client: &Client, runtime: &Handle) {
+        let Some(user) = &self.selected else { return };
+        if self.scope.comparison.is_some()
+            || self.related.lists.is_some()
+            || self.related.error.is_some()
+        {
+            return;
+        }
+        if let Some(pending) = &mut self.related.pending {
+            if let Some(result) = pending.try_take() {
+                self.related.pending = None;
+                match result {
+                    Ok(reply) => {
+                        let (incoming, outgoing) = reply.data;
+                        self.graph.clear_relationships(&user.id);
+                        self.graph.expand(user, Direction::Incoming, &incoming);
+                        self.graph.expand(user, Direction::Outgoing, &outgoing);
+                        self.related.lists = Some((incoming, outgoing));
+                        self.direction.get_or_insert(Direction::Incoming);
+                    }
+                    Err(e) => self.related.error = Some(e.to_string()),
+                }
+            }
+            return;
+        }
+        let (client, id, at, ctx) = (client.clone(), user.id.clone(), self.scope.at, ctx.clone());
+        self.related.pending = Some(Pending::spawn(
+            runtime,
+            async move {
+                let (incoming, outgoing) = tokio::try_join!(
+                    all_neighbors(&client, &id, Direction::Incoming, at),
+                    all_neighbors(&client, &id, Direction::Outgoing, at)
+                )?;
+                Ok(search_kit::api::Reply {
+                    request_id: incoming.request_id,
+                    data: (incoming.data, outgoing.data),
+                })
+            },
+            move || ctx.request_repaint(),
+        ));
+    }
+
+    pub fn export_buttons(&mut self, ui: &mut Ui) {
+        if ui
+            .button("Explore")
+            .on_hover_text("Reset graph to current relationships")
+            .clicked()
+        {
+            self.explore(None);
+        }
+        if ui
+            .button("Clear")
+            .on_hover_text("Clear this search")
+            .clicked()
+        {
+            *self = Self {
+                sidebar: self.sidebar,
+                graph: self.graph.empty_view(),
+                focus_after_clear: true,
+                ..Default::default()
+            };
+        }
+        let ready = self.selected.is_none()
+            || self.scope.comparison.is_some()
+            || self.related.lists.is_some();
+        let scope = self
+            .scope
+            .export_scope()
+            .filter(|_| ready && self.hits.pending.is_none());
+        self.screenshot = self.exports.controls(ui, &self.graph, scope);
+    }
+
     pub fn show(&mut self, ui: &mut Ui, client: &Client, runtime: &Handle) {
-        ui.add_space(8.);
         self.scope_controls(ui, client, runtime);
         let comparing = self.scope.comparison.is_some();
         ui.add_enabled_ui(!comparing, |ui| self.search_bar(ui, client, runtime));
         ui.separator();
-        let scope = self
-            .scope
-            .export_scope()
-            .filter(|_| self.related.pending.is_none() && self.hits.pending.is_none());
+        if !comparing
+            && (self.hits.page.is_some()
+                || self.hits.pending.is_some()
+                || self.hits.error.is_some())
+        {
+            let height = ui.available_height();
+            egui::TopBottomPanel::bottom(ui.make_persistent_id("matches"))
+                .resizable(true)
+                .default_height(145.)
+                .height_range(64. ..=(height * 0.6).max(64.))
+                .show_inside(ui, |ui| {
+                    ui.strong("Matches");
+                    let (choice, offset) = self.hits.show(ui, self.keep_focus);
+                    if let Some(user) = choice {
+                        self.inspect(user);
+                    }
+                    if let Some(offset) = offset {
+                        self.search(ui.ctx(), client, runtime, offset, false);
+                    }
+                });
+        }
+        self.load_relationships(ui.ctx(), client, runtime);
+        if comparing && self.sidebar == Sidebar::Hidden {
+            ui.weak("Comparison results are hidden. Choose Left or Right in Settings under Search sidebar.");
+        }
+        if (comparing || self.selected.is_some()) && self.sidebar != Sidebar::Hidden {
+            let id = ui.make_persistent_id("inspector");
+            let panel = match self.sidebar {
+                Sidebar::Left => egui::SidePanel::left(id),
+                _ => egui::SidePanel::right(id),
+            };
+            panel
+                .default_width(328.)
+                .width_range(235. ..=(ui.available_width() * 0.65).max(235.))
+                .resizable(true)
+                .show_inside(ui, |ui| {
+                    if self.selected.is_some() {
+                        self.inspector(ui, client, runtime);
+                        if comparing {
+                            ui.separator();
+                        }
+                    }
+                    if comparing {
+                        self.comparison_rows(ui, client, runtime);
+                    }
+                });
+        }
         if let Some(choice) = self.graph.show(
             ui,
             runtime,
             self.selected.as_ref(),
             &mut self.exports,
-            scope,
+            std::mem::take(&mut self.screenshot),
         ) {
             self.inspect(choice);
+            ui.ctx().request_repaint();
         }
-        ui.columns(2, |cols| {
-            if comparing {
-                self.comparison_rows(&mut cols[0], client, runtime);
-            } else {
-                cols[0].strong("Matches");
-                let (choice, offset) = self.hits.show(&mut cols[0], self.keep_focus);
-                if let Some(user) = choice {
-                    self.inspect(user);
-                }
-                if let Some(offset) = offset {
-                    self.search(cols[0].ctx(), client, runtime, offset, false);
-                }
-            }
-            self.inspector(&mut cols[1], client, runtime);
-        });
     }
 
     fn search_bar(&mut self, ui: &mut Ui, client: &Client, runtime: &Handle) {
@@ -311,19 +493,15 @@ impl Display {
             let input = ui.add(
                 egui::TextEdit::singleline(&mut self.query)
                     .id(field)
-                    .desired_width((ui.available_width() - 150.).max(120.))
+                    .desired_width((ui.available_width() - 85.).max(120.))
                     .hint_text("@username, permanent ID or name prefix"),
             );
-            if key == Some(Key::Space) {
+            if std::mem::take(&mut self.focus_after_clear) || key == Some(Key::Space) {
                 input.request_focus();
             }
             changed = input.changed();
             if ui.button("Search").clicked() {
                 refresh = true;
-            }
-            if ui.button("Clear").clicked() {
-                *self = Self::default();
-                input.request_focus();
             }
         });
         ui.weak("Space to search    ↑ ↓ to navigate    Enter to inspect");

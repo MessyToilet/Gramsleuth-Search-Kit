@@ -15,6 +15,7 @@ trait Service {
     fn diagnostics(&self) -> Diagnostics;
     fn poll(&mut self, _ctx: &egui::Context) {}
     fn retain_searches(&mut self, _ids: &[u64]) {}
+    fn exports(&mut self, _id: u64, _ui: &mut egui::Ui) {}
     fn display(&mut self, _id: u64, _ui: &mut egui::Ui) {}
     fn scraper(&mut self, _ui: &mut egui::Ui) {}
     fn datasets(&mut self, _ui: &mut egui::Ui) {}
@@ -30,13 +31,7 @@ struct App<S> {
 impl<S: Service> App<S> {
     fn render(&mut self, ctx: &egui::Context) {
         self.service.poll(ctx);
-        self.shell
-            .show(ctx, self.service.diagnostics(), |page, id, ui| match page {
-                shell::Page::Settings => self.service.settings(ui),
-                shell::Page::Scraper => self.service.scraper(ui),
-                shell::Page::Datasets => self.service.datasets(ui),
-                shell::Page::Display => self.service.display(id, ui),
-            });
+        self.shell.show(ctx, &mut self.service);
         self.service.retain_searches(&self.shell.searches);
     }
 }

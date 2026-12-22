@@ -98,13 +98,19 @@ impl Exports {
         }
     }
 
-    pub(super) fn controls(&mut self, ui: &mut Ui, graph: &Graph, scope: Option<String>) -> bool {
+    pub(in crate::display) fn controls(
+        &mut self,
+        ui: &mut Ui,
+        graph: &Graph,
+        scope: Option<String>,
+    ) -> bool {
         self.poll(ui.ctx());
         let busy = self.saving.is_some() || self.capture.is_some();
-        let ready = !busy && scope.is_some() && !graph.users.is_empty() && graph.pending.is_none();
-        let png = ui
-            .add_enabled(ready, egui::Button::new("Save PNG"))
-            .clicked();
+        let ready = !busy
+            && scope.is_some()
+            && !graph.users.is_empty()
+            && graph.pending.is_none()
+            && graph.cells.len() == graph.users.len();
         if ui
             .add_enabled(ready, egui::Button::new("Save SQL"))
             .clicked()
@@ -112,12 +118,17 @@ impl Exports {
             let snapshot = Snapshot::new(graph, scope.unwrap());
             self.save(ui.ctx(), "sql", move |file| snapshot.write(file));
         }
+        ui.add_enabled(ready, egui::Button::new("Save PNG"))
+            .clicked()
+    }
+
+    pub(super) fn status(&self, ui: &mut Ui) {
+        let busy = self.saving.is_some() || self.capture.is_some();
         if busy {
             ui.spinner();
         } else if !self.status.is_empty() {
             ui.small(&self.status);
         }
-        png
     }
 
     fn save(

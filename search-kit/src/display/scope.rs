@@ -5,6 +5,9 @@ use search_kit::api::{
 };
 use tokio::runtime::Handle;
 
+// Same limit as the SQLite and PostgreSQL graph repositories.
+const MAX_PINS: usize = 20;
+
 #[derive(Default)]
 pub(super) struct Scope {
     input: String,
@@ -93,6 +96,10 @@ fn timestamp(input: &str) -> Option<u64> {
 }
 
 impl Scope {
+    fn can_pin(&self, user: &User) -> bool {
+        self.roots.len() < MAX_PINS && !self.roots.iter().any(|root| root.id == user.id)
+    }
+
     pub(super) fn export_scope(&self) -> Option<String> {
         if self.pending.is_some() || self.changes.pending.is_some() {
             return None;
@@ -133,15 +140,15 @@ impl Scope {
 }
 
 impl Display {
-    fn explore(&mut self, at: Option<u64>) {
+    pub(super) fn explore(&mut self, at: Option<u64>) {
         self.scope.at = at;
         self.scope.comparison = None;
         self.scope.pending = None;
         self.scope.rows = Results::default();
         self.scope.changes = Changes::default();
-        self.graph = Default::default();
+        self.graph = self.graph.empty_view();
         self.direction = None;
-        self.related = Results::default();
+        self.related = Default::default();
         if let Some(user) = &self.selected {
             self.graph.add(user, None);
         }
@@ -200,13 +207,16 @@ impl Display {
     }
 
     pub(super) fn scope_controls(&mut self, ui: &mut Ui, client: &Client, runtime: &Handle) {
+        let mut pins_changed = false;
         ui.horizontal_wrapped(|ui| {
             if ui
-                .button("Explore")
-                .on_hover_text("Reset graph to current relationships")
+                .add_enabled(
+                    self.selected.is_some() && self.scope.comparison.is_none(),
+                    egui::Button::new("Refresh relationships"),
+                )
                 .clicked()
             {
-                self.explore(None);
+                self.refresh_relationships();
             }
             ui.add(
                 egui::TextEdit::singleline(&mut self.scope.input)
@@ -228,47 +238,63 @@ impl Display {
             if let Some(user) = &self.selected {
                 if ui
                     .add_enabled(
-                        self.scope.comparison.is_none()
-                            && self.scope.roots.len() < 2
-                            && !self.scope.roots.iter().any(|u| u.id == user.id),
+                        self.scope.can_pin(user),
                         egui::Button::new("Pin for comparison"),
                     )
                     .clicked()
                 {
                     self.scope.roots.push(user.clone());
+                    pins_changed = true;
                 }
             }
         });
         if !self.scope.roots.is_empty() {
+            let mut remove = None;
+            egui::ScrollArea::horizontal()
+                .id_salt("comparison pins")
+                .stick_to_right(true)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        for (i, user) in self.scope.roots.iter().enumerate() {
+                            let name = user
+                                .username
+                                .as_ref()
+                                .map(|s| format!("@{s}"))
+                                .unwrap_or_else(|| user.id.clone());
+                            if ui
+                                .button(format!("{}. {name} ×", i + 1))
+                                .on_hover_text(format!("Remove {} ({})", identity(user), user.id))
+                                .clicked()
+                            {
+                                remove = Some(i);
+                            }
+                        }
+                    });
+                });
+            if let Some(i) = remove {
+                self.scope.roots.remove(i);
+                pins_changed = true;
+                if self.scope.roots.len() < 2 && self.scope.comparison.is_some() {
+                    self.explore(None);
+                }
+            }
             ui.horizontal_wrapped(|ui| {
-                let mut remove = None;
-                for (i, user) in self.scope.roots.iter().enumerate() {
-                    if ui
-                        .button(format!("{} ×", user.id))
-                        .on_hover_text(format!("Remove {}", identity(user)))
-                        .clicked()
-                    {
-                        remove = Some(i);
-                    }
-                }
-                if let Some(i) = remove {
-                    self.scope.roots.remove(i);
-                    if self.scope.comparison.is_some() {
-                        self.explore(None);
-                    }
-                }
-                if self.scope.roots.len() == 2 {
-                    ui.label("Current sets");
+                ui.label(format!("Pinned {}/{MAX_PINS}", self.scope.roots.len()));
+                if self.scope.roots.len() >= 2 {
                     let changed = ui
                         .selectable_value(&mut self.scope.incoming, true, "Followers")
                         .changed()
                         | ui.selectable_value(&mut self.scope.incoming, false, "Following")
                             .changed();
-                    let mut next = if changed { self.scope.comparison } else { None };
+                    let mut next = if changed || pins_changed {
+                        self.scope.comparison
+                    } else {
+                        None
+                    };
                     for (op, label) in [
                         (Operation::Union, "Union"),
                         (Operation::Intersection, "Intersection"),
-                        (Operation::Difference, "First minus second"),
+                        (Operation::Difference, "First minus rest"),
                     ] {
                         if ui
                             .selectable_label(self.scope.comparison == Some(op), label)
@@ -294,6 +320,121 @@ mod tests {
     use super::*;
     use search_kit::{api::Snapshot, local::Launch};
     use serde_json::{to_value, Value};
+
+    #[tokio::test]
+    async fn comparison_results_follow_sidebar_before_and_after_selection() {
+        use super::super::{tests::page, Sidebar};
+        let client = Client::new(
+            "http://127.0.0.1:1",
+            None,
+            std::time::Duration::from_secs(1),
+        )
+        .unwrap();
+        let mut view = Display::default();
+        view.scope.roots = page(&["1", "2"]).items;
+        view.scope.comparison = Some(Operation::Intersection);
+        view.scope.rows.page = Some(page(&["34567"]));
+        let ctx = egui::Context::default();
+        for selected in [false, true] {
+            if selected {
+                view.inspect(page(&["34567"]).items.remove(0));
+            }
+            for side in [Sidebar::Right, Sidebar::Left, Sidebar::Hidden] {
+                view.sidebar = side;
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1200., 780.),
+                    )),
+                    ..Default::default()
+                };
+                let out = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default()
+                        .show(ctx, |ui| view.show(ui, &client, &Handle::current()));
+                });
+                let row = out.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(t) if t.galley.text().contains("Sam\n34567") => Some(t.pos.x),
+                    _ => None,
+                });
+                match side {
+                    Sidebar::Left => assert!(row.unwrap() < 400.),
+                    Sidebar::Right => assert!(row.unwrap() > 800.),
+                    Sidebar::Hidden => assert!(row.is_none()),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pin_limit_and_uniqueness() {
+        let mut scope = Scope::default();
+        for id in 1..=MAX_PINS {
+            let user = super::super::tests::page(&[&id.to_string()])
+                .items
+                .remove(0);
+            assert!(scope.can_pin(&user));
+            scope.roots.push(user.clone());
+            assert!(!scope.can_pin(&user));
+        }
+        assert!(!scope.can_pin(&super::super::tests::page(&["21"]).items[0]));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Node and built backend"]
+    async fn three_target_comparison_in_both_directions() {
+        use search_kit::api::SnapshotUser;
+        let dir = tempfile::tempdir().unwrap();
+        let local = Launch::development(dir.path().join("pins.sqlite"))
+            .start()
+            .await
+            .unwrap()
+            .data;
+        let mut snapshot: Snapshot = serde_json::from_str(include_str!(
+            "../../../backend/examples/compatibility/initial.json"
+        ))
+        .unwrap();
+        let profile = |id: &str| SnapshotUser {
+            id: id.into(),
+            username: None,
+            name: None,
+        };
+        for (id, ids) in [
+            ("1", vec!["10", "11", "12", "13"]),
+            ("2", vec!["10", "11"]),
+            ("3", vec!["10", "12", "14"]),
+        ] {
+            snapshot.subject = profile(id);
+            snapshot.import_id = format!("pins-{id}");
+            snapshot.snapshot_at += 1;
+            snapshot.following.users = ids.into_iter().map(profile).collect();
+            snapshot.followers.users = snapshot.following.users.clone();
+            local.client.import_snapshot(&snapshot).await.unwrap();
+        }
+        let mut scope = Scope {
+            roots: super::super::tests::page(&["1", "2", "3"]).items,
+            ..Default::default()
+        };
+        for incoming in [true, false] {
+            scope.incoming = incoming;
+            for (op, expected) in [
+                (Operation::Union, vec!["10", "11", "12", "13", "14"]),
+                (Operation::Intersection, vec!["10"]),
+                (Operation::Difference, vec!["13"]),
+            ] {
+                scope.comparison = Some(op);
+                let result = local
+                    .client
+                    .graph_view(&scope.query(0).unwrap())
+                    .await
+                    .unwrap()
+                    .data;
+                let mut ids: Vec<_> = result.page.items.iter().map(|u| u.id.as_str()).collect();
+                ids.sort_unstable();
+                assert_eq!(ids, expected);
+            }
+        }
+        local.stop().await.unwrap();
+    }
 
     #[test]
     fn logical_operators_preserve_order_and_direction() {
