@@ -41,7 +41,7 @@ impl Page {
 
     fn title(self) -> &'static str {
         match self {
-            Self::Display => "Display",
+            Self::Display => "Search",
             Self::Scraper => "Scraper",
             Self::Settings => "Settings",
             Self::Datasets => "Datasets",
@@ -52,15 +52,25 @@ impl Page {
 #[derive(Default)]
 pub struct Shell {
     pub page: Page,
+    pub searches: Vec<u64>,
+    active: u64,
+    next: u64,
     pub diagnostics: Diagnostics,
 }
 
 impl Shell {
+    fn new_search(&mut self) {
+        self.next += 1;
+        self.active = self.next;
+        self.searches.push(self.active);
+        self.page = Page::Display;
+    }
+
     pub fn show(
         &mut self,
         ctx: &egui::Context,
         diagnostics: Diagnostics,
-        content: impl FnOnce(Page, &mut egui::Ui),
+        content: impl FnOnce(Page, u64, &mut egui::Ui),
     ) {
         self.diagnostics = diagnostics;
         let quit = ctx.input_mut(|input| {
@@ -74,41 +84,68 @@ impl Shell {
         if quit {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        egui::SidePanel::left("navigation")
-            .exact_width(184.)
-            .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(17, 22, 28))
-                    .inner_margin(12),
-            )
-            .show(ctx, |ui| {
-                ui.add_space(12.);
+        if self.searches.is_empty() {
+            self.searches.push(0);
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::T)) {
+            self.new_search();
+        }
+        egui::TopBottomPanel::top("tabs").show(ctx, |ui| {
+            ui.add_space(6.);
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new("GRAMSLEUTH").strong().color(AMBER));
-                ui.heading("Search Kit");
-                ui.add_space(28.);
-                for (i, (page, _)) in Page::ALL.iter().enumerate() {
-                    let label = format!("{:<10} Ctrl+{}", page.title(), i + 1);
-                    let button = egui::Button::new(RichText::new(label).monospace())
-                        .selected(self.page == *page);
-                    if ui.add_sized([ui.available_width(), 34.], button).clicked() {
-                        self.page = *page;
+                ui.separator();
+                for id in self.searches.clone() {
+                    if ui
+                        .selectable_label(
+                            self.page == Page::Display && self.active == id,
+                            format!("Search {}", id + 1),
+                        )
+                        .clicked()
+                    {
+                        self.active = id;
+                        self.page = Page::Display;
+                    }
+                    if self.searches.len() > 1
+                        && ui.small_button("x").on_hover_text("Close search").clicked()
+                    {
+                        self.searches.retain(|n| *n != id);
+                        if self.active == id {
+                            self.active = *self.searches.last().unwrap();
+                        }
                     }
                 }
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    if let Some(id) = &self.diagnostics.request_id {
-                        ui.monospace(id);
-                    }
-                    let color = if self.diagnostics.provider.is_some() {
+                if ui
+                    .button("+ Search")
+                    .on_hover_text("New search (Ctrl+T)")
+                    .clicked()
+                {
+                    self.new_search();
+                }
+                ui.separator();
+                for (page, key) in Page::ALL.into_iter().skip(1) {
+                    ui.selectable_value(&mut self.page, page, page.title())
+                        .on_hover_text(format!("Ctrl+{}", key.name()));
+                }
+            });
+            ui.add_space(6.);
+        });
+        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.colored_label(
+                    if self.diagnostics.provider.is_some() {
                         GREEN
                     } else {
                         AMBER
-                    };
-                    ui.colored_label(color, self.diagnostics.label());
-                    ui.weak("DATA SERVICE");
+                    },
+                    self.diagnostics.label(),
+                );
+                if let Some(id) = &self.diagnostics.request_id {
                     ui.separator();
-                });
-            });
+                    ui.monospace(id);
+                }
+            })
+        });
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(16.);
             ui.heading(self.page.title());
@@ -132,7 +169,17 @@ impl Shell {
                     }
                 }
             }
-            content(self.page, ui);
+            ui.push_id(
+                (
+                    self.page.title(),
+                    if self.page == Page::Display {
+                        self.active
+                    } else {
+                        0
+                    },
+                ),
+                |ui| content(self.page, self.active, ui),
+            );
             if self.page != Page::Settings && self.diagnostics.provider.is_none() {
                 ui.add_space(12.);
                 if ui.button("View connection settings").clicked() {
@@ -141,4 +188,17 @@ impl Shell {
             }
         });
     }
+}
+
+#[test]
+fn new_search_retains_prior_tab_and_gets_unique_id() {
+    let mut shell = Shell::default();
+    shell.searches.push(0);
+    shell.page = Page::Settings;
+    shell.new_search();
+    assert_eq!(shell.page, Page::Display);
+    assert_eq!(shell.active, 1);
+    shell.searches.remove(0);
+    shell.new_search();
+    assert_eq!(shell.searches, vec![1, 2]);
 }

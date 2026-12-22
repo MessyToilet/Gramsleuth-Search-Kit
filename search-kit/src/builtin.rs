@@ -14,6 +14,7 @@ pub struct Builtin {
     python: PathBuf,
     script: PathBuf,
     cookie: String,
+    agent: String,
     recovery: Option<std::sync::Arc<tempfile::TempDir>>,
     jobs: Mutex<HashMap<String, Entry>>,
 }
@@ -31,11 +32,16 @@ impl Builtin {
             python,
             script,
             cookie,
+            agent: String::new(),
             recovery: tempfile::tempdir().ok().map(std::sync::Arc::new),
             jobs: Mutex::default(),
         }
     }
 
+    pub fn with_agent(mut self, agent: String) -> Self {
+        self.agent = agent;
+        self
+    }
     fn start(&self, job: Job) -> Result<Entry, Error> {
         let dir = tempfile::tempdir().map_err(|_| Error::Unavailable)?;
         let mut command = Command::new(&self.python);
@@ -62,7 +68,7 @@ impl Builtin {
         let mut stdin = child.stdin.take().ok_or(Error::Unavailable)?;
         let stdout = child.stdout.take().ok_or(Error::Unavailable)?;
         let request = serde_json::to_vec(&serde_json::json!({
-            "subjectId": job.subject_id, "cookie": self.cookie
+            "subjectId": job.subject_id, "cookie": self.cookie,"userAgent":self.agent
         }))
         .map_err(|_| Error::InvalidRequest)?;
         let (cancel, stop) = oneshot::channel();

@@ -17,7 +17,7 @@ impl Session {
     fn label(&self) -> String {
         match self {
             Self::Local(_) => "SQLite".into(),
-            Self::External { endpoint, .. } => format!("PostgreSQL Â· {endpoint}"),
+            Self::External { endpoint, .. } => format!("PostgreSQL Ã‚Â· {endpoint}"),
         }
     }
 
@@ -79,7 +79,7 @@ impl Form {
             self.key.clear();
             self.remember = false;
         }
-        ui.label("API key Â· leave blank to use a saved key");
+        ui.label("API key Ã‚Â· leave blank to use a saved key");
         ui.add(egui::TextEdit::singleline(&mut self.key).password(true));
         ui.checkbox(
             &mut self.remember,
@@ -120,7 +120,8 @@ impl Form {
 }
 
 pub struct Desktop {
-    display: crate::display::Display,
+    display: std::collections::HashMap<u64, crate::display::Display>,
+    controls: crate::controls::Controls,
     scraper: crate::scraper::Scraper,
     uploads: crate::uploads::Uploads,
     imports: Option<Queue>,
@@ -142,6 +143,7 @@ impl Desktop {
         }
         Ok(Self {
             display: Default::default(),
+            controls: Default::default(),
             scraper: Default::default(),
             uploads: Default::default(),
             imports: None,
@@ -252,22 +254,36 @@ impl Service for Desktop {
             .unwrap_or_default()
     }
 
-    fn display(&mut self, ui: &mut egui::Ui) {
+    fn retain_searches(&mut self, ids: &[u64]) {
+        self.display.retain(|id, _| ids.contains(id));
+    }
+    fn display(&mut self, id: u64, ui: &mut egui::Ui) {
         if let Some(client) = self.client().cloned() {
-            self.display.show(ui, &client, self.runtime.handle());
+            self.display
+                .entry(id)
+                .or_default()
+                .show(ui, &client, self.runtime.handle());
         }
     }
 
     fn scraper(&mut self, ui: &mut egui::Ui) {
-        if let (Some(queue), Some(active)) = (&mut self.imports, &self.active) {
-            let target = match &active.data {
-                Session::Local(_) => format!("SQLite   {}", self.form.path),
-                external => external.label(),
-            };
-            self.scraper.show(ui, queue, self.runtime.handle(), target);
-        } else {
-            ui.label("Connect a destination in Settings before collecting.");
-        }
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            if self.controls.show(ui, self.runtime.handle()) {
+                return;
+            }
+
+            if let (Some(queue), Some(active)) = (&mut self.imports, &self.active) {
+                let target = match &active.data {
+                    Session::Local(_) => format!("SQLite   {}", self.form.path),
+                    external => external.label(),
+                };
+                self.scraper
+                    .show(ui, queue, self.runtime.handle(), target, &mut self.controls);
+            } else {
+                self.controls.credentials(ui);
+                ui.label("Connect a destination in Settings before collecting.");
+            }
+        });
     }
 
     fn datasets(&mut self, ui: &mut egui::Ui) {
