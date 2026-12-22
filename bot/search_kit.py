@@ -18,7 +18,10 @@ def run(collector_factory=None):
             from scraper.scrape import collect, finalize_collected_bundle, next_snapshot_at
 
             request = json.load(sys.stdin.buffer)
-            collector = (collector_factory or WebCookieClient)(cookie_header=request["cookie"])
+            options = {"cookie_header": request["cookie"]}
+            if request.get("userAgent"):
+                options["user_agent"] = request["userAgent"]
+            collector = (collector_factory or WebCookieClient)(**options)
             recovery = os.getenv("SEARCH_KIT_RECOVERY")
             checkpoint = None
             if recovery and collector_factory is None:

@@ -46,7 +46,10 @@ for (const [name, entry] of Object.entries(lock.packages)) {
     !['node_modules', 'tests', 'test', '.env'].includes(path.split(/[\\/]/).pop()) });
 }
 mkdirSync(join(assets, 'bot/scraper'), { recursive: true });
-for (const file of ['search_kit.py', 'scraper/__init__.py', 'scraper/client.py', 'scraper/fetch.py', 'scraper/scrape.py']) {
+mkdirSync(join(assets, 'bot/crawler'), { recursive: true });
+const crawler = ['__init__','backend_client','cli','config','crawl','errors','importer','models',
+  'proxy','redis_store','retention','runtime','scheduler','service','staging','worker'];
+for (const file of [...crawler.map(name => 'crawler/' + name + '.py'), 'scraper/checkpoint.py', 'search_kit.py', 'scraper/__init__.py', 'scraper/client.py', 'scraper/fetch.py', 'scraper/scrape.py']) {
   copyFileSync(join(root, 'bot', file), join(assets, 'bot', file));
 }
 copyFileSync(join(workspace, 'packaging/requirements.txt'), join(assets, 'bot/requirements.txt'));

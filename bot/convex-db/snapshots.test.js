@@ -42,4 +42,3 @@ test("authenticated batches, retries, conflicts and history", async () => {
   expect((await latest()).importId).toBe("two");
   expect(await t.run(({ db }) => db.query("snapshots").collect())).toHaveLength(2);
 });
-

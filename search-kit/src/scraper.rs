@@ -20,7 +20,7 @@ use tokio::{process::Command, runtime::Handle};
 pub struct Scraper {
     external: bool,
     endpoint: String,
-    python: String,
+
     secret: String,
     subject: String,
     connecting: Option<Receiver<Result<Session, Error>>>,
@@ -29,7 +29,7 @@ pub struct Scraper {
     run: Option<Collection>,
 }
 
-async fn builtin(python: PathBuf, cookie: String) -> Result<Session, Error> {
+async fn builtin(python: PathBuf, cookie: String, agent: String) -> Result<Session, Error> {
     #[cfg(feature = "bundled")]
     let script = std::env::current_exe()
         .map_err(|_| Error::Unavailable)?
@@ -60,7 +60,10 @@ async fn builtin(python: PathBuf, cookie: String) -> Result<Session, Error> {
     if !out.status.success() {
         return Err(Error::Unavailable);
     }
-    Session::connect(Arc::new(Builtin::new(python, script, cookie))).await
+    Session::connect(Arc::new(
+        Builtin::new(python, script, cookie).with_agent(agent),
+    ))
+    .await
 }
 
 impl Scraper {
@@ -71,14 +74,19 @@ impl Scraper {
         *self = Self::default();
     }
 
-    fn connect(&mut self, handle: &Handle) {
+    fn connect(&mut self, handle: &Handle, c: &crate::controls::Controls) {
         let (tx, rx) = mpsc::channel();
         self.connecting = Some(rx);
         self.message = "Testing provider".into();
-        let secret = std::mem::take(&mut self.secret);
+        let secret = if self.external {
+            std::mem::take(&mut self.secret)
+        } else {
+            c.cookie.clone()
+        };
+        let agent = c.agent.clone();
         let endpoint = self.endpoint.clone();
         let external = self.external;
-        let python = self.python.clone();
+        let python = c.python.clone();
         handle.spawn(async move {
             let result = if external {
                 match HttpProvider::new(&endpoint, |_| Ok(secret)) {
@@ -86,7 +94,7 @@ impl Scraper {
                     Err(e) => Err(e),
                 }
             } else {
-                builtin(python.into(), secret).await
+                builtin(python.into(), secret, agent).await
             };
             let _ = tx.send(result);
         });
@@ -108,7 +116,14 @@ impl Scraper {
         self.run.as_mut().is_some_and(|run| run.poll(handle, queue))
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, queue: &mut Queue, handle: &Handle, target: String) {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        queue: &mut Queue,
+        handle: &Handle,
+        target: String,
+        c: &mut crate::controls::Controls,
+    ) {
         ui.label(format!("Destination   {target}"));
         ui.separator();
         if self.session.is_none() {
@@ -122,31 +137,28 @@ impl Scraper {
                     self.secret.clear();
                     self.message.clear();
                 }
-                let changed = if self.external {
+                if self.external {
                     ui.label("Provider HTTPS base URL");
-                    ui.text_edit_singleline(&mut self.endpoint).changed()
+                    if ui.text_edit_singleline(&mut self.endpoint).changed() {
+                        self.secret.clear();
+                    }
+                    ui.label("Provider bearer token");
+                    ui.add(egui::TextEdit::singleline(&mut self.secret).password(true));
                 } else {
-                    ui.label("Trusted Python executable (absolute path with requests installed)");
-                    ui.text_edit_singleline(&mut self.python).changed()
-                };
-                if changed {
-                    self.secret.clear();
-                    self.message.clear();
+                    c.credentials(ui);
                 }
-                ui.label(if self.external {
-                    "Provider bearer token"
-                } else {
-                    "Cookie header"
-                });
-                ui.add(egui::TextEdit::singleline(&mut self.secret).password(true));
                 if ui
                     .add_enabled(
-                        !self.secret.is_empty(),
+                        if self.external {
+                            !self.secret.is_empty()
+                        } else {
+                            !c.cookie.is_empty()
+                        },
                         egui::Button::new("Test connection"),
                     )
                     .clicked()
                 {
-                    self.connect(handle);
+                    self.connect(handle, c);
                     ui.ctx().request_repaint();
                 }
                 if !self.external {
