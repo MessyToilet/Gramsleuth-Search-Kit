@@ -12,7 +12,7 @@ const MAX_PINS: usize = 20;
 pub(super) struct Scope {
     input: String,
     pub(super) at: Option<u64>,
-    roots: Vec<User>,
+    pub(super) roots: Vec<User>,
     incoming: bool,
     pub(super) comparison: Option<Operation>,
     pending: Option<Pending<GraphPage>>,

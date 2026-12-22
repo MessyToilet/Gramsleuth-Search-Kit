@@ -1,55 +1,11 @@
 mod export;
+mod physics;
 use super::identity;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Ui, Vec2};
 pub(super) use export::Exports;
 use search_kit::api::{Direction, User};
-use std::{
-    collections::{HashMap, HashSet},
-    sync::mpsc::{self, Receiver},
-};
-use tokio::runtime::Handle;
-
-type Cell = (i32, i32);
-const STEP: f32 = 40.;
-fn world((x, y): Cell) -> Vec2 {
-    Vec2::new(x as f32, y as f32) * STEP
-}
-
-// Place only new users, nearest to the account they were expanded from.
-// Existing indices and coordinates stay fixed even across reciprocal pages.
-fn layout(placed: Vec<Cell>, parents: Vec<usize>) -> Vec<Cell> {
-    let mut used: HashSet<_> = placed.iter().copied().collect();
-    let mut positions = placed;
-    let start = positions.len();
-    let mut next = HashMap::<usize, usize>::new();
-    for parent in parents {
-        let (x, y) = positions.get(parent).copied().unwrap_or_default();
-        let cursor = next.entry(parent).or_default();
-        loop {
-            let n = *cursor;
-            *cursor += 1;
-            let ring = ((n as f64).sqrt().floor() as i32 + 1) / 2;
-            let cell = if ring == 0 {
-                (x, y)
-            } else {
-                let side = 2 * ring;
-                let off = n as i32 - (side - 1).pow(2);
-                let t = off % side - ring;
-                match off / side {
-                    0 => (x + t, y - ring),
-                    1 => (x + ring, y + t),
-                    2 => (x - t, y + ring),
-                    _ => (x - ring, y - t),
-                }
-            };
-            if used.insert(cell) {
-                positions.push(cell);
-                break;
-            }
-        }
-    }
-    positions.split_off(start)
-}
+use std::collections::{HashMap, HashSet};
+use tokio::{runtime::Handle, sync::watch};
 
 struct Camera {
     pan: Vec2,
@@ -69,13 +25,13 @@ impl Camera {
         self.pan = anchor + (self.pan - anchor) * (zoom / self.zoom);
         self.zoom = zoom;
     }
-    fn fit(&mut self, cells: &[Cell], size: Vec2) {
+    fn fit(&mut self, cells: &[Vec2], size: Vec2) {
         if cells.is_empty() {
             return;
         }
         let mut bounds = Rect::NOTHING;
         for &cell in cells {
-            bounds.extend_with(Pos2::ZERO + world(cell));
+            bounds.extend_with(Pos2::ZERO + cell);
         }
         let ratio = (size - Vec2::splat(32.)) / bounds.size().max(Vec2::splat(1.));
         self.zoom = ratio.min_elem().clamp(0.02, 1.);
@@ -111,9 +67,10 @@ pub(super) struct Graph {
     ids: HashMap<String, usize>,
     users: Vec<User>,
     edges: HashSet<(usize, usize)>,
-    parents: Vec<usize>,
-    cells: Vec<Cell>,
-    pending: Option<Receiver<Vec<Cell>>>,
+    dirty: bool,
+    pins: Vec<usize>,
+    cells: Vec<Vec2>,
+    pending: Option<watch::Receiver<(Vec<Vec2>, bool)>>,
     camera: Camera,
     fit: bool,
     auto_fit: bool,
@@ -127,7 +84,7 @@ impl Graph {
         }
     }
 
-    pub(super) fn add(&mut self, user: &User, parent: Option<usize>) -> usize {
+    pub(super) fn add(&mut self, user: &User, _parent: Option<usize>) -> usize {
         if let Some(&i) = self.ids.get(&user.id) {
             if self.users[i].updated_at <= user.updated_at {
                 self.users[i] = user.clone();
@@ -137,7 +94,7 @@ impl Graph {
         let i = self.users.len();
         self.ids.insert(user.id.clone(), i);
         self.users.push(user.clone());
-        self.parents.push(parent.unwrap_or(0));
+        self.dirty = true;
         self.fit = true;
         i
     }
@@ -145,7 +102,9 @@ impl Graph {
     // Replace only the selected account's edges after both complete lists arrive.
     pub(super) fn clear_relationships(&mut self, id: &str) {
         if let Some(&root) = self.ids.get(id) {
+            let old = self.edges.len();
             self.edges.retain(|&(from, to)| from != root && to != root);
+            self.dirty |= old != self.edges.len();
         }
     }
 
@@ -154,7 +113,7 @@ impl Graph {
         for item in items {
             let neighbor = self.add(item, Some(source));
             if source != neighbor {
-                self.edges.insert(match direction {
+                self.dirty |= self.edges.insert(match direction {
                     Direction::Outgoing => (source, neighbor),
                     Direction::Incoming => (neighbor, source),
                 });
@@ -179,26 +138,49 @@ impl Graph {
         }
     }
 
-    fn advance(&mut self, ctx: &egui::Context, runtime: &Handle) {
-        if let Some(rx) = &self.pending {
-            match rx.try_recv() {
-                Ok(cells) => self.cells.extend(cells),
-                Err(mpsc::TryRecvError::Empty) => return,
-                Err(mpsc::TryRecvError::Disconnected) => {}
-            }
-            self.pending = None;
+    pub(super) fn sync_pins(&mut self, roots: &[User]) {
+        let pins: Vec<_> = roots
+            .iter()
+            .filter_map(|u| self.ids.get(&u.id).copied())
+            .collect();
+        if self.pins != pins {
+            self.pins = pins;
+            self.dirty = true;
         }
-        if self.cells.len() < self.users.len() {
-            let placed = self.cells.clone();
-            let parents = self.parents[placed.len()..].to_vec();
-            let (tx, rx) = mpsc::channel();
-            self.pending = Some(rx);
-            let ctx = ctx.clone();
-            runtime.spawn_blocking(move || {
-                if tx.send(layout(placed, parents)).is_ok() {
-                    ctx.request_repaint();
+    }
+
+    fn advance(&mut self, ctx: &egui::Context, runtime: &Handle) {
+        if std::mem::take(&mut self.dirty) {
+            // Dropping the previous receiver cancels stale simulations.
+            self.pending = None;
+            let mut edges: Vec<_> = self.edges.iter().copied().collect();
+            edges.sort_unstable();
+            physics::seed(&mut self.cells, self.users.len());
+            if self.cells.len() > 1 {
+                let (tx, rx) = watch::channel((Vec::new(), false));
+                self.pending = Some(rx);
+                let ctx = ctx.clone();
+                let points = self.cells.clone();
+                let pins = self.pins.clone();
+                runtime.spawn_blocking(move || physics::run(points, edges, pins, tx, ctx));
+                return;
+            }
+        }
+        if let Some(rx) = &mut self.pending {
+            let done = match rx.has_changed() {
+                Ok(false) => return,
+                status => {
+                    let frame = rx.borrow_and_update();
+                    if !frame.0.is_empty() {
+                        self.cells.clone_from(&frame.0);
+                        self.fit |= self.auto_fit;
+                    }
+                    frame.1 || status.is_err()
                 }
-            });
+            };
+            if done {
+                self.pending = None;
+            }
         }
     }
 
@@ -262,7 +244,7 @@ impl Graph {
         self.viewport = Some(r.rect.intersect(p.clip_rect()));
         let center = r.rect.center();
         p.rect_filled(r.rect, 4., Color32::from_rgb(15, 23, 34));
-        if self.fit && self.pending.is_none() {
+        if self.fit {
             let extra = match self.label {
                 NodeLabel::None => Vec2::ZERO,
                 NodeLabel::Username => egui::vec2(200., 32.),
@@ -284,7 +266,7 @@ impl Graph {
                 self.camera.scale((scroll / 300.).exp(), at - center);
             }
         }
-        let pos = |cell| center + self.camera.pan + world(cell) * self.camera.zoom;
+        let pos = |cell| center + self.camera.pan + cell * self.camera.zoom;
         let active = selected.and_then(|u| self.ids.get(&u.id)).copied();
         let radius = (self.camera.zoom * 6.).clamp(2., 8.);
         let hovered = pointer.and_then(|at| {
@@ -315,7 +297,7 @@ impl Graph {
             let color = if active == Some(a) || active == Some(b) {
                 Color32::LIGHT_BLUE
             } else {
-                Color32::from_gray(130)
+                Color32::from_white_alpha(if self.edges.len() > 500 { 22 } else { 90 })
             };
             let inset = radius.min(delta.length() * 0.25);
             let tip = end + shift - dir * inset;
@@ -332,6 +314,8 @@ impl Graph {
             }
             let color = if active == Some(i) {
                 Color32::GOLD
+            } else if self.pins.contains(&i) {
+                Color32::LIGHT_BLUE
             } else if hovered == Some(i) {
                 Color32::WHITE
             } else {
@@ -540,7 +524,7 @@ mod tests {
         let mut account = user(42);
         account.username = Some("test_user".into());
         g.add(&account, None);
-        g.cells.push((0, 0));
+        g.cells.push(Vec2::ZERO);
         for (mode, expected) in [
             (NodeLabel::Username, Some("@test_user")),
             (NodeLabel::InstagramId, Some("42")),
@@ -609,23 +593,39 @@ mod tests {
         renamed.username = Some("new".into());
         renamed.updated_at = 2;
         g.expand(&user(0), Direction::Incoming, &[renamed, user(2)]);
-        tokio::time::timeout(std::time::Duration::from_secs(3), async {
-            while g.pending.is_some() {
-                g.advance(&ctx, &runtime);
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .unwrap();
+        let previous = g.pending.as_ref().unwrap().clone();
+        g.advance(&ctx, &runtime);
+        assert!(!previous.same_channel(g.pending.as_ref().unwrap()));
+        drop(previous);
         assert_eq!(g.edges, HashSet::from([(0, 1), (1, 0), (2, 0)]));
         assert_eq!(g.users.len(), 3);
         let prior = g.cells.clone();
         g.expand(&user(1), Direction::Outgoing, &[user(0), user(3)]);
-        let new = layout(g.cells.clone(), g.parents[g.cells.len()..].to_vec());
-        g.cells.extend(new);
-        assert_eq!(&g.cells[..3], prior.as_slice());
-        assert_eq!(g.cells.iter().collect::<HashSet<_>>().len(), 4);
+        g.advance(&ctx, &runtime);
+        assert!(g.pending.is_some());
+        assert_eq!(g.cells.len(), 4);
+        assert!(g
+            .cells
+            .iter()
+            .zip(prior)
+            .all(|(a, b)| (*a - b).length() <= 10.01));
         assert_eq!(g.users[1].username.as_deref(), Some("new"));
+        g.clear_relationships("1");
+        assert!(g.dirty);
+        let old = g.pending.as_ref().unwrap().clone();
+        let mut page: search_kit::api::GraphPage = search_kit::api::GraphPage {
+            page: super::super::tests::page(&["1", "2"]),
+            edges: vec![],
+        };
+        g.set_page(&[], &page);
+        g.advance(&ctx, &runtime);
+        assert_eq!(g.cells.len(), 2);
+        assert!(!old.same_channel(g.pending.as_ref().unwrap()));
+        page.page.items.pop();
+        g.set_page(&[], &page);
+        g.advance(&ctx, &runtime);
+        assert_eq!(g.cells, [Vec2::ZERO]);
+        assert!(g.pending.is_none());
     }
 
     #[test]
@@ -636,7 +636,7 @@ mod tests {
         display
             .graph
             .expand(&user(1), Direction::Outgoing, &[user(2)]);
-        display.graph.cells = vec![(0, 0), (1, 0)];
+        display.graph.cells = vec![Vec2::ZERO, Vec2::new(40., 0.)];
         let ctx = Context::default();
         let mut point = Pos2::ZERO;
         for press in [None, Some(true), Some(false)] {
@@ -658,7 +658,7 @@ mod tests {
             let _ = ctx.run(input, |ctx| {
                 CentralPanel::default().show(ctx, |ui| {
                     let area = ui.available_rect_before_wrap();
-                    point = area.center() + Vec2::new(STEP * 0.5, 0.);
+                    point = area.center() + Vec2::new(20., 0.);
                     if let Some(user) =
                         display
                             .graph
@@ -697,20 +697,17 @@ mod tests {
             }
         }
         let start = std::time::Instant::now();
-        g.cells = layout(
-            vec![],
-            (0..1000).map(|i: usize| i.saturating_sub(1) / 2).collect(),
-        );
+        physics::seed(&mut g.cells, g.users.len());
         let elapsed = start.elapsed();
-        assert_eq!(g.cells.iter().collect::<HashSet<_>>().len(), 1000);
+        assert_eq!(g.cells.len(), 1000);
         // Match the SK-01 spiral, rounded at one screen point.
         g.cells = (0..1000)
             .map(|i| {
                 let v = Vec2::angled(i as f32 * 2.4) * (i as f32).sqrt() * 10.;
-                (v.x.round() as i32, v.y.round() as i32)
+                v.round()
             })
             .collect();
-        g.camera.zoom = 1. / STEP;
+        g.camera.zoom = 1.;
         g.fit = false;
         let ctx = Context::default();
         let mut times = Vec::new();

@@ -449,6 +449,7 @@ impl Display {
                     }
                 });
         }
+        self.graph.sync_pins(&self.scope.roots);
         if let Some(choice) = self.graph.show(
             ui,
             runtime,
