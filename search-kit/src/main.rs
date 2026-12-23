@@ -14,7 +14,15 @@ use shell::{Diagnostics, Shell};
 trait Service {
     fn diagnostics(&self) -> Diagnostics;
     fn poll(&mut self, _ctx: &egui::Context) {}
+    fn selected_view(&mut self, _source: u64, _target: u64) -> Result<(), String> {
+        Ok(())
+    }
+    fn copy_views(&mut self, _sources: &[u64], _target: u64) -> Result<(), String> {
+        Ok(())
+    }
+    fn remove_node(&mut self, _id: u64) {}
     fn retain_searches(&mut self, _ids: &[u64]) {}
+    fn graph_footer(&mut self, _id: u64, _ui: &mut egui::Ui) {}
     fn exports(&mut self, _id: u64, _ui: &mut egui::Ui) {}
     fn display(&mut self, _id: u64, _ui: &mut egui::Ui) {}
     fn scraper(&mut self, _ui: &mut egui::Ui) {}

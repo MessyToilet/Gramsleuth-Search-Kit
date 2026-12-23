@@ -111,15 +111,26 @@ impl Exports {
             && !graph.users.is_empty()
             && graph.pending.is_none()
             && graph.cells.len() == graph.users.len();
-        if ui
-            .add_enabled(ready, egui::Button::new("Save SQL"))
-            .clicked()
-        {
-            let snapshot = Snapshot::new(graph, scope.unwrap());
-            self.save(ui.ctx(), "sql", move |file| snapshot.write(file));
-        }
-        ui.add_enabled(ready, egui::Button::new("Save PNG"))
-            .clicked()
+        let mut png = false;
+        ui.add_enabled_ui(ready, |ui| {
+            ui.menu_button("💾 ▾", |ui| {
+                if ui.button("PNG").clicked() {
+                    png = true;
+                    ui.close_menu();
+                }
+                if ui.button("SQL").clicked() {
+                    if let Some(scope) = scope {
+                        let snapshot = Snapshot::new(graph, scope);
+                        self.save(ui.ctx(), "sql", move |file| snapshot.write(file));
+                    }
+                    ui.close_menu();
+                }
+            })
+            .response
+            .on_hover_text("Save graph")
+            .on_disabled_hover_text("Load a graph and pause the simulation to save");
+        });
+        png
     }
 
     pub(super) fn status(&self, ui: &mut Ui) {
@@ -186,9 +197,21 @@ fn quote(s: &str) -> String {
 
 impl Snapshot {
     fn new(graph: &Graph, description: String) -> Self {
+        let mut users = Vec::new();
+        let mut map = vec![0; graph.users.len()];
+        for (i, u) in graph.users.iter().enumerate() {
+            if !graph.hidden.contains(&i) {
+                map[i] = users.len();
+                users.push(u.clone());
+            }
+        }
         Self {
-            users: graph.users.clone(),
-            edges: graph.edges.iter().copied().collect(),
+            users,
+            edges: graph
+                .visible_edges()
+                .iter()
+                .map(|&(a, b)| (map[a], map[b]))
+                .collect(),
             description,
             exported_at: SystemTime::now()
                 .duration_since(UNIX_EPOCH)

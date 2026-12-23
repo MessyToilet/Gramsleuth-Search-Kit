@@ -53,6 +53,42 @@ struct Form {
 }
 
 impl Form {
+    fn connection_label(&self) -> String {
+        let target = match self.mode {
+            Mode::File => std::path::Path::new(&self.path)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("SQLite")
+                .to_owned(),
+            Mode::Temporary => "temporary SQLite database".into(),
+            Mode::Service | Mode::Convex => profile::origin(&self.endpoint).unwrap_or_else(|_| {
+                if self.mode == Mode::Convex {
+                    "Convex".into()
+                } else {
+                    "data service".into()
+                }
+            }),
+            Mode::Postgres => reqwest::Url::parse(self.key.trim())
+                .ok()
+                .filter(|url| matches!(url.scheme(), "postgres" | "postgresql"))
+                .and_then(|url| {
+                    let host = url.host_str()?;
+                    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+                    let db = url.path().trim_matches('/');
+                    if db.contains('/') || db.contains('@') {
+                        return None;
+                    }
+                    Some(
+                        format!("{host}{port}/{}", db)
+                            .trim_end_matches('/')
+                            .to_owned(),
+                    )
+                })
+                .unwrap_or_else(|| "PostgreSQL".into()),
+        };
+        format!("Connecting to {target}")
+    }
+
     fn destination(&self) -> Option<Destination> {
         if self.session_only {
             return None;
@@ -281,6 +317,8 @@ impl Form {
 
 pub struct Desktop {
     sidebar: crate::display::Sidebar,
+    hide_arrows: bool,
+    auto_group: bool,
     display: std::collections::HashMap<u64, crate::display::Display>,
     controls: crate::controls::Controls,
     scraper: crate::scraper::Scraper,
@@ -309,6 +347,8 @@ impl Desktop {
         Ok(Self {
             display: Default::default(),
             sidebar: Default::default(),
+            hide_arrows: false,
+            auto_group: false,
             controls: Default::default(),
             scraper: Default::default(),
             uploads: Default::default(),
@@ -344,7 +384,7 @@ impl Desktop {
         } else {
             self.form.destination()
         };
-        self.message = "Connecting.".into();
+        self.message = self.form.connection_label();
         self.starting = Some(Pending::spawn(
             self.runtime.handle(),
             self.form.start(restoring),
@@ -479,18 +519,51 @@ impl Service for Desktop {
         self.active
             .as_ref()
             .map(|r| Diagnostics {
-                connecting: false,
+                connecting: None,
                 provider: Some(r.data.label()),
                 request_id: Some(r.request_id.clone()),
             })
             .unwrap_or_else(|| Diagnostics {
-                connecting: self.starting.is_some() || (self.startup.is_some() && !self.has_saved),
+                connecting: if self.starting.is_some() {
+                    Some(self.message.clone())
+                } else if self.startup.is_some() && !self.has_saved {
+                    Some("Loading saved connection".into())
+                } else {
+                    None
+                },
                 ..Default::default()
             })
     }
 
+    fn selected_view(&mut self, source: u64, target: u64) -> Result<(), String> {
+        if let Some(view) = self.display.get(&source) {
+            if let Some(selected) = view.selected_view()? {
+                self.display.insert(target, selected);
+            }
+        }
+        Ok(())
+    }
+    fn copy_views(&mut self, sources: &[u64], target: u64) -> Result<(), String> {
+        let views: Vec<_> = sources
+            .iter()
+            .filter_map(|id| self.display.get(id))
+            .collect();
+        let view = crate::display::Display::copy_views(&views)?;
+        self.display.insert(target, view);
+        Ok(())
+    }
+    fn remove_node(&mut self, id: u64) {
+        if let Some(view) = self.display.get_mut(&id) {
+            view.remove_node();
+        }
+    }
     fn retain_searches(&mut self, ids: &[u64]) {
         self.display.retain(|id, _| ids.contains(id));
+    }
+    fn graph_footer(&mut self, id: u64, ui: &mut egui::Ui) {
+        if self.active.is_some() {
+            self.display.entry(id).or_default().graph_footer(ui);
+        }
     }
     fn exports(&mut self, id: u64, ui: &mut egui::Ui) {
         if self.active.is_some() {
@@ -498,8 +571,8 @@ impl Service for Desktop {
         } else {
             ui.add_enabled(false, egui::Button::new("Explore"));
             ui.add_enabled(false, egui::Button::new("Clear"));
-            ui.add_enabled(false, egui::Button::new("Save SQL"));
-            ui.add_enabled(false, egui::Button::new("Save PNG"));
+            ui.add_enabled(false, egui::Button::new("💾 ▾"));
+            ui.add_enabled(false, egui::Button::new("▶"));
         }
     }
 
@@ -507,6 +580,8 @@ impl Service for Desktop {
         if let Some(client) = self.client().cloned() {
             let view = self.display.entry(id).or_default();
             view.sidebar = self.sidebar;
+            view.hide_arrows = self.hide_arrows;
+            view.auto_group = self.auto_group;
             view.show(ui, &client, self.runtime.handle());
         }
     }
@@ -543,6 +618,18 @@ impl Service for Desktop {
 
     fn settings(&mut self, ui: &mut egui::Ui) {
         use crate::display::Sidebar;
+        let mut light = !ui.ctx().style().visuals.dark_mode;
+        if ui.checkbox(&mut light, "Light mode").changed() {
+            if light {
+                ui.ctx().set_visuals(egui::Visuals::light());
+            } else {
+                crate::shell::apply_theme(ui.ctx());
+            }
+        }
+        ui.checkbox(&mut self.auto_group,"Auto-group crowded reciprocal nodes").on_hover_text("Zoom out to collapse nearby mutual groups. Click a group to select its members, or zoom in to separate them.");
+        let mut arrows = !self.hide_arrows;
+        ui.checkbox(&mut arrows, "Show relation direction arrows");
+        self.hide_arrows = !arrows;
         ui.horizontal_wrapped(|ui| {
             ui.strong("Search sidebar");
             ui.selectable_value(&mut self.sidebar, Sidebar::Left, "Left");
@@ -636,6 +723,30 @@ mod startup_tests {
     use super::*;
 
     #[test]
+    fn connection_labels_exclude_credentials() {
+        let mut form = Form {
+            mode: Mode::Postgres,
+            key: "postgresql://user:secret@example.org:5432/graph?password=private".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            form.connection_label(),
+            "Connecting to example.org:5432/graph"
+        );
+        form.mode = Mode::Convex;
+        form.endpoint = "https://sample.convex.site/".into();
+        assert_eq!(
+            form.connection_label(),
+            "Connecting to https://sample.convex.site"
+        );
+        form.mode = Mode::Temporary;
+        assert_eq!(
+            form.connection_label(),
+            "Connecting to temporary SQLite database"
+        );
+    }
+
+    #[test]
     fn startup_roundtrip_excludes_scans_and_session_only_connections() {
         let mut form = Form {
             mode: Mode::Convex,
@@ -691,7 +802,7 @@ mod startup_tests {
         app.form.path = dir.path().join("startup.sqlite").display().to_string();
         assert_eq!(app.diagnostics().label(), "Disconnected");
         app.connect(egui::Context::default(), false);
-        assert_eq!(app.diagnostics().label(), "Connecting");
+        assert_eq!(app.diagnostics().label(), "Connecting to startup.sqlite");
         assert!(app.diagnostics().provider.is_none());
         settle(&mut app);
         assert!(app.client().is_some() && app.has_saved);

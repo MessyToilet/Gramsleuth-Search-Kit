@@ -12,18 +12,17 @@ pub fn apply_theme(ctx: &egui::Context) {
 
 #[derive(Clone, Default)]
 pub struct Diagnostics {
-    pub connecting: bool,
+    pub connecting: Option<String>,
     pub provider: Option<String>,
     pub request_id: Option<String>,
 }
 
 impl Diagnostics {
     pub fn label(&self) -> &str {
-        self.provider.as_deref().unwrap_or(if self.connecting {
-            "Connecting"
-        } else {
-            "Disconnected"
-        })
+        self.provider
+            .as_deref()
+            .or(self.connecting.as_deref())
+            .unwrap_or("Disconnected")
     }
 }
 
@@ -34,14 +33,16 @@ pub enum Page {
     Scraper,
     Settings,
     Datasets,
+    Keybind,
 }
 
 impl Page {
-    const ALL: [(Self, Key); 4] = [
+    const ALL: [(Self, Key); 5] = [
         (Self::Display, Key::Num1),
         (Self::Scraper, Key::Num2),
         (Self::Settings, Key::Num3),
         (Self::Datasets, Key::Num4),
+        (Self::Keybind, Key::Num5),
     ];
 
     fn title(self) -> &'static str {
@@ -50,6 +51,7 @@ impl Page {
             Self::Scraper => "Scraper",
             Self::Settings => "Settings",
             Self::Datasets => "Datasets",
+            Self::Keybind => "Keybind",
         }
     }
 }
@@ -68,18 +70,64 @@ pub struct Shell {
     next: u64,
     names: std::collections::HashMap<u64, String>,
     rename: Option<Rename>,
+    marked: Vec<u64>,
+    notice: Option<String>,
+    cut_held: bool,
     pub diagnostics: Diagnostics,
 }
 
 impl Shell {
+    fn open_search(&mut self, service: &mut impl crate::Service) {
+        if self.page == Page::Display {
+            if let Err(error) = service.selected_view(self.active, self.next + 1) {
+                self.notice = Some(error);
+                return;
+            }
+        }
+        self.new_search();
+    }
     fn new_search(&mut self) {
+        self.marked.clear();
         self.next += 1;
         self.active = self.next;
         self.searches.push(self.active);
         self.page = Page::Display;
     }
 
-    fn search_tab(&mut self, ui: &mut egui::Ui, id: u64) {
+    fn close_view(&mut self, id: u64, service: &mut impl crate::Service) {
+        let Some(index) = self.searches.iter().position(|&v| v == id) else {
+            return;
+        };
+
+        self.names.remove(&id);
+        self.marked.retain(|&v| v != id);
+        if self.rename.as_ref().is_some_and(|r| r.id == id) {
+            self.rename = None;
+        }
+        if self.searches.len() == 1 {
+            // Release the view and its workers, keeping only the tab identity.
+            service.retain_searches(&[]);
+            return;
+        }
+        self.searches.remove(index);
+        if self.active == id {
+            self.active = self.searches[index.min(self.searches.len() - 1)];
+        }
+    }
+    fn copy_tabs(&mut self, service: &mut impl crate::Service, ids: Vec<u64>, name: String) {
+        if let Err(error) = service.copy_views(&ids, self.next + 1) {
+            self.notice = Some(error);
+            return;
+        }
+        self.new_search();
+        self.names.insert(self.active, name);
+        if ids.len() > 1 {
+            for id in ids {
+                self.close_view(id, service);
+            }
+        }
+    }
+    fn search_tab(&mut self, ui: &mut egui::Ui, id: u64, service: &mut impl crate::Service) {
         if let Some(edit) = self.rename.as_mut().filter(|edit| edit.id == id) {
             let mut output = egui::TextEdit::singleline(&mut edit.text)
                 .id_salt(("rename", id))
@@ -114,23 +162,89 @@ impl Shell {
             .get(&id)
             .cloned()
             .unwrap_or_else(|| format!("Search {}", id + 1));
+        let marked = self.marked.contains(&id);
         let tab = ui
-            .selectable_label(self.page == Page::Display && self.active == id, &name)
-            .on_hover_text("Double-click or right-click to rename");
-        if tab.clicked() {
-            self.active = id;
-            self.page = Page::Display;
+            .selectable_label(
+                self.page == Page::Display && self.active == id || marked,
+                if marked {
+                    format!("✓ {name}")
+                } else {
+                    name.clone()
+                },
+            )
+            .on_hover_text(
+                "Right-click for actions · Shift-click to select for merge · Middle-click to close",
+            );
+        let popup = tab.id.with("actions");
+        if tab.middle_clicked() {
+            self.close_view(id, service);
+            ui.memory_mut(|m| m.close_popup());
+            return;
         }
-        if tab.double_clicked() || tab.secondary_clicked() {
+        if tab.clicked() && ui.input(|i| i.modifiers.shift) {
+            if marked {
+                self.marked.retain(|&v| v != id);
+            } else {
+                self.marked.push(id);
+            }
+            ui.memory_mut(|m| {
+                if self.marked.len() > 1 && !marked {
+                    m.open_popup(popup)
+                } else {
+                    m.close_popup()
+                }
+            });
+        } else if tab.double_clicked() {
+            ui.memory_mut(|m| m.close_popup());
             self.rename = Some(Rename {
                 id,
-                text: name,
+                text: name.clone(),
                 focus: true,
             });
             ui.ctx().request_repaint();
+        } else if tab.clicked() {
+            self.active = id;
+            self.page = Page::Display;
+            if !marked {
+                self.marked.clear();
+            }
+            ui.memory_mut(|m| m.close_popup());
+        } else if tab.secondary_clicked() {
+            if !marked {
+                self.marked.clear();
+            }
+            ui.memory_mut(|m| m.toggle_popup(popup));
         }
+        egui::popup_below_widget(
+            ui,
+            popup,
+            &tab,
+            egui::PopupCloseBehavior::CloseOnClick,
+            |ui| {
+                ui.set_min_width(138.);
+                if ui.button("Rename").clicked() {
+                    self.rename = Some(Rename {
+                        id,
+                        text: name.clone(),
+                        focus: true,
+                    });
+                }
+                if ui.button("Duplicate").clicked() {
+                    self.copy_tabs(service, vec![id], format!("{name} copy"));
+                }
+                if self.marked.len() > 1
+                    && ui
+                        .button(format!("Merge {} views", self.marked.len()))
+                        .clicked()
+                {
+                    self.copy_tabs(service, self.marked.clone(), "Merged view".into());
+                }
+                if ui.button("Delete").clicked() {
+                    self.close_view(id, service);
+                }
+            },
+        );
     }
-
     pub fn show(&mut self, ctx: &egui::Context, service: &mut impl crate::Service) {
         self.diagnostics = service.diagnostics();
         let quit = ctx.input_mut(|input| {
@@ -147,59 +261,116 @@ impl Shell {
         if self.searches.is_empty() {
             self.searches.push(0);
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::T)) {
-            self.new_search();
+        if ctx.input_mut(|i| {
+            i.consume_key(Modifiers::CTRL, Key::T) || i.consume_key(Modifiers::CTRL, Key::N)
+        }) {
+            self.open_search(service);
+        }
+        // Windows translates both Ctrl+X chords into Cut before egui receives them.
+        let cut = ctx.input(|i| {
+            i.events.iter().find_map(|event| match event {
+                egui::Event::Cut if i.modifiers.ctrl => Some(i.modifiers.shift),
+                egui::Event::Key {
+                    key: Key::X,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } if modifiers.ctrl => Some(modifiers.shift),
+                _ => None,
+            })
+        });
+        if ctx.input(|i| !i.modifiers.ctrl || i.key_released(Key::X)) {
+            self.cut_held = false;
+        }
+        if let Some(view) = cut {
+            if !self.cut_held
+                && self.page == Page::Display
+                && !ctx.wants_keyboard_input()
+                && !ctx.memory(|m| m.any_popup_open())
+            {
+                if view {
+                    self.close_view(self.active, service);
+                } else {
+                    service.remove_node(self.active);
+                }
+            }
+            self.cut_held = true;
         }
         egui::TopBottomPanel::top("tabs").show(ctx, |ui| {
             ui.add_space(6.);
             ui.horizontal_top(|ui| {
-                let width = (ui.available_width() - 300.).max(100.);
+                let reserved = if self.page == Page::Display {
+                    560.
+                } else {
+                    320.
+                };
+                let width = (ui.available_width() - reserved).max(100.);
                 ui.allocate_ui_with_layout(
                     egui::vec2(width, 22.),
-                    egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+                    egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
-                        for id in self.searches.clone() {
-                            ui.push_id(("search-tab", id), |ui| self.search_tab(ui, id));
-                            if self.searches.len() > 1
-                                && ui.small_button("x").on_hover_text("Close search").clicked()
-                            {
-                                self.searches.retain(|n| *n != id);
-                                self.names.remove(&id);
-                                if self.rename.as_ref().is_some_and(|r| r.id == id) {
-                                    self.rename = None;
-                                }
-                                if self.active == id {
-                                    self.active = *self.searches.last().unwrap();
-                                }
-                            }
-                        }
-                        if ui
-                            .button("+")
-                            .on_hover_text("New search (Ctrl+T)")
-                            .clicked()
-                        {
-                            self.new_search();
-                        }
-                        ui.separator();
-                        for (page, key) in Page::ALL.into_iter().skip(1) {
-                            ui.selectable_value(&mut self.page, page, page.title())
-                                .on_hover_text(format!("Ctrl+{}", key.name()));
-                        }
+                        egui::ScrollArea::horizontal()
+                            .id_salt("search tabs")
+                            .stick_to_right(true)
+                            .max_height(28.)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    for id in self.searches.clone() {
+                                        ui.push_id(("search-tab", id), |ui| {
+                                            self.search_tab(ui, id, service)
+                                        });
+                                        if self.searches.len() > 1
+                                            && ui
+                                                .small_button("x")
+                                                .on_hover_text("Close search")
+                                                .clicked()
+                                        {
+                                            self.close_view(id, service);
+                                        }
+                                    }
+                                    if ui
+                                        .button("+")
+                                        .on_hover_text("New search (Ctrl+T)")
+                                        .clicked()
+                                    {
+                                        self.open_search(service);
+                                    }
+                                });
+                            });
                     },
                 );
-                if self.page == Page::Display {
+                {
                     // Inheriting the previous panel height here adds padding every frame.
                     ui.allocate_ui_with_layout(
                         egui::vec2(ui.available_width(), 22.),
                         egui::Layout::right_to_left(egui::Align::Center),
                         |ui| {
-                            service.exports(self.active, ui);
+                            if self.page == Page::Display {
+                                service.exports(self.active, ui);
+                                ui.separator();
+                            }
+                            for (page, key) in Page::ALL.into_iter().skip(1).rev() {
+                                ui.selectable_value(&mut self.page, page, page.title())
+                                    .on_hover_text(format!("Ctrl+{}", key.name()));
+                            }
                         },
                     );
                 }
             });
             ui.add_space(6.);
         });
+        if let Some(message) = self.notice.clone() {
+            egui::Window::new("View actions")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label(message);
+                    if ui.button("OK").clicked() {
+                        self.notice = None;
+                    }
+                });
+        }
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.colored_label(
@@ -210,9 +381,16 @@ impl Shell {
                     },
                     self.diagnostics.label(),
                 );
+                let graph = self.page == Page::Display && self.diagnostics.provider.is_some();
                 if let Some(id) = &self.diagnostics.request_id {
                     ui.separator();
-                    ui.monospace(id);
+                    ui.monospace(id)
+                        .on_hover_text("Connection request ID · sk-<process ID>-<request number>");
+                }
+                if graph {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        service.graph_footer(self.active, ui)
+                    });
                 }
             })
         });
@@ -230,13 +408,16 @@ impl Shell {
                     },
                 ),
                 |ui| match self.page {
+                    Page::Keybind => keybinds(ui),
                     Page::Settings => service.settings(ui),
                     Page::Scraper => service.scraper(ui),
                     Page::Datasets => service.datasets(ui),
                     Page::Display => service.display(self.active, ui),
                 },
             );
-            if self.page != Page::Settings && self.diagnostics.provider.is_none() {
+            if !matches!(self.page, Page::Settings | Page::Keybind)
+                && self.diagnostics.provider.is_none()
+            {
                 ui.add_space(12.);
                 if ui.button("View connection settings").clicked() {
                     self.page = Page::Settings;
@@ -260,7 +441,76 @@ fn new_search_retains_prior_tab_and_gets_unique_id() {
 }
 
 #[test]
-fn export_buttons_stay_at_right_of_active_search() {
+fn cut_shortcuts_and_tab_actions() {
+    #[derive(Default)]
+    struct Probe(Vec<u64>, bool);
+    impl crate::Service for Probe {
+        fn diagnostics(&self) -> Diagnostics {
+            Diagnostics::default()
+        }
+        fn retain_searches(&mut self, ids: &[u64]) {
+            self.1 = ids.is_empty();
+        }
+        fn remove_node(&mut self, id: u64) {
+            self.0.push(id);
+        }
+    }
+    let mut shell = Shell::default();
+    let mut service = Probe::default();
+    let ctx = egui::Context::default();
+    let frame = |shell: &mut Shell, service: &mut Probe, modifiers, events| {
+        let input = egui::RawInput {
+            modifiers,
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| shell.show(ctx, service));
+    };
+    shell.new_search();
+    shell.copy_tabs(&mut service, vec![1], "copy".into());
+    assert_eq!(shell.searches, [1, 2]);
+    frame(
+        &mut shell,
+        &mut service,
+        Modifiers::CTRL,
+        vec![egui::Event::Cut],
+    );
+    assert_eq!(service.0, [2]);
+    frame(&mut shell, &mut service, Modifiers::NONE, vec![]);
+    for _ in 0..2 {
+        frame(
+            &mut shell,
+            &mut service,
+            Modifiers::CTRL | Modifiers::SHIFT,
+            vec![egui::Event::Cut],
+        );
+    }
+    assert_eq!(shell.searches, [1]);
+    shell.new_search();
+    shell.copy_tabs(&mut service, vec![1, 3], "merged".into());
+    assert_eq!(shell.searches, [4]);
+    shell.close_view(4, &mut service);
+    assert_eq!(shell.searches, [4]);
+    assert_eq!(shell.next, 4);
+    assert!(!shell.names.contains_key(&4));
+    assert!(service.1);
+    shell.rename = Some(Rename {
+        id: 4,
+        text: "Test".into(),
+        focus: true,
+    });
+    frame(&mut shell, &mut service, Modifiers::NONE, vec![]);
+    frame(
+        &mut shell,
+        &mut service,
+        Modifiers::CTRL,
+        vec![egui::Event::Cut],
+    );
+    assert_eq!(service.0, [2]);
+}
+
+#[test]
+fn export_buttons_follow_admin_tabs() {
     #[derive(Default)]
     struct Probe {
         id: u64,
@@ -286,6 +536,29 @@ fn export_buttons_stay_at_right_of_active_search() {
     let ctx = egui::Context::default();
     let mut shell = Shell::default();
     let mut probe = Probe::default();
+    for key in [Key::Num5, Key::N, Key::T] {
+        let input = egui::RawInput {
+            modifiers: Modifiers::CTRL,
+            events: vec![egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::CTRL,
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| shell.show(ctx, &mut probe));
+        assert_eq!(
+            shell.page,
+            if key == Key::Num5 {
+                Page::Keybind
+            } else {
+                Page::Display
+            }
+        );
+    }
+    assert_eq!(shell.searches.len(), 3);
     for width in [960., 1440.] {
         for _ in 0..6 {
             shell.new_search();
@@ -312,7 +585,7 @@ fn export_buttons_stay_at_right_of_active_search() {
 }
 
 #[test]
-fn rename_search_by_double_click_or_right_click() {
+fn double_click_renames_and_right_click_opens_actions() {
     use egui::{Event, PointerButton, RawInput};
     struct Probe;
     impl crate::Service for Probe {
@@ -355,6 +628,12 @@ fn rename_search_by_double_click_or_right_click() {
             frame(&mut shell, vec![Event::PointerMoved(pos), press(true)]);
             frame(&mut shell, vec![press(false)]);
         }
+        if clicks == 1 {
+            assert!(shell.rename.is_none());
+            assert!(ctx.memory(|m| m.any_popup_open()));
+            assert_eq!(shell.active, 1);
+            continue;
+        }
         assert_eq!(shell.rename.as_ref().map(|r| r.id), Some(0), "{button:?}");
         frame(&mut shell, vec![]);
         frame(
@@ -379,4 +658,32 @@ fn rename_search_by_double_click_or_right_click() {
         assert!(shell.rename.is_none());
         assert_eq!(shell.names[&0], "Friends");
     }
+}
+
+pub(crate) fn vim(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| d.get_temp(egui::Id::new("vim movement")).unwrap_or(false))
+}
+fn keybinds(ui: &mut egui::Ui) {
+    egui::ScrollArea::vertical().show(ui,|ui|{
+ ui.heading("Keybind");
+ let mut enabled=vim(ui.ctx());
+ if ui.checkbox(&mut enabled,"Use Vim movement keys (H J K L) instead of arrows").changed(){
+ ui.ctx().data_mut(|d|d.insert_temp(egui::Id::new("vim movement"),enabled));
+ }
+ ui.weak("Applies to all graph views for this session. Graph controls are inactive while typing.");
+ let movement=if enabled{"H / J / K / L"}else{"← / ↓ / ↑ / →"};
+ for (section,rows) in [
+ ("Graph", &[ (movement,"Pan left, down, up, right"),("Ctrl+F","Center selection"),("Ctrl+Shift+F","Center selection at 100% zoom"),("R / Shift+R","Rotate around selection centroid or graph center"),("Ctrl+G","Open Graph Style"),("Ctrl+R / Ctrl+S","Open Relationship / Set Operations"),("Ctrl+L / Ctrl+I","Open Labels / Interconnection"),("↑ / ↓ or Vim K / J","Move through menu options"),("Enter / Escape","Apply selection / dismiss menu"),("Shift + + / Shift + -","Zoom in / out"),("Drag / Scroll","Pan / zoom at pointer")][..]),
+ ("Search and tabs",&[("Space","Focus search"),("↑ / ↓","Navigate matches in search"),("Enter","Expand match or confirm tab name"),("Escape","Deselect targets, cancel rename or dismiss menu"),("Double-click","Rename a search tab"),("Ctrl+N / Ctrl+T","New graph with selected nodes pinned")][..]),
+ ("Interactions",&[("Shift-click node","Add or remove a node from the selection"),("Click node","Select only this node"),("Shift+Space","Pause or resume simulation"),("Ctrl+P","Pin or unpin all selected accounts"),("Ctrl+X","Remove selected nodes from this view only"),("Ctrl+Shift+X","Close view or clear the last view"),("Middle-click tab","Close view"),("Left-click tab","Switch view"),("Right-click tab","Rename, Duplicate or Delete"),("Shift-click tabs","Select views, then choose Merge to replace them with one graph")][..]),
+ ("Application",&[("Ctrl+1","Active search"),("Ctrl+2","Scraper"),("Ctrl+3","Settings"),("Ctrl+4","Datasets"),("Ctrl+5","Keybind"),("Ctrl+Q","Quit")][..])
+ ]{
+ ui.add_space(12.);
+ ui.strong(section);
+ ui.separator();
+ egui::Grid::new(section).min_col_width(210.).spacing([20.,7.]).striped(true).show(ui,|ui|{
+ for &(keys,action) in rows{ui.monospace(keys);ui.label(action);ui.end_row();}
+ });
+ }
+ });
 }
